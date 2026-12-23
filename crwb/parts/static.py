@@ -109,7 +109,7 @@ class Vessel(Part):
 class HeatExchanger(Part):
     type, name, category, material, color = "hx", "多管式熱交換器", "静機器", "SGV480", "#8aa39b"
     params = (P("Di", "胴内径", 260.0, 60, 2000), P("L", "伝熱管長さ", 1400.0, 200, 6000), P("t", "胴板厚", 8.0, 3, 60, snap="plate"), P("Lc", "水室長さ", 170.0, 40, 900), P("tt", "管板厚", 32.0, 10, 200, snap="plate"),
-              P("do", "伝熱管外径", 19.0, 8, 51, group="管束"), P("nt", "伝熱管本数", 61, 3, 2000, "本", "管束", kind="int", snap="int"), P("dn1", "胴側ノズル 呼び径", 80, 15, 600, "A", "ノズル", kind="choice", choices=tuple(DN)),
+              P("do", "伝熱管外径", 19.0, 8, 51, group="管束"), P("nt", "伝熱管本数", 61, 3, 2000, "本", "管束", kind="int", snap="int"), P("fin", "フィン面積比", 1.0, 1, 25, "-", "管束", tip="裸管=1、ローフィン管=2.5〜4、ハイフィン管=10〜20"), P("dn1", "胴側ノズル 呼び径", 80, 15, 600, "A", "ノズル", kind="choice", choices=tuple(DN)),
               P("dn2", "管側ノズル 呼び径", 50, 15, 600, "A", "ノズル", kind="choice", choices=tuple(DN)), P("proj", "ノズル突出し", 120.0, 50, 600, group="ノズル"), P("hs", "サドル高さ(軸心から)", 260.0, 60, 1600, group="支持"))
     note_lines = ("管束は員数・外径のみ指示し、図では省略する", "管端は拡管＋シール溶接", "フランジ JIS B 2220 10K")
 

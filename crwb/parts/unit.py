@@ -57,14 +57,14 @@ def _pipe_flow(name, V, pl, iid, st):
 class ScrewUnit(Unit):
     type, name = "unit_screw", "スクリュ圧縮機ユニット"
     desc = "油冷式スクリュ。電動機直結、油分離器・油クーラ・制御盤を共通架台に搭載"
-    spec = dict(kind="screw", gas="Air", ps=0.1013, pd=0.80, ts=30.0, q_req=15.0, rpm=2960, power_rated=160, oil=True, r_load=0.55)
+    spec = dict(kind="screw", gas="Air", ps=0.1013, pd=0.80, ts=30.0, q_req=14.5, rpm=2960, power_rated=110, oil=True, r_load=0.55)
     parts = [
         ("base", "base", "共通架台", dict(L=2900, W=1500)),
         ("male", "screw_male", "雄ロータ", {}), ("female", "screw_female", "雌ロータ", {}),
         ("casing", "screw_casing", "ロータケーシング", {}), ("cover_d", "screw_cover", "吐出側軸受カバー", {}), ("cover_s", "screw_cover", "吸込側軸受カバー", dict(ds=80)),
-        ("motor", "motor", "主電動機", {}), ("coupling", "coupling", "軸継手", {}), ("ped_m", "pedestal", "電動機座", {}), ("ped_c", "pedestal", "圧縮機座", dict(L=260, W=420)),
+        ("motor", "motor", "主電動機", dict(kW=110)), ("coupling", "coupling", "軸継手", {}), ("ped_m", "pedestal", "電動機座", {}), ("ped_c", "pedestal", "圧縮機座", dict(L=260, W=420)),
         ("sep", "vessel", "油分離器", dict(Di=560, TL=950, z1=700, a1=180, hs=330, dn1=80, dn2=80, dn3=40, a3=90)),
-        ("cooler", "hx", "油クーラ", dict(Di=240, L=1300, nt=52, dn1=40, dn2=50, hs=270)),
+        ("cooler", "hx", "油クーラ", dict(Di=220, L=1300, nt=52, do=19, fin=3.6, dn1=40, dn2=50, hs=270)),
         ("p_suc", "pipe", "吸込配管", dict(dn=150, path="zx", l1=380, l2=-620, ends="10K")),
         ("p_dis", "pipe", "吐出配管", dict(dn=80, path="zxzx", ends="20K")), ("p_out", "pipe", "送出配管", dict(dn=80, path="zy", l1=180, l2=-560, ends="20K")),
         ("panel", "panel", "制御盤", dict(W=560, D=260, H=1200)),
@@ -151,14 +151,14 @@ class ScrewUnit(Unit):
 class TurboUnit(Unit):
     type, name = "unit_turbo", "ターボ圧縮機ユニット"
     desc = "増速機内蔵型 2 段ターボ。1 本のピニオン軸の両端にインペラ、中間冷却器付き"
-    spec = dict(kind="turbo", gas="Air", ps=0.1013, pd=0.50, ts=25.0, q_req=125.0, rpm=26500, power_rated=630, r_load=0.7, t_cool=40.0)
+    spec = dict(kind="turbo", gas="Air", ps=0.1013, pd=0.50, ts=25.0, q_req=125.0, rpm=22600, power_rated=630, r_load=0.7, t_cool=40.0)
     parts = [
         ("base", "base", "共通架台", dict(L=3200, W=1650, sec="H250x250", nc=6)),
         ("motor", "motor", "主電動機", dict(hc=355, D=680, L=900, ds=95, ls=150, kW=630)), ("coupling", "coupling", "軸継手", dict(D=210, L=480, d=95)), ("ped_m", "pedestal", "電動機座", {}),
-        ("gear", "gearbox", "増速機ケーシング", dict(W=800, H=1020, hc=400, e=470)), ("ped_g", "pedestal", "増速機座", {}), ("pinion", "pinion", "ピニオン軸", dict(ls=162)),
-        ("imp1", "impeller", "1段インペラ", dict(D2=320, b2=20, D1s=190, D1h=74, Lz=92)), ("imp2", "impeller", "2段インペラ", dict(D2=300, b2=11.5, D1s=146, D1h=70, Lz=70, beta1=57)),
-        ("vol1", "volute", "1段スクロール", dict(D3=520, dv=165, dnd=150)), ("vol2", "volute", "2段スクロール", dict(D3=490, dv=112, dnd=100, D1=148)),
-        ("cooler", "hx", "中間冷却器", dict(Di=480, L=1500, nt=210, dn1=200, dn2=100, hs=410, proj=150)),
+        ("gear", "gearbox", "増速機ケーシング", dict(W=800, H=1020, hc=400, e=470)), ("ped_g", "pedestal", "増速機座", {}), ("pinion", "pinion", "ピニオン軸", dict(ls=180)),
+        ("imp1", "impeller", "1段インペラ", dict(D2=320, b2=16, D1s=170, D1h=74, Lz=84, beta1=52)), ("imp2", "impeller", "2段インペラ", dict(D2=310, b2=8.5, D1s=134, D1h=70, Lz=62, beta1=52)),
+        ("vol1", "volute", "1段スクロール", dict(D3=510, dv=150, dnd=200)), ("vol2", "volute", "2段スクロール", dict(D3=490, dv=105, dnd=150, D1=136)),
+        ("cooler", "hx", "中間冷却器", dict(Di=480, L=1500, nt=210, fin=3.6, dn1=200, dn2=100, hs=410, proj=150)),
         ("p_1", "pipe", "1段吐出配管", dict(dn=200, path="zyzx", ends="20K")), ("panel", "panel", "制御盤", dict(W=600, D=280, H=1400)),
     ]
 
@@ -245,7 +245,7 @@ TurboUnit.parts = [q for q in TurboUnit.parts if q[0] != "p_1"]
 class RecipUnit(Unit):
     type, name = "unit_recip", "レシプロ圧縮機ユニット"
     desc = "水平対向 2 段複動・無給油レシプロ。脈動防止容器と中間冷却器付き"
-    spec = dict(kind="recip", gas="Hydrogen", ps=0.60, pd=4.0, ts=35.0, q_req=6.5, rpm=590, power_rated=250, r_load=0.3, t_cool=40.0)
+    spec = dict(kind="recip", gas="Hydrogen", ps=0.60, pd=3.6, ts=35.0, q_req=5.6, rpm=590, power_rated=185, r_load=0.3, t_cool=40.0)
     parts = [
         ("base", "base", "共通架台", dict(L=2700, W=2200, sec="H200x200", nc=5)),
         ("frame", "crankcase", "クランクケース", dict(W=820)), ("crank", "crankshaft", "クランク軸", {}),
@@ -253,12 +253,12 @@ class RecipUnit(Unit):
         ("prod1", "piston_rod", "ピストンロッド(1段)", dict(L=480)), ("prod2", "piston_rod", "ピストンロッド(2段)", dict(L=480)),
         ("xh1", "crosshead", "クロスヘッド(1段)", {}), ("xh2", "crosshead", "クロスヘッド(2段)", {}),
         ("dp1", "distpiece", "中間筒(1段)", {}), ("dp2", "distpiece", "中間筒(2段)", {}),
-        ("cyl1", "cylinder", "1段シリンダ", dict(B=220)), ("cyl2", "cylinder", "2段シリンダ", dict(B=150, t=24, fo=300, pcd=252, nb=12, dh=24, hn=240, dns=80, dnd=65, tj=12)),
+        ("cyl1", "cylinder", "1段シリンダ", dict(B=220)), ("cyl2", "cylinder", "2段シリンダ", dict(B=146, t=24, fo=300, pcd=252, nb=12, dh=24, hn=240, dns=80, dnd=65, tj=12)),
         ("head1", "cyl_head", "1段シリンダカバー", {}), ("head2", "cyl_head", "2段シリンダカバー", dict(rib=36, t=45)),
-        ("pis1", "piston", "1段ピストン", {}), ("pis2", "piston", "2段ピストン", dict(D=149, wr=7, hr=8)),
-        ("motor", "motor", "主電動機", dict(hc=355, D=680, L=900, ds=110, ls=170, kW=250)), ("coupling", "coupling", "軸継手", dict(D=420, L=240, d=110)), ("ped_m", "pedestal", "電動機座", {}),
+        ("pis1", "piston", "1段ピストン", {}), ("pis2", "piston", "2段ピストン", dict(D=145, wr=7, hr=8)),
+        ("motor", "motor", "主電動機", dict(hc=355, D=680, L=900, ds=110, ls=170, kW=185)), ("coupling", "coupling", "軸継手", dict(D=420, L=240, d=110)), ("ped_m", "pedestal", "電動機座", {}),
         ("ped_f", "pedestal", "クランクケース座", {}),
-        ("cooler", "hx", "中間冷却器", dict(Di=260, L=1100, nt=60, dn1=100, dn2=50, hs=280)), ("panel", "panel", "制御盤", dict(W=560, D=260, H=1300)),
+        ("cooler", "hx", "中間冷却器", dict(Di=260, L=1100, nt=60, fin=2.5, dn1=100, dn2=50, hs=280)), ("panel", "panel", "制御盤", dict(W=560, D=260, H=1300)),
     ]
 
     @classmethod

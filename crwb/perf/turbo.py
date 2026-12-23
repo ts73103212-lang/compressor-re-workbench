@@ -69,7 +69,7 @@ def stage(v, dif, op, m, rpm):
         Wm = (W1m + W2) / 2
         Re = max(rho1 * Wm * Dh / a["mu"], 1e4)
         cf = .0412 * Re ** -.1925
-        l_sf = 2 * cf * Lb / Dh * Wm ** 2
+        l_sf = 5 * cf * Lb / Dh * Wm ** 2
         cl = op.get("clr", .35) / v["b2"] if v["cover"] == "なし" else 0
         l_cl = .6 * cl * cu2 * U2 * .6
         Reu = rho2 * U2 * r2 / a["mu"]
@@ -83,7 +83,7 @@ def stage(v, dif, op, m, rpm):
         cm3 = cm2 * (r2 * b2) / (r3 * b3)
         c3 = math.hypot(cu3, cm3)
         cfd = .005 * (1.8e5 / max(rho2 * c2 * 2 * b2 / a["mu"], 1e4)) ** .2
-        l_vd = cfd * r2 * (1 - (r2 / r3) ** 1.5) * c2 ** 2 / (1.5 * b2 * max(math.cos(al2), .12)) * .55
+        l_vd = cfd * r2 * (1 - (r2 / r3) ** 1.5) * c2 ** 2 / (1.5 * b2 * max(math.cos(al2), .12)) * 1.0
         Av = math.pi * (dif["dv"] / 2000) ** 2
         c5 = m / (rho2 * 1.12 * Av)
         l_vo = .5 * cm3 ** 2 / 2 + .35 * max(cu3 - c5 * dif["dv"] / dif["dv"], 0) ** 2 / 2 + .15 * c5 ** 2 / 2 + (.5 * (c5 - cu3) ** 2 / 2 if c5 > cu3 else 0)
@@ -120,9 +120,8 @@ def machine(V, op, m, rpm):
             p *= 1 - op.get("dp_cool", .02)
             T = op.get("t_cool", 40) + 273.15
     P = sum(s["P"] for s in st)
-    dhs, _ = G.isentropic(op["gas"], op["ts"] + 273.15, op["ps"], max(p, op["ps"] * 1.0001))
     pm = P * .03 + 6.0e-9 * rpm ** 2 * 1.0
-    return dict(stages=st, pd=p, T2=T - 273.15, P=P + pm, P_mech=pm, eta=m * dhs / 1000 / (P + pm))
+    return dict(stages=st, pd=p, T2=T - 273.15, P=P + pm, P_mech=pm, eta=sum(s["eta"] * s["P"] for s in st) / (P + pm))
 
 
 def curve(V, op, rpm, n=22, m_hint=None):
@@ -140,7 +139,7 @@ def curve(V, op, rpm, n=22, m_hint=None):
     pts = [(m, machine(V, op, m, rpm)) for m in ms]
     pts = [(m, r) for m, r in pts if r]
     i = int(np.argmax([r["pd"] for _, r in pts]))
-    sm = [j for j, (m, r) in enumerate(pts) if r["stages"][0]["alpha2"] < 78 and max(s["W2W1"] for s in r["stages"]) > 0]
+    sm = [j for j, (m, r) in enumerate(pts) if r["stages"][0]["alpha2"] < 74 and max(s["W2W1"] for s in r["stages"]) > 0]
     j = max(i, sm[0] if sm else 0)
     pts = pts[min(j, len(pts) - 3):]
     v1 = 60 / a["rho"]

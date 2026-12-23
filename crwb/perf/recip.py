@@ -64,7 +64,7 @@ def chamber(A, S, lr, cl, gas, p1, p2, T1, N, Av_s, Av_d, side=1, n=720, leak=.0
 
 def valve_area(A, up, vgas=None, cd=.62):
     """弁すきま面積の目安: ピストン面積×平均ピストン速度/許容弁速度"""
-    return cd * A * .115
+    return cd * A * .10
 
 
 def simulate(stages, op, detail=True):
@@ -82,7 +82,8 @@ def simulate(stages, op, detail=True):
         S, lr = s["crank"]["S"] / 1000, s["conrod"]["L"] / 1000
         cl = op.get("cl", .14)
         T = T1 if i == 0 else tc
-        nn = 720 if full else 240
+        nn = 720 if full else (120 if op.get("_fast") else 240)
+        p1, p2 = p1 * (1 - op.get("dp_line", .015)), p2 * (1 + op.get("dp_line", .015) * 1.3)   # 弁箱・通路の圧力損失
         a = chamber(A, S, lr, cl, gas, p1, p2, T, N, valve_area(A, 0), valve_area(A, 0), 1, nn)
         b = chamber(A - Ar, S, lr, cl, gas, p1, p2, T, N, valve_area(A - Ar, 0), valve_area(A - Ar, 0), -1, nn)
         return a, b, A, Ar, S, T
@@ -94,7 +95,7 @@ def simulate(stages, op, detail=True):
                 a, b, *_ = one(i, pm[i] * (dpc if i else 1), pm[i + 1])
                 q.append(a["m"] + b["m"])
             e = [math.log(q[i] / q[i + 1]) for i in range(n - 1)]
-            if max(map(abs, e)) < 2e-3:
+            if max(map(abs, e)) < (1e-2 if op.get("_fast") else 2e-3):
                 break
             for i in range(n - 1):
                 pm[i + 1] = min(max(pm[i + 1] * math.exp(.8 * e[i]), pm[i] * 1.05), pd * .98)
@@ -115,7 +116,7 @@ def simulate(stages, op, detail=True):
         w = 2 * math.pi * N
         Fi = -mrec * w * w * S / 2 * (np.cos(th) + lam * np.cos(2 * th)) / 1000
         F = Fg + Fi
-        tq = F * 1000 * S / 2 * (np.sin(th) + lam / 2 * np.sin(2 * th) / np.sqrt(1 - (lam * np.sin(th)) ** 2))
+        tq = -F * 1000 * S / 2 * (np.sin(th) + lam / 2 * np.sin(2 * th) / np.sqrt(1 - (lam * np.sin(th)) ** 2))
         ph = math.pi * i * 2 / max(n, 1)
         sh = int(round(ph / (2 * math.pi) * 720)) % 720
         tq = np.roll(tq[:-1], sh)
@@ -129,8 +130,7 @@ def simulate(stages, op, detail=True):
     g = G.props(gas, T1, ps)
     P_mech = .055 * P + .004 * op["rpm"] / 100
     q = mm / g["rho"] * 60
-    dhs, _ = G.isentropic(gas, T1, ps, pd)
-    r = dict(q=q, m=mm, q_n=G.normal_flow(gas, mm), P=P + P_mech, P_ind=P, P_mech=P_mech, eta=mm * dhs / 1000 / (P + P_mech), sp=(P + P_mech) / q, stages=out, T2=out[-1]["T2"], T2_max=max(s["T2"] for s in out), u=max(s["up"] for s in out),
+    r = dict(q=q, m=mm, q_n=G.normal_flow(gas, mm), P=P + P_mech, P_ind=P, P_mech=P_mech, eta=sum(s["eta"] * s["P"] for s in out) / (P + P_mech), sp=(P + P_mech) / q, stages=out, T2=out[-1]["T2"], T2_max=max(s["T2"] for s in out), u=max(s["up"] for s in out),
              rod=max(max(abs(s["rod_max"]), abs(s["rod_min"])) for s in out), torque=float(torque.mean()), torque_ratio=float(torque.max() / torque.mean()), gas_src=g["src"], pm=pm)
     if detail:
         r["wave"] = wave
