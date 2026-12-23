@@ -119,8 +119,12 @@ def key_of(type_: str, v: dict) -> str:
 
 @functools.lru_cache(maxsize=256)
 def _build_cached(type_: str, js: str):
-    cls = REGISTRY[type_]
-    w = cls.build(json.loads(js))
+    from .geom import brep_cache
+    return brep_cache(type_, js, lambda: _build_raw(type_, js))
+
+
+def _build_raw(type_: str, js: str):
+    w = REGISTRY[type_].build(json.loads(js))
     s = w.val() if isinstance(w, cq.Workplane) and len(w.vals()) == 1 else (
         cq.Compound.makeCompound(w.vals()) if isinstance(w, cq.Workplane) else w)
     if s.Volume() <= 0:
