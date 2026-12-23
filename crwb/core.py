@@ -1,0 +1,179 @@
+"""パラメトリック部品の共通基盤"""
+from __future__ import annotations
+import functools, hashlib, json, math
+from dataclasses import dataclass, field, asdict
+import cadquery as cq
+
+# 寸法の出所。σ は既定の相対標準偏差
+SOURCES = {
+    "manual": ("実測", 0.001), "drawing": ("図面", 0.0015), "scan": ("点群", 0.003), "photo": ("写真", 0.01),
+    "ai": ("AI推定", 0.15), "standard": ("規格推論", 0.001), "linked": ("連動", 0.0), "assumed": ("仮定", 0.10),
+    "optimized": ("最適化", 0.0)}
+
+
+@dataclass(frozen=True)
+class P:
+    key: str
+    label: str
+    default: object
+    lo: float = 0
+    hi: float = 0
+    unit: str = "mm"
+    group: str = "主要寸法"
+    kind: str = "float"          # float / int / choice
+    choices: tuple = ()
+    tip: str = ""
+    snap: str = ""               # 規格推論の丸め先: plate / bolt_hole / dn / int / r
+
+    def coerce(self, v):
+        if self.kind == "choice":
+            for c in self.choices:
+                if str(c) == str(v):
+                    return c
+            raise ValueError(f"{self.label}: 選択肢にない値です ({v})")
+        v = float(v)
+        if not math.isfinite(v):
+            raise ValueError(f"{self.label}: 数値ではありません")
+        if v < self.lo or v > self.hi:
+            raise ValueError(f"{self.label}: {self.lo:g}〜{self.hi:g} {self.unit} の範囲で入力してください（入力値 {v:g}）")
+        return int(round(v)) if self.kind == "int" else v
+
+
+@dataclass
+class Group:
+    """応力解析の面グループ。sel(c, n) は面中心(N,3)と外向き法線(N,3)から真偽配列を返す"""
+    name: str
+    sel: object
+
+
+@dataclass
+class LoadCase:
+    name: str
+    fixed: list = field(default_factory=list)       # [(Group, 'xyz')]
+    pressure: list = field(default_factory=list)    # [(Group, MPa)]
+    force: list = field(default_factory=list)       # [(Group, (Fx,Fy,Fz) N)]
+    omega: float = 0.0                              # rad/s
+    axis: tuple = (0, 0, 1)
+    gravity: tuple = (0, 0, 0)                      # m/s2
+    note: str = ""
+
+
+class Part:
+    type = ""
+    name = ""
+    category = ""
+    params: tuple = ()
+    material = "SS400"
+    color = "#8fa3b5"
+    aux = False                  # 補機（図面・解析の対象外の簡略形状）
+    tolerances: dict = {}        # key -> 公差記号
+    note_lines: tuple = ()
+
+    @classmethod
+    def defaults(cls):
+        return {p.key: p.default for p in cls.params}
+
+    @classmethod
+    def clean(cls, values: dict) -> dict:
+        out = cls.defaults()
+        for p in cls.params:
+            if p.key in values:
+                out[p.key] = p.coerce(values[p.key])
+        cls.check(out)
+        return out
+
+    @classmethod
+    def check(cls, v: dict):
+        """形状が成立しない組合せで ValueError"""
+
+    @classmethod
+    def build(cls, v: dict) -> cq.Workplane:
+        raise NotImplementedError
+
+    @classmethod
+    def views(cls, v: dict) -> list:
+        """図面のビュー定義。draw.sheet.View のリスト"""
+        return []
+
+    @classmethod
+    def load_cases(cls, v: dict, op: dict) -> list[LoadCase]:
+        return []
+
+    @classmethod
+    def spec(cls):
+        return dict(type=cls.type, name=cls.name, category=cls.category, material=cls.material, color=cls.color,
+                    aux=cls.aux, params=[asdict(p) for p in cls.params])
+
+
+REGISTRY: dict[str, type[Part]] = {}
+
+
+def register(cls):
+    REGISTRY[cls.type] = cls
+    return cls
+
+
+def key_of(type_: str, v: dict) -> str:
+    return hashlib.sha1((type_ + json.dumps(v, sort_keys=True, default=str)).encode()).hexdigest()[:16]
+
+
+@functools.lru_cache(maxsize=256)
+def _build_cached(type_: str, js: str):
+    cls = REGISTRY[type_]
+    w = cls.build(json.loads(js))
+    s = w.val() if isinstance(w, cq.Workplane) and len(w.vals()) == 1 else (
+        cq.Compound.makeCompound(w.vals()) if isinstance(w, cq.Workplane) else w)
+    if s.Volume() <= 0:
+        raise ValueError("体積が 0 の形状になりました")
+    return s
+
+
+def build_shape(type_: str, values: dict) -> cq.Shape:
+    v = REGISTRY[type_].clean(values)
+    return _build_cached(type_, json.dumps(v, sort_keys=True))
+
+
+# ---- 形状ヘルパ ----
+def cyl(r, h, z=0.0, x=0.0, y=0.0):
+    return cq.Workplane("XY").add(cq.Solid.makeCylinder(r, h, cq.Vector(x, y, z), cq.Vector(0, 0, 1)))
+
+
+def cyl_dir(r, h, p, d):
+    return cq.Workplane("XY").add(cq.Solid.makeCylinder(r, h, cq.Vector(*p), cq.Vector(*d)))
+
+
+def box(lx, ly, lz, x=0.0, y=0.0, z=0.0):
+    """底面中心が (x,y,z) の直方体"""
+    return cq.Workplane("XY").add(cq.Solid.makeBox(lx, ly, lz, cq.Vector(x - lx / 2, y - ly / 2, z)))
+
+
+def tube(ro, ri, h, z=0.0):
+    return cyl(ro, h, z).cut(cyl(ri, h, z))
+
+
+def bolt_circle(pcd, n, d, h, z=0.0, phase=0.5):
+    """n 個の穴を束ねた形状（cut 用）"""
+    sol = []
+    for i in range(int(n)):
+        a = 2 * math.pi * (i + phase) / n
+        sol.append(cq.Solid.makeCylinder(d / 2, h, cq.Vector(pcd / 2 * math.cos(a), pcd / 2 * math.sin(a), z)))
+    return cq.Workplane("XY").add(cq.Compound.makeCompound(sol))
+
+
+def nozzle(p, d, length, dn, cls="10K", through=0.0):
+    """p から方向 d へ伸びるノズル(管+フランジ)。(実体, 穴) を返す"""
+    from .standards import PIPE, flange
+    od, t, _ = PIPE[int(dn)]
+    fo, pcd, n, h, ft = flange(dn, cls)
+    pl = cq.Plane(origin=p, xDir=_perp(d), normal=d)
+    body = cq.Workplane(pl).circle(od / 2).extrude(length)
+    fl = cq.Workplane(pl).workplane(offset=length - ft).circle(fo / 2).extrude(ft)
+    pts = [(pcd / 2 * math.cos(2 * math.pi * (i + .5) / n), pcd / 2 * math.sin(2 * math.pi * (i + .5) / n)) for i in range(n)]
+    holes = cq.Workplane(pl).workplane(offset=length - ft - 1).pushPoints(pts).circle(h / 2).extrude(ft + 2)
+    bore = cq.Workplane(pl).workplane(offset=-through).circle(od / 2 - t).extrude(length + through + 1)
+    return body.union(fl).cut(holes), bore
+
+
+def _perp(d):
+    x, y, z = d
+    return (0, 0, 1) if abs(z) < 0.9 * math.sqrt(x * x + y * y + z * z) else (1, 0, 0)
