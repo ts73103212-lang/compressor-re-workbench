@@ -238,3 +238,13 @@ class BearingCover(Part):
                 View("side", "断面 A-A", (1, 0, 0), (0, 0, 1), section=(0, 0, 0), dims=[lin((0, 0), (H, 0), "H", side="bottom", ref=-v["Ro1"], level=2),
                      lin((0, 0), (v["ft"], 0), "ft", side="bottom", ref=-v["Ro1"]), lin((H - v["te"], 0), (H, 0), "te", side="bottom", ref=-v["Ro1"]),
                      dia(H * .4, v["b1"], "b1", tol="H7", side="left"), dia(H, v["ds"], "ds", side="right")], axis=[((-8, 0), (H + 8, 0))])]
+
+    @classmethod
+    def load_cases(cls, v, op):
+        r1, r2, A = v["b1"] / 2, v["b2"] / 2, v["A"]
+        dp = max(op.get("pd", .8) - op.get("ps", .1), .01)
+        F = dp * 1.5 * A * A                                      # 歯部長さ ≒ 2.1A、投影係数 0.55、軸受 2 個で分担
+        a = Group("雄側軸受穴", lambda c, n: (np.abs(np.hypot(c[:, 0], c[:, 1]) - r1) < .5) & (np.abs(n[:, 2]) < .5))
+        b = Group("雌側軸受穴", lambda c, n: (np.abs(np.hypot(c[:, 0] - A, c[:, 1]) - r2) < .5) & (np.abs(n[:, 2]) < .5))
+        f = Group("取付フランジ面", lambda c, n: (c[:, 2] < .5) & (n[:, 2] < -.9))
+        return [LoadCase("軸受反力", fixed=[(f, "xyz")], force=[(a, (-F * .55, 0, 0)), (b, (F * .5, 0, 0))], note=f"差圧 {dp:.2f} MPa からの概算 雄 {F * .55 / 1000:.1f} kN / 雌 {F * .5 / 1000:.1f} kN")]

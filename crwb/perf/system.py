@@ -156,7 +156,7 @@ def sweep(kind, V, op):
         for x in np.linspace(.45, 1.35, 7):
             pd = max(op["ps"] * 1.3, op["ps"] + (op["pd"] - op["ps"]) * x)
             try:
-                r = cal(core(kind, V, {**op, "pd": pd, "rpm": op["rpm"] * f, "_fast": True}, False), op)
+                r = cal(core(kind, V, {**op, "pd": pd, "rpm": op["rpm"] * f}, False), op)
             except Exception:
                 continue
             pts.append(dict(q=r["q"], pd=pd, P=r["P"], eta=r["eta"], T2=r["T2"]))

@@ -57,6 +57,8 @@ def stage(v, dif, op, m, rpm):
         W2 = math.hypot(cm2, U2 - cu2)
         T02 = T1 + dh / cp
         t2 = T02 - c2 * c2 / (2 * cp)
+        if t2 < .3 * T1:
+            return None
         # 損失
         inc = math.radians(b1f - v["beta1"])
         l_inc = .6 * (W1m * math.sin(inc)) ** 2 / 2

@@ -44,6 +44,8 @@ MATERIALS = {
     "SCM440(調質)": dict(E=206, nu=0.30, rho=7850, sy=835, su=980, sf=440, alpha=11.7, use="軸・ロータ・ロッド"),
     "SF590A": dict(E=206, nu=0.30, rho=7850, sy=295, su=590, sf=240, alpha=11.7, use="ロータ・クランク軸"),
     "SUS630(H1150)": dict(E=197, nu=0.29, rho=7780, sy=725, su=930, sf=420, alpha=11.0, use="インペラ"),
+    "SUS630(H1025)": dict(E=197, nu=0.29, rho=7780, sy=1000, su=1070, sf=480, alpha=10.9, use="高速インペラ"),
+    "Ti-6Al-4V": dict(E=110, nu=0.34, rho=4430, sy=830, su=895, sf=450, alpha=8.8, use="高速・軽量インペラ"),
     "SUS304": dict(E=193, nu=0.30, rho=7930, sy=205, su=520, sf=210, alpha=17.3, use="配管・容器"),
     "A7050-T7451": dict(E=71, nu=0.33, rho=2830, sy=440, su=510, sf=150, alpha=23.5, use="空気用インペラ"),
     "FC250": dict(E=110, nu=0.25, rho=7250, sy=165, su=250, sf=100, alpha=10.5, use="鋳鉄ケーシング", brittle=True),

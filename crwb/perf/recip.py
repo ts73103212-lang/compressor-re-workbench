@@ -3,6 +3,57 @@ from __future__ import annotations
 import math
 import numpy as np
 from . import gas as G
+try:
+    from numba import njit
+except ImportError:                                                  # 無くても動く（遅くなる）
+    def njit(**_):
+        return lambda f: f
+
+
+@njit(cache=True)
+def _march(V, A, P1, P2, Zs, Zd, Rg, T1, Tad, k, dt, Av_s, Av_d, side):
+    """クランク 1 回転の時間積分を周期解になるまで繰り返す"""
+    n = len(V) - 1
+    p = np.empty(n + 1)
+    p[0] = P2 if side > 0 else P1
+    T = Tad if side > 0 else T1
+    dZ = (Zd - Zs) / (P2 - P1)
+    z = Zd if side > 0 else Zs
+    m = p[0] * V[0] / (z * Rg * T)
+    Twall = T1 + .35 * (Tad - T1)
+    cv = Rg / (k - 1)
+    ms = md = 0.0
+    B = math.sqrt(4 * A / math.pi)
+    for cyc in range(6):
+        ms = md = 0.0
+        for i in range(n):
+            pi = p[i]
+            z = Zs + dZ * (min(max(pi, P1), P2) - P1)
+            dms = dmd = 0.0
+            if pi < P1:
+                dms = min(Av_s * math.sqrt(2 * P1 / (Zs * Rg * T1) * (P1 - pi)), .6 * Av_s * P1 / math.sqrt(Zs * Rg * T1)) * dt
+            elif pi > P2:
+                dmd = min(Av_d * math.sqrt(2 * pi / (z * Rg * T) * (pi - P2)), .5 * m / dt) * dt
+            hA = 180 * (A * 2 + math.pi * B * V[i] / A) * (pi / 1e6) ** .5 * dt
+            q = hA * (Twall - T)
+            dV = V[i + 1] - V[i]
+            U0 = m * cv * T + dms * k * cv * T1 - dmd * k * cv * T + q
+            m2 = m + dms - dmd
+            # エネルギー式（圧力仕事は前後平均で 1 回修正）
+            pn = m2 * z * Rg * (U0 - pi / z * dV) / (m2 * cv) / V[i + 1]
+            T = (U0 - (pi + pn) / 2 / z * dV) / (m2 * cv)
+            m = m2
+            zn = Zs + dZ * (min(max(pn, P1), P2) - P1)
+            p[i + 1] = m * zn * Rg * T / V[i + 1]
+            ms += dms
+            md += dmd
+        if abs(p[n] - p[0]) < 1e-3 * P2 and abs(ms - md) < 5e-3 * max(ms, 1e-12):
+            break
+        p[0] = p[n]
+    return p, ms, md
+
+
+NSTEP = 1440                                                          # 1 回転の分割数（720→1440 の変化は風量 0.4%、動力 0.5% 以内）
 
 
 def chamber(A, S, lr, cl, gas, p1, p2, T1, N, Av_s, Av_d, side=1, n=720, leak=.01):
@@ -16,46 +67,9 @@ def chamber(A, S, lr, cl, gas, p1, p2, T1, N, Av_s, Av_d, side=1, n=720, leak=.0
     x = r * (1 - np.cos(th)) + lr - np.sqrt(lr ** 2 - (r * np.sin(th)) ** 2)      # 上死点からの変位
     V = A * ((x if side > 0 else S - x) + cl * S)
     dt = 1 / N / n
-    Z = lambda p: Zs + (Zd - Zs) * min(max((p - p1) / (p2 - p1), 0), 1)
     P1, P2 = p1 * 1e6, p2 * 1e6
-    p = np.empty(n + 1)
-    p[0] = P2 if side > 0 else P1
-    T = T1 * (p2 / p1) ** ((k - 1) / k) if side > 0 else T1
-    m = p[0] * V[0] / (Z(p[0] / 1e6) * Rg * T)
-    Twall = T1 + .35 * (T1 * (p2 / p1) ** ((k - 1) / k) - T1)
-    cv = Rg / (k - 1)
-    ms = md = 0
-    for cyc in range(4):
-        ms = md = 0.0
-        for i in range(n):
-            pi = p[i]
-            q = 0.0
-            dms = dmd = 0.0
-            if pi < P1:
-                dms = min(Av_s * math.sqrt(2 * P1 / (Zs * Rg * T1) * (P1 - pi)), .6 * Av_s * P1 / math.sqrt(Zs * Rg * T1)) * dt
-            elif pi > P2:
-                rho = pi / (Z(pi / 1e6) * Rg * T)
-                dmd = min(Av_d * math.sqrt(2 * rho * (pi - P2)), .5 * m / dt) * dt
-            hA = 180 * (A * 2 + math.pi * math.sqrt(4 * A / math.pi) * V[i] / A) * (pi / 1e6) ** .5 * dt
-            q = hA * (Twall - T)
-            dV = V[i + 1] - V[i]
-            U = m * cv * T
-            h1, h = k * cv * T1, k * cv * T
-            m2 = m + dms - dmd
-            z = Z(pi / 1e6)
-            # エネルギー式（圧力仕事は前後平均で 1 回修正）
-            U2 = U + dms * h1 * 1.0 - dmd * h + q - pi / z * dV
-            T2 = U2 / (m2 * cv)
-            pn = m2 * z * Rg * T2 / V[i + 1]
-            U2 = U + dms * h1 - dmd * h + q - (pi + pn) / 2 / z * dV
-            T = U2 / (m2 * cv)
-            m = m2
-            p[i + 1] = m * Z(pn / 1e6) * Rg * T / V[i + 1]
-            ms += dms
-            md += dmd
-        if abs(p[-1] - p[0]) < 1e-3 * P2 and abs(ms - md) < 5e-3 * max(ms, 1e-12):
-            break
-        p[0] = p[-1]
+    Tad = T1 * (p2 / p1) ** ((k - 1) / k)
+    p, ms, md = _march(V, A, P1, P2, Zs, Zd, Rg, T1, Tad, k, dt, Av_s, Av_d, side)
     W = -float(np.trapezoid(p, V))
     m0 = P1 * A * S / (Zs * Rg * T1)
     md_ = (ms + md) / 2 * (1 - leak * (p2 / p1) ** .5)
@@ -82,20 +96,19 @@ def simulate(stages, op, detail=True):
         S, lr = s["crank"]["S"] / 1000, s["conrod"]["L"] / 1000
         cl = op.get("cl", .14)
         T = T1 if i == 0 else tc
-        nn = 720 if full else (120 if op.get("_fast") else 240)
         p1, p2 = p1 * (1 - op.get("dp_line", .015)), p2 * (1 + op.get("dp_line", .015) * 1.3)   # 弁箱・通路の圧力損失
-        a = chamber(A, S, lr, cl, gas, p1, p2, T, N, valve_area(A, 0), valve_area(A, 0), 1, nn)
-        b = chamber(A - Ar, S, lr, cl, gas, p1, p2, T, N, valve_area(A - Ar, 0), valve_area(A - Ar, 0), -1, nn)
+        a = chamber(A, S, lr, cl, gas, p1, p2, T, N, valve_area(A, 0), valve_area(A, 0), 1, NSTEP)
+        b = chamber(A - Ar, S, lr, cl, gas, p1, p2, T, N, valve_area(A - Ar, 0), valve_area(A - Ar, 0), -1, NSTEP)
         return a, b, A, Ar, S, T
     dpc = 1 - op.get("dp_cool", .02)
     if n > 1:                                                       # 中間圧: 段ごとの質量流量を一致させる
-        for it in range(14):
+        for it in range(20):
             q = []
             for i in range(n):
                 a, b, *_ = one(i, pm[i] * (dpc if i else 1), pm[i + 1])
                 q.append(a["m"] + b["m"])
             e = [math.log(q[i] / q[i + 1]) for i in range(n - 1)]
-            if max(map(abs, e)) < (1e-2 if op.get("_fast") else 2e-3):
+            if max(map(abs, e)) < 1e-3:
                 break
             for i in range(n - 1):
                 pm[i + 1] = min(max(pm[i + 1] * math.exp(.8 * e[i]), pm[i] * 1.05), pd * .98)
@@ -118,12 +131,12 @@ def simulate(stages, op, detail=True):
         F = Fg + Fi
         tq = -F * 1000 * S / 2 * (np.sin(th) + lam / 2 * np.sin(2 * th) / np.sqrt(1 - (lam * np.sin(th)) ** 2))
         ph = math.pi * i * 2 / max(n, 1)
-        sh = int(round(ph / (2 * math.pi) * 720)) % 720
+        sh = int(round(ph / (2 * math.pi) * NSTEP)) % NSTEP
         tq = np.roll(tq[:-1], sh)
         torque = tq if torque is None else torque + tq
         out.append(dict(p1=p1, p2=p2, ratio=p2 / p1, ev=(a["m"] + b["m"]) / ((2 * A - Ar) * S * p1 * 1e6 / (G.props(gas, T, p1)["Z"] * G.props(gas, T, p1)["Rg"] * T)), P=Pi, T2=T2 - 273.15, up=up, rod_max=float(F.max()), rod_min=float(F.min()), gas_max=float(np.abs(Fg).max()), eta=m * dhs / 1000 / Pi, m=m, reversal=bool(F.min() < 0 < F.max())))
         if detail:
-            st = slice(0, None, 4)
+            st = slice(0, None, 8)
             wave.append(dict(th=np.degrees(th[st]).round(1).tolist(), p_he=a["p"][st].round(4).tolist(), p_ce=b["p"][st].round(4).tolist(), V=(a["V"][st] * 1e6).round(1).tolist(), V_ce=(b["V"][st] * 1e6).round(1).tolist(), F=F[st].round(2).tolist(), Fg=Fg[st].round(2).tolist()))
         P += Pi
         mm = m if mm is None else min(mm, m)
@@ -134,5 +147,5 @@ def simulate(stages, op, detail=True):
              rod=max(max(abs(s["rod_max"]), abs(s["rod_min"])) for s in out), torque=float(torque.mean()), torque_ratio=float(torque.max() / torque.mean()), gas_src=g["src"], pm=pm)
     if detail:
         r["wave"] = wave
-        r["tq"] = dict(th=list(range(0, 720 // 2, 2)), t=torque[::4].round(1).tolist())
+        r["tq"] = dict(th=list(range(0, 720 // 2, 2)), t=torque[::8].round(1).tolist())
     return r

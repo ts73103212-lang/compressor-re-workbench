@@ -28,7 +28,7 @@ def blade_lines(v, n=9):
 
 @register
 class Impeller(Part):
-    type, name, category, material, color = "impeller", "インペラ", "ターボ", "SUS630(H1150)", "#4fa3a5"
+    type, name, category, material, color = "impeller", "インペラ", "ターボ", "SUS630(H1025)", "#4fa3a5"
     params = (
         P("D2", "外径", 320.0, 60, 1500, tip="羽根車出口径"), P("b2", "出口幅", 18.0, 2, 160), P("D1s", "入口シュラウド径", 176.0, 25, 1000),
         P("D1h", "入口ハブ径", 74.0, 12, 600), P("Lz", "軸方向長さ(羽根)", 88.0, 10, 500), P("Z", "羽根枚数", 17, 7, 30, "枚", "羽根", kind="int", snap="int"),
