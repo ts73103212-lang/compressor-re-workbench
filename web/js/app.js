@@ -108,13 +108,14 @@ async function info() {
   const r = await dialog('プロジェクト情報', h('div', { style: { display: 'grid', gap: '8px', minWidth: '420px' } }, [['name', 'プロジェクト名'], ['no', '図番（先頭部分）'], ['customer', '客先'], ['drawn', '作成者'], ['checked', '確認者'], ['approved', '承認者']].map(([k, t]) => h('label.fld', null, t, f[k])), h('p.small.mut', null, '図面の表題欄と報告書に入ります。承認者が空の図面には「参考図」と表示します。')), '保存', () => api(P('/info'), { body: { name: f.name.value, info: Object.fromEntries(['no', 'customer', 'drawn', 'checked', 'approved'].map(k => [k, f[k].value])) } }));
   if (r?.id) setP(r, 'info');
 }
+const shut = new Set(), opened = new Set();
 function tree() {
-  const p = S.p, G = {}; for (const q of p.parts) (G[q.aux ? '補機（簡略形状）' : q.category] ||= []).push(q);
+  const p = S.p, G = {}; for (const q of p.parts) (G[q.category] ||= []).push(q);
   const bad = i => Object.entries(p.results).filter(([k]) => k.startsWith('fem:' + i + ':')).map(([, r]) => r.stale ? 'warn' : r.state);
-  fill(el.tree, Object.entries(G).map(([g, L]) => [h('h4', null, g), L.map(q => {
+  fill(el.tree, Object.entries(G).map(([g, L]) => h('details', { open: !shut.has(g) && !(L.every(q => q.acc) && !L.some(q => q.iid === S.sel) && !opened.has(g)), ontoggle: e => { e.target.open ? (shut.delete(g), opened.add(g)) : (shut.add(g), opened.delete(g)); } }, h('summary', { style: { fontSize: '12px', fontWeight: 600, padding: '6px 6px 2px', cursor: 'pointer' } }, `${g}（${L.length}）`), L.map(q => {
     const b = bad(q.iid), s = b.includes('ng') ? 'ng' : b.includes('warn') ? 'warn' : b.length ? 'ok' : null, n = p.photos.filter(f => f.iid === q.iid).length;
     return h('div.pt', { cls: (S.sel === q.iid ? 'on ' : '') + (S.hidden.has(q.iid) ? 'off' : ''), role: 'button', tabindex: 0, onclick: () => select(q.iid), onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget) select(q.iid); } }, h('span.c', { style: { background: q.color } }), h('span.n', { title: q.name }, q.name), n ? h('span.small.mut', { title: `写真 ${n} 枚` }, '📷' + n) : null, s && h('span', { title: '応力解析: ' + { ok: '適合', warn: '注意または設計変更後の再解析が必要', ng: '不適合' }[s], style: { color: `var(--${s})` } }, { ok: '✓', warn: '!', ng: '✕' }[s]), h('button.eye', { title: '表示／非表示', 'aria-label': `${q.name} の表示切替`, onclick: e => { e.stopPropagation(); S.hidden.has(q.iid) ? S.hidden.delete(q.iid) : S.hidden.add(q.iid); tree(); V?.style(); } }, S.hidden.has(q.iid) ? '○' : '●'));
-  })]), S.hidden.size ? btn('すべて表示', () => { S.hidden.clear(); tree(); V?.style(); }, { cls: 'sm', style: 'margin:8px 6px' }) : null);
+  }))), S.hidden.size ? btn('すべて表示', () => { S.hidden.clear(); tree(); V?.style(); }, { cls: 'sm', style: 'margin:8px 6px' }) : null);
 }
 function stat() {
   const J = [...S.jobs.values()], r = S.p.results.perf;

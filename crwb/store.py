@@ -3,12 +3,12 @@ from __future__ import annotations
 import copy, datetime, hashlib, io, json, os, re, shutil, threading, uuid, zipfile
 from pathlib import Path
 from .core import REGISTRY, key_of
-from .parts.unit import UNITS, matrix, resolve
+from .parts.unit import UNITS, get_unit, make_ref, matrix, resolve
 from .standards import MATERIALS
 
 ROOT = Path(os.environ.get("CRWB_DATA", Path.home() / ".crwb"))
 PROJ = ROOT / "projects"
-DESIGN = ("values", "meta", "unlocked", "op", "materials")
+DESIGN = ("values", "meta", "unlocked", "op", "materials", "extra", "off")
 _lock = threading.RLock()
 
 
@@ -32,7 +32,23 @@ def _write(f: Path, o):
 
 
 def load(pid):
-    return json.loads((pdir(pid) / "project.json").read_text(encoding="utf-8"))
+    return _compat(json.loads((pdir(pid) / "project.json").read_text(encoding="utf-8")))
+
+
+def _compat(p):
+    """以前の版で保存したデータに無い項目を補う。extra=追加部品、off=外した標準付属品"""
+    p.setdefault("extra", [])
+    p.setdefault("off", [])
+    return p
+
+
+def uref(p):
+    """構成を表す文字列（unit.get_unit に渡す）"""
+    return make_ref(p["unit"], p["extra"], p["off"])
+
+
+def unit_of(p):
+    return get_unit(uref(p))
 
 
 def save(p):
@@ -62,7 +78,7 @@ def create(name, unit, info=None):
     d = PROJ / pid
     (d / "files").mkdir(parents=True)
     (d / "revs").mkdir()
-    p = dict(id=pid, name=name, unit=unit, created=now(), modified=now(), rev="0", revs=[], values={}, meta={}, unlocked={}, op={k: v for k, v in U.spec.items() if k != "kind"}, materials={},
+    p = dict(id=pid, name=name, unit=unit, created=now(), modified=now(), rev="0", revs=[], values={}, meta={}, unlocked={}, op={k: v for k, v in U.spec.items() if k != "kind"}, materials={}, extra=[], off=[],
              photos=[], evidence={}, drawings={}, clouds={}, results={}, info=dict(no="", customer="", drawn="", checked="", approved="", **(info or {})))
     _write(d / "project.json", p)
     _write(d / "hist.json", dict(i=0, s=[dict(label="作成", d=design(p))]))
@@ -74,7 +90,7 @@ def design(p):
 
 
 def part_type(p, iid):
-    for i, t, nm, _ in UNITS[p["unit"]].parts:
+    for i, t, nm, _ in unit_of(p).parts:
         if i == iid:
             return t, nm
     raise ValueError("部品がありません")
@@ -82,8 +98,8 @@ def part_type(p, iid):
 
 def solve(p):
     """寸法を解決して検査。成立しなければ、どの部品が問題かを添えて ValueError"""
-    V, linked = resolve(p["unit"], p["values"], p["unlocked"])
-    for i, t, nm, _ in UNITS[p["unit"]].parts:
+    V, linked = resolve(uref(p), p["values"], p["unlocked"])
+    for i, t, nm, _ in unit_of(p).parts:
         try:
             V[i] = REGISTRY[t].clean(V[i])
         except ValueError as e:
@@ -133,7 +149,7 @@ def step(pid, d):
         if not 0 <= i < len(h["s"]):
             raise ValueError("これ以上戻せません" if d < 0 else "これ以上やり直せません")
         p = load(pid)
-        p.update(copy.deepcopy(h["s"][i]["d"]))
+        p.update(_compat(copy.deepcopy(h["s"][i]["d"])))
         lb = h["s"][i + 1]["label"] if d < 0 else h["s"][i]["label"]
         h["i"] = i
         _write(f, h)
@@ -177,7 +193,7 @@ def rev_design(pid, r):
     f = pdir(pid) / "revs" / f"{r}.json"
     if not f.exists():
         raise ValueError("版がありません")
-    return json.loads(f.read_text(encoding="utf-8"))
+    return _compat(json.loads(f.read_text(encoding="utf-8")))
 
 
 def rev_diff(pid, a, b=None):
@@ -187,7 +203,12 @@ def rev_diff(pid, a, b=None):
     B = {**p, **rev_design(pid, b)} if b else p
     Va, Vb = solve(A)[0], solve(B)[0]
     out = []
-    for i, t, nm, _ in UNITS[p["unit"]].parts:
+    na, nb = ({q[0]: q[2] for q in unit_of(x).parts} for x in (A, B))
+    for i in [k for k in na if k not in nb] + [k for k in nb if k not in na]:
+        out.append(dict(part=na.get(i) or nb.get(i), iid=i, key="part", label="部品", unit="", a="あり" if i in na else "なし", b="あり" if i in nb else "なし"))
+    for i, t, nm, _ in unit_of(B).parts:
+        if i not in na:
+            continue
         for q in REGISTRY[t].params:
             x, y = Va[i][q.key], Vb[i][q.key]
             if x != y:
@@ -198,6 +219,98 @@ def rev_diff(pid, a, b=None):
         if A["op"].get(k) != B["op"].get(k):
             out.append(dict(part="運転条件", iid="op", key=k, label=k, unit="", a=A["op"].get(k), b=B["op"].get(k)))
     return out
+
+
+# ---- 部品の追加・削除・配置 ----
+def to_place(p, b, V=None):
+    """画面の指定（ユニット座標の位置 p・向き z・回転 rot[度]・取付先 on）を保存形式にする。
+    取付先がある時は親部品の座標で持ち、親が動くと一緒に動く"""
+    import math
+    import numpy as np
+    U = unit_of(p)
+    try:
+        o, z, rot = np.array(b.get("p") or (0, 0, 0), float), np.array(b.get("z") or (0, 0, 1), float), float(b.get("rot") or 0)
+    except (TypeError, ValueError):
+        raise ValueError("位置と向きは数値で入力してください")
+    if o.shape != (3,) or z.shape != (3,) or not np.all(np.isfinite([*o, *z, rot])) or np.abs(o).max() > 30000:
+        raise ValueError("位置は ±30000 mm 以内の数値で入力してください")
+    if np.linalg.norm(z) < 1e-9:
+        raise ValueError("向きを指定してください")
+    z = z / np.linalg.norm(z)
+    k = np.array((0.0, 0, 1) if abs(z[2]) < .9 else (1.0, 0, 0))          # 回転 0 の基準: 横向きなら上、縦向きなら +X
+    x = k - np.dot(k, z) * z
+    x /= np.linalg.norm(x)
+    a = math.radians(rot)
+    x = math.cos(a) * x + math.sin(a) * np.cross(z, x)
+    on = b.get("on") or ""
+    if on:
+        part_type(p, on)
+        if on in U.extra:
+            raise ValueError("取付先には、追加した部品ではなく元からある部品を選んでください")
+        M = matrix(U.place(V or solve(p)[0])[on])
+        R = M[:3, :3]
+        o, z, x = R.T @ (o - M[:3, 3]), R.T @ z, R.T @ x
+    f = lambda q, n: [round(float(c), n) + 0.0 for c in q]
+    return dict(p=f(o, 3), z=f(z, 9), x=f(x, 9), on=on, rot=rot)
+
+
+def edit_parts(p, b):
+    """部品構成の変更。戻り値は (履歴に残す名前, 対象の iid)"""
+    op, i = b.get("op"), b.get("iid")
+    U = unit_of(p)
+    if op == "add":
+        t = b.get("type")
+        if t not in REGISTRY:
+            raise ValueError("部品の種類を選んでください")
+        if len(p["extra"]) >= 300:
+            raise ValueError("追加できる部品は 300 個までです")
+        used = {q[0] for q in U.parts} | {q[0] for q in U.std} | set(p["values"])
+        n = next(k for k in range(1, 9999) if f"x{k}" not in used)
+        i, nm = f"x{n}", (b.get("name") or "").strip()[:60] or f"{REGISTRY[t].name} {n}"
+        C = REGISTRY[t]
+        v = b.get("values") or {}
+        if any(k not in C.keys() for k in v):
+            raise ValueError("不明な寸法です")
+        p["extra"].append(dict(iid=i, type=t, name=nm, place=to_place(p, b.get("place") or {})))
+        p["values"][i] = {q.key: q.coerce(v[q.key]) for q in C.params if q.key in v}
+        src = b.get("src", "manual")
+        p["meta"][i] = {k: dict(src=src, sigma=(b.get("sigma") or {}).get(k), detail=str(b.get("detail") or "")[:300]) for k in v}
+        return f"{nm} を追加", i
+    _, nm = part_type(p, i) if op != "restore" else ("", "")
+    if op == "restore":
+        if i not in p["off"]:
+            raise ValueError("外した部品がありません")
+        p["off"].remove(i)
+        return "外した部品を戻す", i
+    e = next((q for q in p["extra"] if q["iid"] == i), None)
+    if op == "remove":
+        if not e and i in U.core:
+            raise ValueError(f"{nm}は機種の本体部品のため外せません")
+        if not e:
+            V = solve(p)[0]
+            pl = U.place(V)
+            for q in p["extra"]:                                         # 付いていた追加部品は今の位置に残す
+                if q["place"].get("on") == i:
+                    o, z, x = pl[q["iid"]]
+                    q["place"] = dict(p=list(o), z=list(z), x=list(x), on="", rot=q["place"].get("rot", 0))
+            p["off"].append(i)
+        else:
+            p["extra"].remove(e)
+            for k in ("values", "meta", "unlocked", "materials"):
+                p[k].pop(i, None)
+        return f"{nm} を外す", i
+    if not e:
+        raise ValueError("元からある部品の名前と位置は変えられません。外してから追加してください")
+    if op == "rename":
+        n = (b.get("name") or "").strip()[:60]
+        if not n:
+            raise ValueError("名前を入力してください")
+        e["name"] = n
+        return "名前の変更", i
+    if op == "place":
+        e["place"] = to_place(p, b.get("place") or {})
+        return f"{nm} の配置", i
+    raise ValueError("操作が不明です")
 
 
 def digest(*a):
@@ -238,6 +351,7 @@ def import_zip(data):
         z = zipfile.ZipFile(io.BytesIO(data))
         p = json.loads(z.read("project.json"))
         p["unit"], p["values"], p["op"]
+        _compat(p)
     except Exception:
         raise ValueError("プロジェクトファイル（.crwb.zip）として読めません")
     if sum(i.file_size for i in z.infolist()) > 2 * 2 ** 30:
@@ -270,16 +384,21 @@ def import_zip(data):
 def view(p):
     """画面に渡す状態"""
     V, linked = solve(p)
-    U = UNITS[p["unit"]]
+    U = unit_of(p)
     pl = U.place(V)
+    ex = set(U.extra)
     parts = []
     for i, t, nm, _ in U.parts:
         c = REGISTRY[t]
-        parts.append(dict(iid=i, type=t, name=nm, aux=c.aux, color=c.color, category=c.category, material=material(p, i), key=key_of(t, V[i]), matrix=matrix(pl[i]).T.ravel().tolist()))
+        parts.append(dict(iid=i, type=t, name=nm, aux=c.aux, acc=c.acc, extra=i in ex, std=i not in ex and i not in U.core, color=c.color, category=c.category, material=material(p, i), key=key_of(t, V[i]), matrix=matrix(pl[i]).T.ravel().tolist()))
+        if i in ex:
+            e = U.extra[i]["place"]
+            parts[-1]["place"] = dict(p=list(pl[i][0]), z=list(pl[i][1]), rot=e.get("rot", 0), on=e.get("on", ""))
     res = {k: dict(v) for k, v in p["results"].items()}
     for k, r in res.items():
         r["stale"] = "digest" in r and r["digest"] != result_digest(p, V, k)
-    return dict(p, V=V, linked=linked, kind=U.spec["kind"], unit_name=U.name, desc=U.desc, parts=parts, flow=U.flow(V, pl), hist=hist(p["id"]), results=res)
+    names = {q[0]: q[2] for q in U.std}
+    return dict(p, ref=uref(p), removed=[dict(iid=i, name=names.get(i, i)) for i in p["off"]], V=V, linked=linked, kind=U.spec["kind"], unit_name=U.name, desc=U.desc, parts=parts, flow=U.flow(V, pl), hist=hist(p["id"]), results=res)
 
 
 def result_digest(p, V, key):
@@ -287,4 +406,7 @@ def result_digest(p, V, key):
     if key.startswith(("fem:", "modal:", "optf:")):
         i = key.split(":")[1]
         return digest(V.get(i), p["op"], material(p, i) if i in V else "")
-    return digest(V, p["op"])
+    if key == "itf":
+        return digest(V, uref(p))
+    core = get_unit(p["unit"]).core                                     # 配管・計装の変更で性能の結果を古くしない
+    return digest({i: V[i] for i in core}, p["op"])

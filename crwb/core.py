@@ -20,7 +20,7 @@ class P:
     hi: float = 0
     unit: str = "mm"
     group: str = "主要寸法"
-    kind: str = "float"          # float / int / choice
+    kind: str = "float"          # float / int / choice / path（経路点 [[x,y,z],...]）
     choices: tuple = ()
     tip: str = ""
     snap: str = ""               # 規格推論の丸め先: plate / bolt_hole / dn / int / r
@@ -30,13 +30,40 @@ class P:
             for c in self.choices:
                 if str(c) == str(v):
                     return c
+            for c in self.choices:                                       # 画面からは 100.0 が 100 で届く
+                try:
+                    if not isinstance(c, str) and float(c) == float(v):
+                        return c
+                except (TypeError, ValueError):
+                    pass
             raise ValueError(f"{self.label}: 選択肢にない値です ({v})")
+        if self.kind == "path":
+            return coerce_path(self.label, v)
         v = float(v)
         if not math.isfinite(v):
             raise ValueError(f"{self.label}: 数値ではありません")
         if v < self.lo or v > self.hi:
             raise ValueError(f"{self.label}: {self.lo:g}〜{self.hi:g} {self.unit} の範囲で入力してください（入力値 {v:g}）")
         return int(round(v)) if self.kind == "int" else v
+
+
+def coerce_path(label, v):
+    """経路点。文字列「x, y, z; x, y, z」または [[x,y,z],...] を受け取る"""
+    try:
+        if isinstance(v, str):
+            v = [[float(a) for a in r.replace(",", " ").split()] for r in v.replace("\n", ";").split(";") if r.strip()]
+        q = [[round(float(a), 1) + 0.0 for a in r] for r in v]
+    except (TypeError, ValueError):
+        raise ValueError(f"{label}: 「x, y, z」を 1 行に 1 点ずつ入力してください")
+    if any(len(r) != 3 for r in q) or not all(math.isfinite(a) and abs(a) <= 30000 for r in q for a in r):
+        raise ValueError(f"{label}: 1 点は x, y, z の 3 つの数値（±30000 mm 以内）です")
+    out = q[:1]
+    for r in q[1:]:
+        if math.dist(r, out[-1]) > .5:
+            out.append(r)
+    if not 2 <= len(out) <= 80:
+        raise ValueError(f"{label}: 2〜80 点で入力してください")
+    return out
 
 
 @dataclass
@@ -68,10 +95,27 @@ class Part:
     aux = False                  # 補機（図面・解析の対象外の簡略形状）
     tolerances: dict = {}        # key -> 公差記号
     note_lines: tuple = ()
+    acc = False                  # 配管・計装などの付属品（性能計算に影響しない）
+    fit = True                   # 写真の輪郭照合・寸法逆算の対象にするか
+    poly = False                 # 図面の陰線処理を多面体で行う（曲面が多い部品）
+
+    @classmethod
+    def mass_factor(cls, v):
+        """中実で簡略化した部品の質量補正"""
+        return 1.0
+
+    @classmethod
+    def notes(cls, v):
+        """図面の注記。寸法から決まる注記を足す時に上書きする"""
+        return cls.note_lines
 
     @classmethod
     def defaults(cls):
         return {p.key: p.default for p in cls.params}
+
+    @classmethod
+    def keys(cls):
+        return {p.key for p in cls.params}
 
     @classmethod
     def clean(cls, values: dict) -> dict:
@@ -92,8 +136,9 @@ class Part:
 
     @classmethod
     def views(cls, v: dict) -> list:
-        """図面のビュー定義。draw.sheet.View のリスト"""
-        return []
+        """図面のビュー定義。draw.sheet.View のリスト。既定は外形寸法入りの三面図"""
+        from .draw.view import three_views
+        return three_views(build_shape(cls.type, v).BoundingBox())
 
     @classmethod
     def load_cases(cls, v: dict, op: dict) -> list[LoadCase]:
@@ -102,7 +147,7 @@ class Part:
     @classmethod
     def spec(cls):
         return dict(type=cls.type, name=cls.name, category=cls.category, material=cls.material, color=cls.color,
-                    aux=cls.aux, params=[asdict(p) for p in cls.params])
+                    aux=cls.aux, acc=cls.acc, fit=cls.fit and not cls.aux, params=[asdict(p) for p in cls.params])
 
 
 REGISTRY: dict[str, type[Part]] = {}
@@ -114,7 +159,17 @@ def register(cls):
 
 
 def key_of(type_: str, v: dict) -> str:
-    return hashlib.sha1((type_ + json.dumps(v, sort_keys=True, default=str)).encode()).hexdigest()[:16]
+    return hashlib.sha1((type_ + _src(type_) + json.dumps(v, sort_keys=True, default=str)).encode()).hexdigest()[:16]
+
+
+@functools.lru_cache(maxsize=None)
+def _src(type_):
+    """形を作るプログラムの指紋。プログラムを直した後に、保存済みの古い形状を使わないため"""
+    from pathlib import Path
+    d = Path(__file__).parent
+    m = REGISTRY[type_].__module__.split(".")[-1] + ".py" if type_ in REGISTRY else "*.py"
+    fs = sorted({d / "core.py", d / "standards.py", d / "parts" / "piping.py", d / "parts" / "profile.py", *(d / "parts").glob(m)})
+    return hashlib.sha1(b"".join(f.read_bytes() for f in fs if f.exists())).hexdigest()[:8]
 
 
 @functools.lru_cache(maxsize=256)

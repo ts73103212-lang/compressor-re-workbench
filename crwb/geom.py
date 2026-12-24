@@ -143,12 +143,12 @@ def _copy(w):
 
 
 # 補機は中実の簡略形状なので、実機相当の質量になる係数を掛ける
-MASS_FACTOR = {"motor": .55, "panel": .14, "gearbox": .45, "pedestal": .6}
+MASS_FACTOR = {"motor": .62, "panel": .14, "gearbox": .45, "pedestal": .6, "filter": .22, "jbox": .16, "transmitter": .8, "thermo": .7, "relief": .85}
 
 
 def mass_of(type_, values, material=None):
     from .standards import MATERIALS
-    return mesh_of(type_, values)["vol"] * MATERIALS[material or REGISTRY[type_].material]["rho"] * 1e-9 * MASS_FACTOR.get(type_, 1.0)
+    return mesh_of(type_, values)["vol"] * MATERIALS[material or REGISTRY[type_].material]["rho"] * 1e-9 * MASS_FACTOR.get(type_, 1.0) * REGISTRY[type_].mass_factor(REGISTRY[type_].clean(values))
 
 
 def step_file(type_: str, values: dict, path):

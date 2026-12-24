@@ -309,15 +309,34 @@ def _cross(r, q):
     return t0 < t1
 
 
-def geometry(type_, values):
+def geometry(type_, values, three=False):
     """各ビューの投影図形（ディスクに保存して再利用）"""
     from ..geom import _disk
     v = REGISTRY[type_].clean(values)
 
     def fn():
         sh = build_shape(type_, v)
-        return [hlr.project(sh, w, type_ in POLY) for w in REGISTRY[type_].views(v)]
-    return _disk("h2" + key_of(type_, v), fn)
+        return [_project(sh, type_, v, w) for w in views_of(type_, v, three)]
+    return _disk(("h6" if three else "h5") + key_of(type_, v), fn)
+
+
+def views_of(type_, v, three):
+    from .view import complete_three
+    w = REGISTRY[type_].views(v)
+    return complete_three(w) if three else w
+
+
+def _project(sh, type_, v, w):
+    """面から厳密に求める。曲面が多い部品と、うまく求まらない形はメッシュから求める"""
+    if not (REGISTRY[type_].poly and not w.section):
+        try:
+            return hlr.project(sh, w, type_ in POLY)
+        except Exception:
+            if w.section:
+                raise
+    from ..geom import fine_mesh, mesh_of
+    from . import meshline
+    return meshline.project([mesh_of(type_, v) if REGISTRY[type_].poly else fine_mesh(type_, v)], w)
 
 
 def _up(v):
@@ -386,13 +405,13 @@ def _pick_scale(area, build, scale=None):
 STRIP = 50.0                                                              # 下段（注記・出所表・表題欄）の高さ
 
 
-def part_sheet(type_, values, meta=None, info=None, paper="A3", scale=None, marks=True):
-    """部品図。meta: {key: dict(src, sigma)}、info: 図番・名称など"""
+def part_sheet(type_, values, meta=None, info=None, paper="A3", scale=None, marks=True, three=True):
+    """部品図。three: 正面・平面・右側面の外形図をそろえる。meta: {key: dict(src, sigma)}、info: 図番・名称など"""
     cls = REGISTRY[type_]
     v = cls.clean(values)
     info = dict(info or {})
-    geo = geometry(type_, v)
-    views = cls.views(v)
+    geo = geometry(type_, v, three)
+    views = views_of(type_, v, three)
     md = (meta or {}) if marks else {}
     sh = Sheet(paper)
     m = 10
@@ -428,7 +447,7 @@ def part_sheet(type_, values, meta=None, info=None, paper="A3", scale=None, mark
     info.setdefault("mass", vol * MATERIALS[mat]["rho"] * 1e-9)
     info.update(material=mat, scale=scale_text(sc))
     _frame(sh, m, info)
-    _notes_block(sh, m, cls.note_lines, marks and any((x or {}).get("src") in UNSURE for x in (meta or {}).values()))
+    _notes_block(sh, m, cls.notes(v), marks and any((x or {}).get("src") in UNSURE for x in (meta or {}).values()))
     if marks:
         _source_table(sh, m, cls, v, meta or {})
     sh.scale, sh.fit, sh.sc, sh.title = k, fit, scale_text(sc), info.get("name", cls.name)
@@ -547,7 +566,7 @@ def _source_table(sh, m, cls, v, meta):
         return
     it = sh.it
     X0, X1 = m + 92, sh.w - m - 170
-    rows = [(p, meta.get(p.key) or {"src": "assumed"}) for p in cls.params]
+    rows = [(p, meta.get(p.key) or {"src": "assumed"}) for p in cls.params if p.kind != "path"]
     rows.sort(key=lambda r: r[1].get("src") not in UNSURE)
     per = 11
     cw = 64.0
@@ -572,41 +591,113 @@ def _source_table(sh, m, cls, v, meta):
 
 
 # ---- ユニット全体図 ----
-HIDDEN = {"male", "female", "pinion", "imp1", "imp2", "crank", "rod1", "rod2", "prod1", "prod2", "xh1", "xh2", "pis1", "pis2"}
+HIDDEN = {"male", "female", "pinion", "imp1", "imp2", "crank", "rod1", "rod2", "prod1", "prod2", "xh1", "xh2", "pis1", "pis2", "bn_cooler"}
 
 
 def unit_geometry(unit_type, V):
-    from ..geom import _disk, location
-    from ..parts.unit import UNITS
-    import cadquery as cq
+    from ..geom import _disk, mesh_of
+    from ..parts.unit import get_unit, matrix
+    from . import meshline
     import json
-    U = UNITS[unit_type]
+    U = get_unit(unit_type)
     pl = U.place(V)
 
     def fn():
         from .view import View
-        sh = [build_shape(t, V[i]).moved(location(pl[i])) for i, t, *_ in U.parts if i not in HIDDEN]
-        c = cq.Compound.makeCompound(sh)
-        W = [View("front", "正面図", (0, -1, 0), (1, 0, 0), hidden=False), View("top", "平面図", (0, 0, 1), (1, 0, 0), hidden=False), View("side", "右側面図", (1, 0, 0), (0, 1, 0), hidden=False)]
-        out = [hlr.project(c, w, True) for w in W]
-        ctr = {}
+        ms, ctr = [], {}
         for i, t, *_ in U.parts:
-            b = build_shape(t, V[i]).moved(location(pl[i])).BoundingBox()
-            ctr[i] = (b.xmin, b.ymin, b.zmin, b.xmax, b.ymax, b.zmax)
-        return W, out, ctr
-    return _disk("u2" + key_of(unit_type, json.loads(json.dumps(V, default=str))), fn)
+            m, M = mesh_of(t, V[i]), matrix(pl[i])
+            v = m["v"] @ M[:3, :3].T + M[:3, 3]
+            ctr[i] = (*v.min(0).tolist(), *v.max(0).tolist())
+            if i not in HIDDEN:
+                ms.append(dict(v=v, t=m["t"], n=m["n"] @ M[:3, :3].T, f=m["f"]))
+        W = [View("front", "正面図", (0, -1, 0), (1, 0, 0), hidden=False), View("top", "平面図", (0, 0, 1), (1, 0, 0), hidden=False), View("side", "右側面図", (1, 0, 0), (0, 1, 0), hidden=False)]
+        return W, [meshline.project(ms, w) for w in W], ctr
+    return _disk("u5" + key_of(unit_type.split("|")[0], json.loads(json.dumps([unit_type, V], default=str))), fn)
 
 
-def unit_sheet(unit_type, V, info=None, paper="A2", scale=None, masses=None, materials=None):
-    """全体図: 3 面、主要外形寸法、照合番号、部品表"""
-    from ..parts.unit import UNITS
+def spec_text(type_, v):
+    """部品表の仕様欄"""
+    C, o = REGISTRY[type_], []
+    if "dn" in C.keys():
+        o.append(f"{v['dn']}A")
+    for k in ("cls", "form", "kind", "act"):
+        if k in C.keys():
+            o.append(str(v[k]))
+    if type_ == "tubing":
+        o.append(f"φ{fmt(v['od'])}×t{fmt(v['t'])}")
+    if type_ == "cable":
+        o.append(f"φ{fmt(v['od'])}")
+    if type_ == "studs":
+        o.append(f"M{fmt(v['d'])}×{v['n']}本")
+    if "range" in C.keys():
+        o.append(f"0〜{fmt(v['range'])} MPa")
+    if "path" in C.keys():
+        P = np.array(v["path"], float)
+        o.append(f"L≒{np.linalg.norm(np.diff(P, axis=0), axis=1).sum():.0f}")
+    return " ".join(o)
+
+
+GROUP = {"gasket", "boltset", "studs"}                                    # 仕様が同じものを 1 行にまとめる種別
+
+
+def bom(U, V, masses, materials, acc):
+    """部品表の行。戻り: [dict(no, ids, name, spec, mat, n, mass)]"""
+    rows, idx = [], {}
+    for i, t, nm, _ in U.parts:
+        C = REGISTRY[t]
+        if C.acc != acc:
+            continue
+        m, sp = materials.get(i) or C.material, spec_text(t, V[i]) if acc else ""
+        k = (t, sp, m) if t in GROUP else i
+        if k in idx:
+            r = rows[idx[k]]
+            r["ids"].append(i)
+            r["n"] += 1
+            r["mass"] = None if r["mass"] is None or i not in masses else r["mass"] + masses[i]
+            continue
+        idx[k] = len(rows)
+        rows.append(dict(ids=[i], name=C.name if t in GROUP else nm, spec=sp, mat=m, n=1, mass=masses.get(i)))
+    for n, r in enumerate(rows):
+        r["no"] = n + 1
+    return rows
+
+
+def _balloons(sh, items, y, X0, X1, up):
+    """items: [(番号, (x, y))] を y の高さに等間隔に並べて引き出す"""
+    items = sorted(items, key=lambda q: q[1][0])
+    r = 3.2
+    need = (len(items) - 1) * 2.15 * r
+    if X1 - X0 < need:
+        c = (X0 + X1) / 2
+        X0, X1 = c - need / 2, c + need / 2
+    gap = (X1 - X0) / max(len(items) - 1, 1)
+    for j, (n, (px, py)) in enumerate(items):
+        bx = X0 + gap * j if len(items) > 1 else (X0 + X1) / 2
+        a = math.atan2(py - y, px - bx)
+        sh.it.line((bx + r * math.cos(a), y + r * math.sin(a)), (px, py), "寸法")
+        sh.it.arc((px, py), .5, 0, 360, "寸法")
+        sh.it.arc((bx, y), r, 0, 360, "寸法")
+        sh.it.text(bx, y - 1.1, str(n), h=2.8, l="寸法")
+
+
+def unit_sheet(unit_type, V, info=None, paper="A2", scale=None, masses=None, materials=None, acc=False):
+    """全体図: 3 面、主要外形寸法、照合番号、部品表。
+    acc=False は主要機器、True は配管・弁・計装などの付属品（配管計装図）に照合番号を付ける"""
+    from ..parts.unit import get_unit
     from .view import lin
-    U = UNITS[unit_type]
+    U = get_unit(unit_type)
     views, geo, bb = unit_geometry(unit_type, V)
+    masses, materials = masses or {}, materials or {}
+    rows = bom(U, V, masses, materials, acc)
     info = dict(info or {})
     sh = Sheet(paper)
     m = 10
-    TW = 118 if sh.w > 500 else 104                                        # 部品表の幅
+    cw = [9, 44, 52, 27, 8, 16] if acc else [9, 44, 39, 9, 17]
+    TW = sum(cw)
+    if sh.w < 500:
+        cw = [c * .8 for c in cw]
+        TW = sum(cw)
     area = (sh.w - 2 * m - 10 - TW - 10, sh.h - 2 * m - STRIP - 6)
     for w, g in zip(views, geo):
         x0, y0, x1, y1 = g["bbox"]
@@ -614,9 +705,8 @@ def unit_sheet(unit_type, V, info=None, paper="A2", scale=None, masses=None, mat
 
     def build(k):
         L = [ViewLayout(w, g, k, {}) for w, g in zip(views, geo)]
-        pad = Items()
         pos, tot = _arrange(views, L, "row")
-        return [(pos, (tot[0] - 16, tot[1], tot[2] + 8, tot[3] + 14), L)]
+        return [(pos, (tot[0] - 16, tot[1] - (12 if acc else 0), tot[2] + 8, tot[3] + 14), L)]
     sc, pos, tot, L, fit = _pick_scale(area, build, scale)
     k = sc[0] / sc[1]
     ox = m + 10 + 3 + (area[0] - (tot[2] - tot[0])) / 2 - tot[0]
@@ -635,56 +725,45 @@ def unit_sheet(unit_type, V, info=None, paper="A2", scale=None, masses=None, mat
             sh.dims.append({**d, "n": d["n"] + n0, "p1": mv(d["p1"]), "p2": mv(d["p2"]), "base": mv(d["base"]), "mid": mv(d["mid"])})
         n0 += len(l.dims)
         sh.it.text(dx + (l.bb[0] + l.bb[2]) / 2, dy + l.box[1] - 7, views[i].title, h=3.5)
-    # 照合番号: 平面図の左右と上に引き出す
-    num = {i: n + 1 for n, (i, *_) in enumerate(U.parts)}
-    dx, dy = ox + pos[1][0], oy + pos[1][1]
-    x0, y0, x1, y1 = L[1].bb
-    ids = [i for i, *_ in U.parts if i not in HIDDEN]
-    c = {i: ((bb[i][0] + bb[i][3]) / 2 * k + dx, (bb[i][1] + bb[i][4]) / 2 * k + dy) for i in ids}
-    c["base"] = (bb["base"][0] * k + dx + 4, bb["base"][1] * k + dy + 4)
-    order = sorted(ids, key=lambda i: c[i][0])
-    X0, X1 = x0 + dx, x1 + dx
-    gap = (X1 - X0) / max(len(order) - 1, 1)
-    for j, i in enumerate(order):
-        bx, by = X0 + gap * j, y1 + dy + 13
-        px, py = c[i]
-        a = math.atan2(py - by, px - bx)
-        sh.it.line((bx + 3.2 * math.cos(a), by + 3.2 * math.sin(a)), (px, py), "寸法")
-        sh.it.arc((px, py), .5, 0, 360, "寸法")
-        sh.it.arc((bx, by), 3.2, 0, 360, "寸法")
-        sh.it.text(bx, by - 1.1, str(num[i]), h=2.8, l="寸法")
-    masses, materials = masses or {}, materials or {}
-    tm = sum(masses.values())
-    info.setdefault("mass", tm if tm else None)
+    # 照合番号: 平面図の上へ引き出す。数が多い時は半分を正面図の下へ
+    at = lambda v, i: ((bb[i][0] + bb[i][3]) / 2 * k + ox + pos[v][0], ((bb[i][1] + bb[i][4]) if v == 1 else (bb[i][2] + bb[i][5])) / 2 * k + oy + pos[v][1])
+    see = [(r["no"], next((i for i in r["ids"] if i not in HIDDEN), None)) for r in rows]
+    see = [(n, i) for n, i in see if i]
+    span = lambda v: (L[v].bb[0] + ox + pos[v][0], L[v].bb[2] + ox + pos[v][0])
+    top = see
+    if len(see) > 26:
+        see.sort(key=lambda q: bb[q[1]][5])                               # 低い位置にある物を正面図の下から指す
+        low, top = see[:len(see) // 2], see[len(see) // 2:]
+        _balloons(sh, [(n, at(0, i)) for n, i in low], oy + pos[0][1] + L[0].box[1] - 14, *span(0), False)
+    pt = lambda i: (bb["base"][0] * k + ox + pos[1][0] + 4, bb["base"][1] * k + oy + pos[1][1] + 4) if i == "base" else at(1, i)
+    _balloons(sh, [(n, pt(i)) for n, i in top], L[1].bb[3] + oy + pos[1][1] + 13, *span(1), True)
+    tm = sum(q for r in rows if (q := r["mass"]))
+    info.setdefault("mass", (tm if acc else sum(masses.values())) or None)
     info.update(material="部品表による", scale=scale_text(sc))
     _frame(sh, m, info)
     # 部品表（上から下へ）
     it = sh.it
-    X = sh.w - m - TW
-    Y = sh.h - m
-    cw = [9, 40, 35, 10, TW - 94]
-    n = len(U.parts) + 1
+    X, Y = sh.w - m - TW, sh.h - m
+    n = len(rows) + 1
     rh = min(6.2, (sh.h - 2 * m - STRIP - 4) / n)
-    head = ("番号", "品名", "材質", "数", "質量 kg")
-    for r in range(n):
-        y = Y - rh * (r + 1)
-        if r == 0:
-            row = head
-        else:
-            i, t, nm, _ = U.parts[r - 1]
-            ms = masses.get(i)
-            row = (num[i], nm, materials.get(i) or ("補機" if REGISTRY[t].aux else REGISTRY[t].material), 1, "" if ms is None else f"{ms:,.1f}")
-        x = X
+    T = [("番号", "品名", "仕様", "材質", "数", "質量 kg") if acc else ("番号", "品名", "材質", "数", "質量 kg")]
+    for r in rows:
+        ms = "" if r["mass"] is None else f"{r['mass']:,.1f}"
+        T.append((r["no"], r["name"], r["spec"], r["mat"], r["n"], ms) if acc else (r["no"], r["name"], r["mat"], r["n"], ms))
+    for r, row in enumerate(T):
+        x, y = X, Y - rh * (r + 1)
         for q, w in zip(row, cw):
             it.poly([(x, y), (x + w, y), (x + w, y + rh), (x, y + rh)], "罫線", True)
             q = str(q)
-            h = 2.7
-            while tw(q, h) > w - 1.6 and h > 1.6:
+            h = min(2.7, rh * .62)
+            while tw(q, h) > w - 1.6 and h > 1.5:
                 h -= .1
             it.text(x + w / 2, y + (rh - h) / 2 + .2, q, h=h, bold=r == 0)
             x += w
     b = np.array(list(bb.values()))
     lo, hi = b[:, :3].min(0), b[:, 3:].max(0)
-    _notes_block(sh, m, [f"外形 {hi[0] - lo[0]:.0f}×{hi[1] - lo[1]:.0f}×{hi[2] - lo[2]:.0f} mm（{np.prod(hi - lo) / 1e9:.1f} m³）", "照合番号のない部品はケーシング内部にある", "補機の形状と質量は概略"], False)
+    N = [f"外形 {hi[0] - lo[0]:.0f}×{hi[1] - lo[1]:.0f}×{hi[2] - lo[2]:.0f} mm（{np.prod(hi - lo) / 1e9:.1f} m³）"]
+    N += ["ガスケット・ボルトは仕様ごとにまとめ、代表の 1 か所に照合番号を付けた", "主要機器の照合番号は全体図による"] if acc else ["照合番号のない部品はケーシング内部にある", "配管・弁・計装の照合番号は配管計装図による"]
+    _notes_block(sh, m, N, False)
     sh.scale, sh.fit, sh.sc, sh.title = k, fit, scale_text(sc), info.get("name", U.name)
     return sh

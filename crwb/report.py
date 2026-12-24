@@ -3,7 +3,7 @@ from __future__ import annotations
 import io
 import numpy as np
 from .core import REGISTRY, SOURCES
-from .parts.unit import UNITS
+from .parts.unit import get_unit
 from .perf.gas import GASES
 
 FONT = "Meiryo UI"
@@ -28,7 +28,7 @@ def n(x, d=2):
 
 def collect(s, compare_rows):
     """画面の状態から報告書の内容を作る。s = store.view(...)"""
-    U = UNITS[s["unit"]]
+    U = get_unit(s["ref"])
     nm = {p["iid"]: p["name"] for p in s["parts"]}
     R = s["results"]
     B = []
@@ -38,7 +38,7 @@ def collect(s, compare_rows):
     h1("概要")
     tb("対象", ("項目", "内容"), [("機種", U.name), ("構成", U.desc), ("版", s["rev"] if s["rev"] != "0" else "未発行（作業中）"), ("図番", s["info"].get("no") or "—"), ("客先", s["info"].get("customer") or "—")], (1, 3))
     tb("運転条件", ("項目", "値", "単位"), [(OPL.get(k, k), GASES[v][0] if k == "gas" else n(v, 4), OPU.get(k, "")) for k, v in s["op"].items() if k != "r_load" or U.spec["kind"] == "turbo"], (2, 2, 1))
-    B.append(("scene", s["unit"], s["V"]))
+    B.append(("scene", s["ref"], s["V"]))
     f = R.get("perf")
     if f:
         h1("運転風量と性能")
@@ -108,7 +108,7 @@ def scene_png(unit, V, w=1500, h=900):
     from .geom import mesh_of
     from .parts.unit import matrix
     from .render import intrinsics, look_at, raster
-    U = UNITS[unit]
+    U = get_unit(unit)
     pl = U.place(V)
     VV, TT, CC, o = [], [], [], 0
     for i, t, *_ in U.parts:

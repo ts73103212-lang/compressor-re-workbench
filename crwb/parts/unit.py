@@ -1,12 +1,13 @@
 """複合ユニット（スクリュ / ターボ / レシプロ）。部品の構成、連動寸法、配置を定義する。
 ユニット座標: X=軸方向, Y=幅方向, Z=上。原点は架台下面の中心。"""
 from __future__ import annotations
-import math
+import json, math
+from functools import lru_cache
 import numpy as np
 from ..core import REGISTRY
 from ..standards import HBEAM, flange, PIPE
 from .profile import rotor_profiles
-from . import screw, turbo, recip, static  # noqa: F401 登録
+from . import screw, turbo, recip, static, piping, inst  # noqa: F401 登録
 
 X, Y, Z = (1, 0, 0), (0, 1, 0), (0, 0, 1)
 mX, mY, mZ = (-1, 0, 0), (0, -1, 0), (0, 0, -1)
@@ -14,6 +15,11 @@ mX, mY, mZ = (-1, 0, 0), (0, -1, 0), (0, 0, -1)
 
 def base_top(b):
     return HBEAM[b["sec"]][0] + b["tp"]
+
+
+def gap(V, k):
+    """継手 k のガスケット厚さ（付属品を解決していない時は標準値）"""
+    return V.get("g_" + k, {}).get("t", 4.5)
 
 
 def head_top(v):
@@ -63,10 +69,10 @@ class ScrewUnit(Unit):
         ("male", "screw_male", "雄ロータ", {}), ("female", "screw_female", "雌ロータ", {}),
         ("casing", "screw_casing", "ロータケーシング", {}), ("cover_d", "screw_cover", "吐出側軸受カバー", {}), ("cover_s", "screw_cover", "吸込側軸受カバー", dict(ds=80)),
         ("motor", "motor", "主電動機", dict(kW=110)), ("coupling", "coupling", "軸継手", {}), ("ped_m", "pedestal", "電動機座", {}), ("ped_c", "pedestal", "圧縮機座", dict(L=260, W=420)),
-        ("sep", "vessel", "油分離器", dict(Di=560, TL=950, z1=700, a1=180, hs=330, dn1=80, dn2=80, dn3=40, a3=90)),
-        ("cooler", "hx", "油クーラ", dict(Di=220, L=1300, nt=52, do=19, fin=3.6, dn1=40, dn2=50, hs=270)),
+        ("sep", "vessel", "油分離器", dict(Di=560, TL=950, z1=700, a1=180, hs=330, dn1=80, dn2=80, dn3=40, a3=90, cls="20K", dn4=40, lg="あり")),
+        ("cooler", "hx", "油クーラ", dict(Di=220, L=1300, nt=52, do=19, fin=3.6, dn1=40, dn2=50, hs=390)),
         ("p_suc", "pipe", "吸込配管", dict(dn=150, path="zx", l1=380, l2=-620, ends="10K")),
-        ("p_dis", "pipe", "吐出配管", dict(dn=80, path="zxzx", ends="20K")), ("p_out", "pipe", "送出配管", dict(dn=80, path="zy", l1=180, l2=-560, ends="20K")),
+        ("p_dis", "pipe", "吐出配管", dict(dn=80, path="zxzx", ends="20K")), ("p_out", "pipe", "送出配管", dict(dn=80, path="zx", l1=180, l2=-560, ends="20K")),
         ("panel", "panel", "制御盤", dict(W=560, D=260, H=1200)),
     ]
 
@@ -89,8 +95,8 @@ class ScrewUnit(Unit):
             "ped_m": dict(H=shaft - V["motor"]["hc"] - base_top(b), L=V["motor"]["L"] * .9, W=V["motor"]["D"] * 1.05),
             "ped_c": dict(H=shaft - c["b1"] / 2 - c["t"] - c["fw"] - base_top(b), L=60, W=360),
             "p_suc": dict(dn=c["dns"]), "p_out": dict(dn=s["dn2"]),
-            "p_dis": dict(dn=c["dnd"], l1=leg, l2=max((x_sep - s["Di"] / 2 - s["t"] - s["proj"] - x_noz) * .5, 260), l3=z_n1 - (shaft - c["hd"] + leg),
-                          l4=max(x_sep - s["Di"] / 2 - s["t"] - s["proj"] - x_noz - max((x_sep - s["Di"] / 2 - s["t"] - s["proj"] - x_noz) * .5, 260), 140)),
+            "p_dis": dict(dn=c["dnd"], l1=leg, l2=max((x_sep - s["Di"] / 2 - s["t"] - s["proj"] - x_noz) * .5, 260), l3=z_n1 - (shaft - c["hd"] - gap(V, "dis") + leg),
+                          l4=max(x_sep - s["Di"] / 2 - s["t"] - s["proj"] - x_noz - max((x_sep - s["Di"] / 2 - s["t"] - s["proj"] - x_noz) * .5, 260), 140) - gap(V, "n1")),
             "sep": dict(dn1=c["dnd"]),
         }
 
@@ -133,8 +139,8 @@ class ScrewUnit(Unit):
             "ped_m": ((xmot - mt["L"] / 2, y0, zt), Z, X), "ped_c": ((x0 + c["ft"] / 2 + 15, y0 + A / 2, zt), Z, X),
             "sep": ((xs, y0 + xm, zsep), Z, X),
             "cooler": ((x0 - 420, b["W"] / 2 - 200, zt + V["cooler"]["hs"]), X, Y),
-            "p_suc": ((x0 + zsn, y0 + xm, zs + c["hs"]), Z, X), "p_dis": ((x0 + cls._zd(c), y0 + xm, zs - c["hd"]), Z, X),
-            "p_out": ((xs, y0 + xm, zsep + head_top(s)), Z, X),
+            "p_suc": ((x0 + zsn, y0 + xm, zs + c["hs"] + gap(V, "suc")), Z, X), "p_dis": ((x0 + cls._zd(c), y0 + xm, zs - c["hd"] - gap(V, "dis")), Z, X),
+            "p_out": ((xs, y0 + xm, zsep + head_top(s) + gap(V, "n2")), Z, X),
             "panel": ((-b["L"] / 2 + V["panel"]["W"] / 2 + 60, b["W"] / 2 - V["panel"]["D"] / 2 - 30, zt), Z, mX),
         }
 
@@ -158,8 +164,8 @@ class TurboUnit(Unit):
         ("gear", "gearbox", "増速機ケーシング", dict(W=800, H=1020, hc=400, e=470)), ("ped_g", "pedestal", "増速機座", {}), ("pinion", "pinion", "ピニオン軸", dict(ls=180)),
         ("imp1", "impeller", "1段インペラ", dict(D2=320, b2=16, D1s=170, D1h=74, Lz=84, beta1=52)), ("imp2", "impeller", "2段インペラ", dict(D2=310, b2=8.5, D1s=134, D1h=70, Lz=62, beta1=52)),
         ("vol1", "volute", "1段スクロール", dict(D3=510, dv=150, dnd=200)), ("vol2", "volute", "2段スクロール", dict(D3=490, dv=105, dnd=150, D1=136)),
-        ("cooler", "hx", "中間冷却器", dict(Di=480, L=1500, nt=210, fin=3.6, dn1=200, dn2=100, hs=410, proj=150)),
-        ("p_1", "pipe", "1段吐出配管", dict(dn=200, path="zyzx", ends="20K")), ("panel", "panel", "制御盤", dict(W=600, D=280, H=1400)),
+        ("cooler", "hx", "中間冷却器", dict(Di=480, L=1500, nt=210, fin=3.6, dn1=200, dn2=100, hs=670, proj=150)),
+        ("panel", "panel", "制御盤", dict(W=600, D=280, H=1400)),
     ]
 
     @classmethod
@@ -200,12 +206,20 @@ class TurboUnit(Unit):
             x = xg + sg * (s + back)
             d = X if sg > 0 else mX
             out[k] = ((x, y0, zp), d, Y)
-            out[vk] = ((x, y0, zp), d, Y if sg > 0 else Y)
-        out["cooler"] = ((xg - 250, b["W"] / 2 - V["cooler"]["Di"] / 2 - 110, zt + V["cooler"]["hs"]), X, Y)
+            out[vk] = ((x, y0, zp), d, cls._xup(V[vk], d))
+        out["cooler"] = ((xg - 250, b["W"] / 2 - V["cooler"]["Di"] / 2 - 80, zt + V["cooler"]["hs"]), X, Y)
         out["panel"] = ((-b["L"] / 2 + V["panel"]["W"] / 2 + 60, b["W"] / 2 - V["panel"]["D"] / 2 - 30, zt), Z, mX)
-        a, o, dd = cls._dis(V, out, "vol1")
-        out["p_1"] = (tuple(o), Z, X)
         return out
+
+    @staticmethod
+    def _xup(v, d):
+        """吐出フランジが真上を向く局所 x 軸"""
+        a = -2 * math.pi * turbo.SWP
+        s, c = math.sin(a), -math.cos(a)                                # 局所の吐出方向 (s, c)
+        z = np.array(d, float)
+        up = np.array([0, 0, 1.0])
+        x = s * up + c * np.cross(up, z)                                # s*x + c*(z×x) = up
+        return tuple(float(round(q, 12)) + 0.0 for q in x)
 
     @staticmethod
     def _dis(V, pl, k):
@@ -214,7 +228,7 @@ class TurboUnit(Unit):
         a = -2 * math.pi * turbo.SWP
         c = v["D3"] / 2 + math.sqrt((v["dv"] / 2) ** 2 - (v["b3"] / 2 + 1) ** 2)
         d = np.array([math.sin(a), -math.cos(a), 0])
-        p = np.array([c * math.cos(a), c * math.sin(a), v["b3"] / 2]) + d * (v["Ld"] - 1.5)
+        p = np.array([c * math.cos(a), c * math.sin(a), v["b3"] / 2]) + d * v["Ld"]
         q = world(pl[k], p)
         return p, q, world(pl[k], p + d) - q
 
@@ -239,9 +253,6 @@ class TurboUnit(Unit):
         return out
 
 
-TurboUnit.parts = [q for q in TurboUnit.parts if q[0] != "p_1"]
-
-
 class RecipUnit(Unit):
     type, name = "unit_recip", "レシプロ圧縮機ユニット"
     desc = "水平対向 2 段複動・無給油レシプロ。脈動防止容器と中間冷却器付き"
@@ -253,12 +264,12 @@ class RecipUnit(Unit):
         ("prod1", "piston_rod", "ピストンロッド(1段)", dict(L=480)), ("prod2", "piston_rod", "ピストンロッド(2段)", dict(L=480)),
         ("xh1", "crosshead", "クロスヘッド(1段)", {}), ("xh2", "crosshead", "クロスヘッド(2段)", {}),
         ("dp1", "distpiece", "中間筒(1段)", {}), ("dp2", "distpiece", "中間筒(2段)", {}),
-        ("cyl1", "cylinder", "1段シリンダ", dict(B=220)), ("cyl2", "cylinder", "2段シリンダ", dict(B=146, t=24, fo=300, pcd=252, nb=12, dh=24, hn=240, dns=80, dnd=65, tj=12)),
+        ("cyl1", "cylinder", "1段シリンダ", dict(B=220)), ("cyl2", "cylinder", "2段シリンダ", dict(B=146, t=24, fo=345, pcd=297, nb=12, dh=24, hn=240, dns=80, dnd=65, tj=12)),
         ("head1", "cyl_head", "1段シリンダカバー", {}), ("head2", "cyl_head", "2段シリンダカバー", dict(rib=36, t=45)),
         ("pis1", "piston", "1段ピストン", {}), ("pis2", "piston", "2段ピストン", dict(D=145, wr=7, hr=8)),
         ("motor", "motor", "主電動機", dict(hc=355, D=680, L=900, ds=110, ls=170, kW=185)), ("coupling", "coupling", "軸継手", dict(D=420, L=240, d=110)), ("ped_m", "pedestal", "電動機座", {}),
         ("ped_f", "pedestal", "クランクケース座", {}),
-        ("cooler", "hx", "中間冷却器", dict(Di=260, L=1100, nt=60, fin=2.5, dn1=100, dn2=50, hs=280)), ("panel", "panel", "制御盤", dict(W=560, D=260, H=1300)),
+        ("cooler", "hx", "中間冷却器", dict(Di=260, L=1100, nt=60, fin=2.5, dn1=100, dn2=50, hs=460)), ("panel", "panel", "制御盤", dict(W=560, D=260, H=1300)),
     ]
 
     @classmethod
@@ -277,14 +288,17 @@ class RecipUnit(Unit):
             out["head" + i] = dict(fo=c["fo"], pcd=c["pcd"], nb=c["nb"], dh=c["dh"], B=c["B"])
             q = V["rod" + i]
             out["xh" + i] = dict(D=fr["dc"] - 1, w=round(q["w"] * .9 + 6, 1), dp=q["ds"] - .1, d2=p["d2"], L1=q["Ds"] / 2 + 10, L2=q["Ds"] / 2 + 8 + p["l2"])
-            out["dp" + i] = dict(L=round(max(cls._ycyl(V, i) - fr["W"] / 2 - 29, 40), 1), Di=fr["dc"] + 2, fo1=fr["dc"] + 50, fo2=c["fo"])
+            out["dp" + i] = dict(L=round(max(cls._ycyl(V, i) - fr["W"] / 2 - 29, 40), 1), Di=fr["dc"] + 2, fo1=fr["dc"] + 50, fo2=c["fo"], pcd=c["pcd"], nb=c["nb"], dh=c["dh"])
             out["rod" + i] = dict(db=cr["dp"], Db=max(V["rod" + i]["Db"], cr["dp"] + 50), w=cr["lp"] - 4)
             out["prod" + i] = dict(l1=round(max(c["H"] - cr["S"] - 60, 60) + 20, 1))
         return out
 
     @staticmethod
     def _zs(V):
-        return base_top(V["base"]) + max(V["motor"]["hc"], V["frame"]["hc"], V["cyl1"]["hn"] + 60) + 6
+        def need(c):                                                     # 下向き吐出ノズルの下にエルボと配管が入る高さ
+            f = flange(c["dnd"], "20K")
+            return c["hn"] + 20 + 1.5 * c["dnd"] + f[4] + 10 + f[0] / 2
+        return round(base_top(V["base"]) + max(V["motor"]["hc"] + 6, V["frame"]["hc"] + 6, need(V["cyl1"]), need(V["cyl2"])))
 
     @staticmethod
     def _ycyl(V, i):
@@ -348,14 +362,88 @@ class RecipUnit(Unit):
 UNITS = {u.type: u for u in (ScrewUnit, TurboUnit, RecipUnit)}
 
 
-def resolve(unit_type: str, values: dict, unlocked: dict | None = None):
-    """連動寸法を反映した {iid: values} と、連動している {iid: [key]} を返す。
-    unlocked[iid] に含まれるキーは連動させない。連動が連鎖するため 3 回繰り返す"""
-    U = UNITS[unit_type]
+@lru_cache(256)
+def get_unit(ref: str):
+    """構成を表す文字列から組立を作る。
+    "unit_recip"            本体＋標準の配管・計装
+    "unit_recip|core"       本体だけ（性能計算・最適化用）
+    "unit_recip|{json}"     x=追加部品の一覧、off=外した標準付属品の iid"""
+    t, _, c = ref.partition("|")
+    if t not in UNITS:
+        raise ValueError("機種が不明です")
+    o = {} if c in ("", "core") else json.loads(c)
+    return Assembly(UNITS[t], c == "core", o.get("x", []), o.get("off", []))
+
+
+def core_ref(ref):
+    return ref.partition("|")[0] + "|core"
+
+
+def make_ref(unit, extra=(), off=()):
+    if not extra and not off:
+        return unit
+    return unit + "|" + json.dumps(dict(x=[{k: e[k] for k in ("iid", "type", "name", "place")} for e in extra], off=sorted(off)), sort_keys=True, ensure_ascii=False)
+
+
+class Assembly:
+    """機種の本体に、標準の付属品（配管・弁・ガスケット・計装）と、利用者が追加した部品を合わせたもの"""
+
+    def __init__(s, base, core, extra, off):
+        s.base, s.off = base, frozenset(off)
+        s.type, s.name, s.desc, s.spec = base.type, base.name, base.desc, base.spec
+        s.core = [q[0] for q in base.parts]
+        s.parts = list(base.parts)
+        s.fit, s.extra = None, {e["iid"]: e for e in extra}
+        s.std = []                                                       # 標準付属品 (iid, 種別, 名称)
+        if not core:
+            from .fitout import FIT
+            V, _ = _solve(s, {}, {})                                     # 本体だけで一度解いて、付属品の一覧を得る
+            s.fit = FIT[base.type]
+            it = s.fit(V, base.place(V)).items
+            s.std = [q[:3] for q in it]
+            s.parts += [q[:4] for q in it if q[0] not in s.off]
+        s.parts += [(e["iid"], e["type"], e["name"], {}) for e in extra]
+
+    def _fit(s, V, pl):
+        f = s.fit(V, pl)
+        return f, [q for q in f.items if q[0] not in s.off]
+
+    def links(s, V):
+        L = s.base.links(V)
+        if s.fit:
+            for q in s._fit(V, s.base.place(V))[1]:
+                L[q[0]] = q[4]
+        return L
+
+    def place(s, V):
+        pl = s.base.place(V)
+        if s.fit:
+            for q in s._fit(V, dict(pl))[1]:
+                pl[q[0]] = q[5]
+        for i, e in s.extra.items():
+            o = e["place"]
+            q = (o["p"], o["z"], o["x"])
+            if o.get("on") in pl and o["on"] not in s.extra:             # 親部品と一緒に動く
+                P = pl[o["on"]]
+                r = world(P, (0, 0, 0))
+                q = (world(P, o["p"]), world(P, o["z"]) - r, world(P, o["x"]) - r)
+            pl[i] = tuple(tuple(float(a) for a in k) for k in q)
+        return pl
+
+    def flow(s, V, pl):
+        out = s.base.flow(V, pl)
+        return out + (s._fit(V, pl)[0].flows if s.fit else [])
+
+    def joined(s, V):
+        """ねじ込み・溶接・差込みでつながる組（干渉確認で少しの重なりを許す）"""
+        return {frozenset(q) for q in s._fit(V, s.base.place(V))[0].on} if s.fit else set()
+
+
+def _solve(U, values, unlocked):
     V = {}
     for iid, t, _, ov in U.parts:
         c = REGISTRY[t]
-        V[iid] = {**c.defaults(), **ov, **values.get(iid, {})}
+        V[iid] = {**c.defaults(), **ov, **{k: x for k, x in values.get(iid, {}).items() if k in c.keys()}}
         for p in c.params:
             V[iid][p.key] = p.coerce(V[iid][p.key]) if p.kind != "float" else float(V[iid][p.key])
     linked = {}
@@ -363,11 +451,17 @@ def resolve(unit_type: str, values: dict, unlocked: dict | None = None):
         L = U.links(V)
         for iid, d in L.items():
             for k, x in d.items():
-                if k in (unlocked or {}).get(iid, []):
+                if k in unlocked.get(iid, []):
                     continue
                 V[iid][k] = x
                 linked.setdefault(iid, set()).add(k)
     return V, {k: sorted(v) for k, v in linked.items()}
+
+
+def resolve(ref: str, values: dict, unlocked: dict | None = None):
+    """連動寸法を反映した {iid: values} と、連動している {iid: [key]} を返す。
+    unlocked[iid] に含まれるキーは連動させない。連動が連鎖するため 3 回繰り返す"""
+    return _solve(get_unit(ref), values, unlocked or {})
 
 
 def matrix(pl):

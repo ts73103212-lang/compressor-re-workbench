@@ -171,7 +171,7 @@ class PinionShaft(Part):
 class Volute(Part):
     type, name, category, material, color = "volute", "スクロールケーシング", "ターボ", "SCPH2", "#5f86a8"
     params = (P("D2", "インペラ外径", 320.0, 60, 1500), P("D3", "ディフューザ出口径", 510.0, 80, 2600), P("b3", "ディフューザ幅", 19.0, 3, 170), P("dv", "渦室出口内径", 150.0, 15, 700),
-              P("t", "渦室板厚", 14.0, 4, 70, snap="plate"), P("D1", "吸込内径", 178.0, 25, 1000), P("Lin", "吸込短管長さ", 150.0, 20, 800), P("Ls", "シュラウド軸方向長さ", 90.0, 8, 520, tip="インペラ入口端までの軸方向長さ"), P("tb", "側壁厚", 24.0, 6, 100, snap="plate"),
+              P("t", "渦室板厚", 14.0, 4, 70, snap="plate"), P("D1", "吸込内径", 178.0, 25, 1000), P("dns", "吸込フランジ 呼び径", 200, 25, 600, "A", "ノズル", kind="choice", choices=tuple(DN)), P("Lin", "吸込短管長さ", 150.0, 20, 800), P("Ls", "シュラウド軸方向長さ", 90.0, 8, 520, tip="インペラ入口端までの軸方向長さ"), P("tb", "側壁厚", 24.0, 6, 100, snap="plate"),
               P("dnd", "吐出フランジ 呼び径", 150, 15, 600, "A", "ノズル", kind="choice", choices=tuple(DN)), P("Ld", "吐出管端までの長さ", 360.0, 80, 2000, group="ノズル"),
               P("Do", "背面開口径", 340.0, 60, 1800), P("nb", "背面ボルト本数", 16, 4, 48, "本", kind="int", snap="int"))
     note_lines = ("鋳造公差 JIS B 0403 CT10", "渦室断面は 45°ごとの断面表による", "耐圧試験: 設計圧力×1.5（適用規格で確認）")
@@ -184,6 +184,8 @@ class Volute(Part):
             raise ValueError("背面開口径は 外径より大きく、ディフューザ出口径−60 mm より小さくしてください")
         if v["D1"] > .9 * v["D2"]:
             raise ValueError("吸込内径が大きすぎます")
+        if flange(v["dns"], "10K")[1] - flange(v["dns"], "10K")[3] < v["D1"] + 2 * v["t"] + 4:
+            raise ValueError("吸込フランジの呼び径が吸込内径に対して小さすぎます")
         if v["Ls"] < v["b3"] + 3 or v["Ls"] > v["b3"] + v["Lin"] - 40:
             raise ValueError("シュラウド軸方向長さは ディフューザ幅＋3 mm 以上、吸込短管の端以内にしてください")
 
@@ -222,8 +224,8 @@ class Volute(Part):
         cur = [(float(ri + (r2 - ri) * (1 - math.cos(x))), float(b3 + (Lsh - b3) * (1 - math.sin(x)))) for x in q]
         tk = max(t, tb)
         out_ = [(x + (t + (tk - t) * y / q[-1]) * math.cos(y), z + (t + (tk - t) * y / q[-1]) * math.sin(y)) for (x, z), y in zip(cur, q)]
-        rs, rf = r3 + 3, ri + t + 45
-        front = (cq.Workplane("XZ").moveTo(rs, b3).lineTo(*cur[-1]).spline(cur[-2::-1], includeCurrent=True).lineTo(ri, ze).lineTo(rf, ze).lineTo(rf, ze - 24).lineTo(ri + t, ze - 24)
+        rs, rf, fs = r3 + 3, flange(v["dns"], "10K")[0] / 2, flange(v["dns"], "10K")[4]
+        front = (cq.Workplane("XZ").moveTo(rs, b3).lineTo(*cur[-1]).spline(cur[-2::-1], includeCurrent=True).lineTo(ri, ze).lineTo(rf, ze).lineTo(rf, ze - fs).lineTo(ri + t, ze - fs)
                  .lineTo(*out_[0]).spline(out_[1:], includeCurrent=True).lineTo(rs, b3 + tk).close().revolve(360, (0, 0, 0), (0, 1, 0)))
         back = tube(rs, v["Do"] / 2, tb, -tb)
         S = lambda w: w.val()
@@ -239,8 +241,11 @@ class Volute(Part):
             raise ValueError("渦室が分離した形状になりました。渦室出口内径・ディフューザ幅・側壁厚を見直してください")
         body = cq.Workplane("XY").add(sol[0])
         body = body.cut(bolt_circle(v["Do"] + 40, v["nb"], 17.5, tb * .8 + 1, -tb - 1))
-        body = body.cut(bolt_circle(v["D1"] + 2 * t + 58, 12, 17.5, 26, ze - 25))
-        return body
+        _, pc, n_, h_, _ = flange(v["dns"], "10K")
+        body = body.cut(bolt_circle(pc, n_, h_, 26, ze - 25, .5 + n_ * math.atan2(d[1], d[0]) / (2 * math.pi)))      # 吐出方向を基準に振り分ける
+        pl = cq.Plane(origin=tuple(map(float, pe)), xDir=(0, 0, 1), normal=d)
+        pts = [(pcd / 2 * math.cos(2 * math.pi * (i + .5) / n), pcd / 2 * math.sin(2 * math.pi * (i + .5) / n)) for i in range(n)]
+        return body.cut(cq.Workplane(pl).workplane(offset=-30).pushPoints(pts).circle(h / 2).extrude(ft + 31))
 
     @classmethod
     def views(cls, v):

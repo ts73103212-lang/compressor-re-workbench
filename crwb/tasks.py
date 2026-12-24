@@ -4,7 +4,7 @@ import io, json, zipfile
 from pathlib import Path
 import numpy as np
 from .core import REGISTRY
-from .parts.unit import UNITS
+from .parts.unit import get_unit
 from .perf.system import clean
 
 _pool = None
@@ -59,10 +59,10 @@ def sheet(kind, fmt, args):
 
 def _sheet(kind, a):
     from .draw import sheet as S
-    if kind == "unit":
-        ms = {i: mass(t, a["V"][i], a["materials"].get(i)) for i, t, *_ in UNITS[a["unit"]].parts}
-        return S.unit_sheet(a["unit"], a["V"], a["info"], a.get("paper") or "A2", a.get("scale"), ms, a["materials"])
-    return S.part_sheet(a["type"], a["values"], a["meta"], a["info"], a.get("paper") or "A3", a.get("scale"), a.get("marks", True))
+    if kind in ("unit", "piping"):
+        ms = {i: mass(t, a["V"][i], a["materials"].get(i)) for i, t, *_ in get_unit(a["unit"]).parts}
+        return S.unit_sheet(a["unit"], a["V"], a["info"], a.get("paper") or "A2", a.get("scale"), ms, a["materials"], kind == "piping")
+    return S.part_sheet(a["type"], a["values"], a["meta"], a["info"], a.get("paper") or "A3", a.get("scale"), a.get("marks", True), a.get("three", True))
 
 
 def _dxf(sh):
@@ -97,7 +97,7 @@ def step(type_, values, fmt="step"):
 def step_unit(progress, unit, V, out):
     import cadquery as cq
     from .geom import build_shape, location
-    U = UNITS[unit]
+    U = get_unit(unit)
     pl = U.place(V)
     a = cq.Assembly(name=unit)
     for k, (i, t, nm, _) in enumerate(U.parts):
@@ -108,22 +108,21 @@ def step_unit(progress, unit, V, out):
     return dict(file=Path(out).name, name=f"{U.name}.step")
 
 
-def drawings(progress, unit, items, unit_args, fmts, out):
-    """部品図一式 + 全体図。PDF は 1 冊、DXF は図面ごと"""
+def drawings(progress, unit, items, unit_args, piping_args, fmts, out):
+    """部品図一式 + 全体図 + 配管計装図。PDF は 1 冊、DXF は図面ごと"""
     from .draw import export
     shs = []
-    n = len(items) + 1
-    for k, a in enumerate(items):
-        progress(k / n * .9, a["info"]["name"])
-        shs.append((a["info"]["no"] or a["iid"], a["info"]["name"], _sheet("part", a)))
-    progress(.88, "全体図")
-    shs.insert(0, (unit_args["info"]["no"] or "00", "全体図", _sheet("unit", unit_args)))
+    ex = pool()
+    fs = [ex.submit(_sheet, "unit", unit_args), ex.submit(_sheet, "piping", piping_args), *(ex.submit(_sheet, "part", a) for a in items)]
+    for k, (f, a) in enumerate(zip(fs, [unit_args, piping_args, *items])):
+        shs.append((a["info"]["no"] or a.get("iid", "00"), a["info"]["name"], f.result()))
+        progress((k + 1) / len(fs) * .85, a["info"]["name"])
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         if "pdf" in fmts:
             z.writestr("図面一式.pdf", export.pdf([s for *_, s in shs]))
         if "dxf" in fmts:
-            for no, nm, s in shs:
-                z.writestr(f"dxf/{no}_{nm}.dxf".replace(" ", "_"), _dxf(s))
+            for (no, nm, _), f in zip(shs, [ex.submit(_dxf, s) for *_, s in shs]):
+                z.writestr(f"dxf/{no}_{nm}.dxf".replace(" ", "_"), f.result())
     return dict(file=Path(out).name, name="図面一式.zip", count=len(shs))
 
 
@@ -152,30 +151,104 @@ def opt_strength(progress, **a):
     return clean(engine.strength(progress=progress, pool=pool(), **a))
 
 
+def _touch(A, B, box):
+    """三角形メッシュどうしが交わる可能性があるか。False なら表面は離れている。A, B: (v, t)"""
+    P = []
+    for v, t in (A, B):
+        q = v[t]
+        lo, hi = q.min(1), q.max(1)
+        k = np.all((lo <= box[1]) & (hi >= box[0]), axis=1)
+        if not k.any():
+            return False
+        P.append((lo[k], hi[k]))
+    (la, ha), (lb, hb) = sorted(P, key=lambda x: len(x[0]))
+    k = np.argsort(lb[:, 0])
+    lb, hb = lb[k], hb[k]
+    for i in range(0, len(la), 256):
+        l, h = la[i:i + 256], ha[i:i + 256]
+        m = slice(0, np.searchsorted(lb[:, 0], h[:, 0].max(), "right"))
+        k = np.all((lb[m] <= h.max(0)) & (hb[m] >= l.min(0)), axis=1)
+        x, y = lb[m][k], hb[m][k]
+        if len(x) and np.any(np.all((l[:, None] <= y[None]) & (h[:, None] >= x[None]), axis=2)):
+            return True
+    return False
+
+
+def _inside(p, v, t):
+    """点 p が閉じたメッシュの内側か（+X 方向の交差回数）"""
+    a, b, c = (v[t[:, k]] - p for k in range(3))
+    d = lambda u, w: u[:, 1] * w[:, 2] - u[:, 2] * w[:, 1]
+    x, y, z = d(b, c), d(c, a), d(a, b)
+    s_ = x + y + z
+    k = ((x > 0) & (y > 0) & (z > 0)) | ((x < 0) & (y < 0) & (z < 0))
+    return bool(k.any() and np.sum((a[k, 0] * x[k] + b[k, 0] * y[k] + c[k, 0] * z[k]) / s_[k] > 0) % 2)
+
+
+def _pairs(ref, V, idx):
+    """組の一覧について重なり体積 [cm3] を求める（形状用プールで実行）"""
+    from .geom import build_shape, location, mesh_of
+    from .parts.unit import matrix
+    U = get_unit(ref)
+    pl, ty = U.place(V), {q[0]: q[1] for q in U.parts}
+    M, S, out = {}, {}, []
+
+    def mesh(i):
+        if i not in M:
+            m, X = mesh_of(ty[i], V[i]), matrix(pl[i])
+            M[i] = (m["v"].astype(float) @ X[:3, :3].T + X[:3, 3], m["t"])
+        return M[i]
+
+    def solids(i):
+        if i not in S:
+            S[i] = [(x, x.BoundingBox()) for x in build_shape(ty[i], V[i]).moved(location(pl[i])).Solids()]
+        return S[i]
+    hit = lambda p, q: not (p.xmax < q.xmin or q.xmax < p.xmin or p.ymax < q.ymin or q.ymax < p.ymin or p.zmax < q.zmin or q.zmax < p.zmin)
+    for a, b in idx:
+        A, B = mesh(a), mesh(b)
+        box = np.maximum(A[0].min(0), B[0].min(0)), np.minimum(A[0].max(0), B[0].max(0))
+        if not _touch(A, B, box) and not _inside(B[0][0], *A) and not _inside(A[0][0], *B):
+            continue
+        v = 0.0
+        for x, p in solids(a):
+            for y, q in solids(b):
+                if hit(p, q):
+                    r = x.intersect(y)
+                    v += float(r.Volume()) if r else 0.0
+        if v > 0:
+            out.append((a, b, v / 1000))
+    return out
+
+
 def interference(progress, unit, V):
-    from .geom import build_shape, location
-    U = UNITS[unit]
-    pl = U.place(V)
-    sh = {}
-    for k, (i, t, nm, _) in enumerate(U.parts):
-        progress(.4 * k / len(U.parts), nm)
-        sh[i] = (nm, build_shape(t, V[i]).moved(location(pl[i])))
-    ids = list(sh)
-    bb = {i: s.BoundingBox() for i, (_, s) in sh.items()}
-    out, n, tot = [], 0, len(ids) * (len(ids) - 1) // 2
-    for a in range(len(ids)):
-        for b in range(a + 1, len(ids)):
-            n += 1
-            A, B = sh[ids[a]][1], sh[ids[b]][1]
-            p, q = bb[ids[a]], bb[ids[b]]
-            if p.xmax < q.xmin or q.xmax < p.xmin or p.ymax < q.ymin or q.ymax < p.ymin or p.zmax < q.zmin or q.zmax < p.zmin:
-                continue
-            x = A.intersect(B)
-            v = float(x.Volume()) if x else 0.0
-            if v > 1000:
-                out.append(dict(a=ids[a], b=ids[b], an=sh[ids[a]][0], bn=sh[ids[b]][0], vol=v / 1000))
-        progress(.4 + .6 * n / tot, "部品どうしの重なりを調べています")
-    return dict(items=sorted(out, key=lambda x: -x["vol"]), pairs=tot)
+    """全部品の組について重なりを調べる。離れている組はメッシュで先に除き、残りだけ形状どうしの共通部分を計算する"""
+    from .geom import mesh_of
+    from .parts.unit import matrix
+    U = get_unit(unit)
+    pl, nm = U.place(V), {q[0]: q[2] for q in U.parts}
+    ex = pool()
+    progress(.02, "形状を用意しています")
+    fs = [ex.submit(_bbox, t, V[i], matrix(pl[i])) for i, t, *_ in U.parts]
+    bb = {}
+    for k, (f, q) in enumerate(zip(fs, U.parts)):
+        bb[q[0]] = f.result()
+        progress(.02 + .4 * k / len(fs), q[2])
+    ids = [q[0] for q in U.parts]
+    cand = [(a, b) for k, a in enumerate(ids) for b in ids[k + 1:] if np.all(bb[a][0] <= bb[b][1]) and np.all(bb[b][0] <= bb[a][1])]
+    n = 12
+    fs = [ex.submit(_pairs, unit, V, cand[i:i + n]) for i in range(0, len(cand), n)]
+    out, jn = [], U.joined(V)
+    for k, f in enumerate(fs):
+        for a, b, v in f.result():
+            if v > (60 if frozenset((a, b)) in jn else 1):              # ねじ込み・溶接・グランドの重なりは正常
+                out.append(dict(a=a, b=b, an=nm[a], bn=nm[b], vol=v))
+        progress(.42 + .58 * (k + 1) / len(fs), f"部品どうしの重なりを調べています（{min((k + 1) * n, len(cand))} / {len(cand)} 組）")
+    return dict(items=sorted(out, key=lambda x: -x["vol"]), pairs=len(ids) * (len(ids) - 1) // 2)
+
+
+def _bbox(t, v, M):
+    from .geom import mesh_of
+    q = mesh_of(t, v)["v"] @ M[:3, :3].T + M[:3, 3]
+    return q.min(0) - .5, q.max(0) + .5
 
 
 # ---- 写真・点群 ----

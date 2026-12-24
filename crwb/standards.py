@@ -53,6 +53,15 @@ MATERIALS = {
     "SCPH2": dict(E=203, nu=0.30, rho=7850, sy=245, su=480, sf=190, alpha=11.7, use="鋳鋼ケーシング"),
     "SGV480": dict(E=203, nu=0.30, rho=7850, sy=265, su=480, sf=200, alpha=11.7, use="圧力容器"),
     "SS400": dict(E=206, nu=0.30, rho=7850, sy=245, su=400, sf=180, alpha=11.7, use="架台"),
+    "SUS316": dict(E=193, nu=0.30, rho=7980, sy=205, su=520, sf=210, alpha=16.0, use="導圧管・継手・計装"),
+    "S45C": dict(E=206, nu=0.30, rho=7850, sy=345, su=570, sf=240, alpha=11.7, use="ボルト・軸"),
+    "SCM435(ボルト)": dict(E=206, nu=0.30, rho=7850, sy=785, su=930, sf=400, alpha=11.7, use="高力ボルト"),
+    "黄銅 C3604": dict(E=100, nu=0.34, rho=8500, sy=200, su=335, sf=110, alpha=20.5, use="小形弁・継手"),
+    "ADC12": dict(E=71, nu=0.33, rho=2700, sy=150, su=300, sf=100, alpha=21.0, use="計器ケース"),
+    "膨張黒鉛": dict(E=1.0, nu=0.20, rho=1100, sy=4, su=5, sf=1, alpha=5.0, use="ガスケット", brittle=True),
+    "うず巻形(SUS304/黒鉛)": dict(E=10.0, nu=0.25, rho=4200, sy=50, su=100, sf=20, alpha=15.0, use="ガスケット"),
+    "PTFE": dict(E=0.5, nu=0.46, rho=2170, sy=10, su=25, sf=5, alpha=120.0, use="ガスケット・シール"),
+    "CV ケーブル": dict(E=5.0, nu=0.35, rho=2900, sy=20, su=50, sf=10, alpha=17.0, use="電力・計装ケーブル（平均密度）"),
     "STPG370": dict(E=203, nu=0.30, rho=7850, sy=215, su=370, sf=160, alpha=11.7, use="配管"),
 }
 

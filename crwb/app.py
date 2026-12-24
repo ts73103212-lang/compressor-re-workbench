@@ -14,7 +14,7 @@ from . import __version__, jobs, store, tasks
 from .core import REGISTRY, SOURCES
 from .draw.sheet import PAPER, SCALES
 from .opt.engine import OBJ, PERF_VARS
-from .parts.unit import UNITS
+from .parts.unit import UNITS, get_unit
 from .perf import gas, system
 from .standards import MATERIALS
 
@@ -94,7 +94,7 @@ def fpath(pid, name):
 def meta():
     from .rev import ai
     from .rev.photo import SHEET
-    return dict(version=__version__, parts={t: c.spec() | dict(cases=bool(not c.aux)) for t, c in REGISTRY.items()}, units=[dict(type=u.type, name=u.name, desc=u.desc, kind=u.spec["kind"], n=len(u.parts)) for u in UNITS.values()],
+    return dict(version=__version__, parts={t: c.spec() | dict(cases=bool(not c.aux)) for t, c in REGISTRY.items()}, units=[dict(type=u.type, name=u.name, desc=u.desc, kind=u.spec["kind"], n=len(get_unit(u.type).parts)) for u in UNITS.values()],
                 materials={k: dict(v) for k, v in MATERIALS.items()}, sources={k: v[0] for k, v in SOURCES.items()}, gases={k: (v if isinstance(v, str) else (v.get("name") if isinstance(v, dict) else (v[0] if isinstance(v, (list, tuple)) else k))) for k, v in gas.GASES.items()},
                 perf_vars=PERF_VARS, obj={k: v[0] for k, v in OBJ.items()}, papers=list(PAPER), scales=[f"{a:g}:{b:g}" for a, b in SCALES], ai=ai.status(), marker=SHEET)
 
@@ -215,6 +215,17 @@ def edit(pid: str, b: dict = Body(...)):
     return store.view(p)
 
 
+@app.post("/api/p/{pid}/parts")
+def edit_parts(pid: str, b: dict = Body(...)):
+    """部品構成の変更。op: add / remove / restore / rename / place"""
+    r = []
+
+    def fn(p):
+        r[:] = store.edit_parts(p, b)
+    p = store.mutate(pid, lambda: r[0][:60], fn)
+    return store.view(p) | dict(iid=r[1])
+
+
 @app.post("/api/p/{pid}/{d}do")
 def undo(pid: str, d: str):
     p, lb = store.step(pid, -1 if d == "un" else 1)
@@ -260,7 +271,7 @@ async def mesh(b: dict = Body(...)):
 async def masses(pid: str):
     p = store.load(pid)
     V = V_of(p)
-    U = UNITS[p["unit"]]
+    U = store.unit_of(p)
     r = await asyncio.gather(*(in_geo(tasks.mass, t, V[i], store.material(p, i)) for i, t, *_ in U.parts))
     return {i: m for (i, *_), m in zip(U.parts, r)}
 
@@ -281,14 +292,17 @@ def sheet_info(p, iid, nm, k):
     return dict(name=nm, no=f"{no}-{k:02d}" if no else f"{k:02d}", project=p["name"], rev=p["rev"], material=None if iid == "unit" else store.material(p, iid), drawn=i.get("drawn", ""), checked=i.get("checked", ""), approved=i.get("approved", ""), status="" if i.get("approved") else "参考図", date=store.now()[:10])
 
 
-def sheet_args(p, iid, paper=None, scale=None, marks=True):
+def sheet_args(p, iid, paper=None, scale=None, marks=True, three=True):
     V, linked = store.solve(p)
-    U = UNITS[p["unit"]]
-    if iid == "unit":
-        return "unit", dict(unit=p["unit"], V=V, info=sheet_info(p, "unit", U.name, 0), paper=paper, scale=scale, materials={i: store.material(p, i) for i, t, *_ in U.parts if not REGISTRY[t].aux})
+    U = store.unit_of(p)
+    if iid in ("unit", "piping"):
+        i = sheet_info(p, "unit", U.name if iid == "unit" else U.name + " 配管計装図", 0)
+        if iid == "piping":
+            i["no"] += "P"
+        return iid, dict(unit=store.uref(p), V=V, info=i, paper=paper, scale=scale, materials={i: store.material(p, i) for i, t, *_ in U.parts})
     t, nm = store.part_type(p, iid)
     k = [q[0] for q in U.parts].index(iid) + 1
-    return "part", dict(iid=iid, type=t, values=V[iid], meta=meta_full(p, V, linked, iid), info=sheet_info(p, iid, nm, k), paper=paper, scale=scale, marks=marks)
+    return "part", dict(iid=iid, type=t, values=V[iid], meta=meta_full(p, V, linked, iid), info=sheet_info(p, iid, nm, k), paper=paper, scale=scale, marks=marks, three=three)
 
 
 def meta_full(p, V, linked, iid):
@@ -298,7 +312,7 @@ def meta_full(p, V, linked, iid):
 
 
 @app.get("/api/p/{pid}/sheet/{iid}.{fmt}")
-async def sheet(pid: str, iid: str, fmt: str, paper: str = "", scale: str = "", marks: int = 1, dl: int = 0):
+async def sheet(pid: str, iid: str, fmt: str, paper: str = "", scale: str = "", marks: int = 1, three: int = 1, dl: int = 0):
     if fmt not in ("svg", "pdf", "dxf"):
         raise ValueError("対応していない形式です")
     if paper and paper not in PAPER:
@@ -306,9 +320,7 @@ async def sheet(pid: str, iid: str, fmt: str, paper: str = "", scale: str = "", 
     if scale and not re.fullmatch(r"\d+(\.\d+)?:\d+(\.\d+)?", scale):
         raise ValueError("尺度は 1:5 のように入力してください")
     p = store.load(pid)
-    kind, a = sheet_args(p, iid, paper, scale, bool(marks))
-    if kind == "part" and REGISTRY[a["type"]].aux:
-        raise ValueError("補機は簡略形状のため、部品図はありません。全体図に載ります")
+    kind, a = sheet_args(p, iid, paper, scale, bool(marks), bool(three))
     if scale and min(map(float, scale.split(":"))) <= 0:
         raise ValueError("尺度は 1:5 のように入力してください")
     d, x = await in_geo(tasks.sheet, kind, fmt, a)
@@ -420,18 +432,21 @@ def opt_strength(pid: str, iid: str, b: dict = Body(...)):
 @app.post("/api/p/{pid}/interference")
 def interference(pid: str):
     p = store.load(pid)
-    return mgr.submit("interference", "干渉の確認", pid, lambda r: put_result(pid, "itf", r, p), unit=p["unit"], V=V_of(p))
+    return mgr.submit("interference", "干渉の確認", pid, lambda r: put_result(pid, "itf", r, p), unit=store.uref(p), V=V_of(p))
 
 
 @app.post("/api/p/{pid}/pack")
 def pack(pid: str, b: dict = Body(...)):
     p = store.load(pid)
-    U = UNITS[p["unit"]]
+    U = store.unit_of(p)
     if b.get("kind") == "step":
-        return mgr.submit("step_unit", "全体 STEP", pid, unit=p["unit"], V=V_of(p), out=str(fpath(pid, "unit.step.bin")))
+        return mgr.submit("step_unit", "全体 STEP", pid, unit=store.uref(p), V=V_of(p), out=str(fpath(pid, "unit.step.bin")))
     fm = [f for f in b.get("fmts") or ["pdf", "dxf"] if f in ("pdf", "dxf")]
-    items = [sheet_args(p, i, None, None, bool(b.get("marks", True)))[1] for i, t, *_ in U.parts if not REGISTRY[t].aux]
-    return mgr.submit("drawings", "図面一式", pid, unit=p["unit"], items=items, unit_args=sheet_args(p, "unit")[1], fmts=fm, out=str(fpath(pid, "drawings.bin")))
+    ids = [i for i, *_ in U.parts]
+    if b.get("scope") == "main":                                         # 主要機器だけ（付属品の部品図を省く）
+        ids = [i for i, t, *_ in U.parts if not REGISTRY[t].acc]
+    items = [sheet_args(p, i, None, None, bool(b.get("marks", True)), bool(b.get("three", True)))[1] for i in ids]
+    return mgr.submit("drawings", "図面一式", pid, unit=p["unit"], items=items, unit_args=sheet_args(p, "unit")[1], piping_args=sheet_args(p, "piping")[1], fmts=fm, out=str(fpath(pid, "drawings.bin")))
 
 
 @app.post("/api/p/{pid}/report")
@@ -695,7 +710,7 @@ def identify(pid: str, fid: str, b: dict = Body({})):
             x.update(mask=True, box=r["box"], types=r["types"])
         store.update(pid, fn)
         return r
-    c = [(t, V[i], REGISTRY[t].name) for i, t, *_ in UNITS[p["unit"]].parts if not REGISTRY[t].aux]
+    c = [(t, V[i], REGISTRY[t].name) for i, t, *_ in store.unit_of(p).parts if REGISTRY[t].fit and not REGISTRY[t].aux]
     return mgr.submit("identify", "部品の判定", pid, done, img=str(fpath(pid, q["file"])), rect=b.get("rect"), candidates=c, mask_out=str(fpath(pid, fid + "_m.png")))
 
 
@@ -750,7 +765,7 @@ def photo_fit(pid: str, iid: str, b: dict = Body(...)):
     if b.get("ref_value") not in (None, ""):
         v[ref] = P[ref].coerce(b["ref_value"])
     keys = [k for k in b.get("keys") or [] if k != ref and k in P]
-    ints = [k for k in keys if P[k].kind != "float"]
+    ints = [k for k in keys if P[k].kind not in ("float", "path")]
     keys = [k for k in keys if P[k].kind == "float"]
     if not keys and not ints:
         raise ValueError("逆算する寸法を選んでください")

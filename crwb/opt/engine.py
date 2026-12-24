@@ -4,7 +4,7 @@ import math, re
 import numpy as np
 from scipy.stats import qmc
 from ..core import REGISTRY
-from ..parts.unit import UNITS, resolve
+from ..parts.unit import core_ref, get_unit, resolve
 from ..perf import system
 from ..standards import PLATE_T
 
@@ -45,7 +45,8 @@ def _excess(c):
 
 def perf(unit, vals, op, unlocked, keys=None, objective="sp", progress=None, seed=1, gens=28, pop=22, q_margin=.03):
     """戻り: best / base / history / sensitivity / pareto"""
-    U = UNITS[unit]
+    unit = core_ref(unit)                                               # 付属品は性能に影響しないので外して速くする
+    U = get_unit(unit)
     kind = U.spec["kind"]
     V0, _ = resolve(unit, vals, unlocked)
     all_ = PERF_VARS[kind]

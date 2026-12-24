@@ -5,7 +5,7 @@ import numpy as np
 import cadquery as cq
 from ..core import *
 from ..standards import DN, PIPE, HBEAM, flange, allowable
-from ..draw.view import View, dia, lin, rad, note
+from ..draw.view import View, dia, lin, rad, note, three_views
 
 
 def _head(ro, z, sgn, solid_r=None):
@@ -25,7 +25,10 @@ class Vessel(Part):
               P("dn1", "N1 入口 呼び径", 80, 15, 600, "A", "ノズル", kind="choice", choices=tuple(DN)), P("z1", "N1 高さ", 700.0, 0, 9000, group="ノズル"), P("a1", "N1 方位", 180.0, -360, 360, "°", "ノズル"),
               P("dn2", "N2 上部出口 呼び径", 80, 15, 600, "A", "ノズル", kind="choice", choices=tuple(DN)),
               P("dn3", "N3 側面 呼び径", 40, 15, 600, "A", "ノズル", kind="choice", choices=tuple(DN)), P("z3", "N3 高さ", 150.0, 0, 9000, group="ノズル"), P("a3", "N3 方位", 90.0, -360, 360, "°", "ノズル"),
-              P("proj", "ノズル突出し", 150.0, 60, 800, group="ノズル"), P("cls", "フランジ圧力クラス", "20K", kind="choice", choices=("10K", "20K"), group="ノズル"))
+              P("proj", "ノズル突出し", 150.0, 60, 800, group="ノズル"), P("cls", "フランジ圧力クラス", "20K", kind="choice", choices=("10K", "20K"), group="ノズル"),
+              P("dn4", "N4 安全弁座 呼び径", 0, kind="choice", choices=(0, 25, 40, 50, 65, 80), unit="A", group="付属", tip="0 でなし。上鏡に取り付く"), P("lg", "液面計座", "なし", kind="choice", choices=("なし", "あり"), group="付属"),
+              P("z5", "液面計座 下側高さ", 150.0, 0, 8000, group="付属"), P("c5", "液面計座 中心間", 500.0, 150, 3000, group="付属"), P("a5", "液面計座 方位", 45.0, -360, 360, "°", "付属"),
+              P("dn6", "点検口 呼び径", 0, kind="choice", choices=(0, 100, 150, 200, 300, 400, 450, 500), unit="A", group="付属", tip="0 でなし。ふた板・ボルト付き"), P("z6", "点検口 高さ", 400.0, 0, 9000, group="付属"), P("a6", "点検口 方位", 0.0, -360, 360, "°", "付属"))
     note_lines = ("溶接後 放射線透過試験を行う", "フランジ JIS B 2220", "耐圧試験: 適用規格による")
 
     @classmethod
@@ -35,6 +38,22 @@ class Vessel(Part):
                 raise ValueError("ノズル高さが胴長さを超えています")
         if PIPE[v["dn1"]][0] > .7 * v["Di"] or PIPE[v["dn2"]][0] > .6 * v["Di"]:
             raise ValueError("ノズル径が胴内径に対して大きすぎます")
+        if v["lg"] == "あり" and v["z5"] + v["c5"] > v["TL"]:
+            raise ValueError("液面計座が胴長さを超えています")
+        if v["dn4"] and PIPE[v["dn4"]][0] / 2 + PIPE[v["dn2"]][0] / 2 + 60 > .55 * v["Di"] / 2 + 40:
+            raise ValueError("安全弁座を置く場所がありません。N2 か N4 の呼び径を小さくしてください")
+
+    @classmethod
+    def port(cls, v, k):
+        """ノズル面の中心と外向きの方向（部品座標）"""
+        ro, top = v["Di"] / 2 + v["t"] + v["proj"], v["TL"] + v["Di"] / 4 + v["th"] + v["proj"]
+        if k == "N2":
+            return (0, 0, top), (0, 0, 1)
+        if k == "N4":
+            return (0, -max(.62 * v["Di"] / 2, 0), top - 20), (0, 0, 1)
+        z, a = {"N1": (v["z1"], v["a1"]), "N3": (v["z3"], v["a3"]), "LG1": (v["z5"], v["a5"]), "LG2": (v["z5"] + v["c5"], v["a5"]), "N6": (v["z6"], v["a6"])}[k]
+        a = math.radians(a)
+        return (ro * math.cos(a), ro * math.sin(a), z), (math.cos(a), math.sin(a), 0)
 
     @classmethod
     def build(cls, v):
@@ -45,13 +64,31 @@ class Vessel(Part):
             a = math.radians(a)
             ns.append(nozzle((0, 0, z), (math.cos(a), math.sin(a), 0), ri + t + v["proj"], dn, v["cls"]))
         ns.append(nozzle((0, 0, TL), (0, 0, 1), ri / 2 + th + v["proj"], v["dn2"], v["cls"]))
+        sd = []
+        if v["lg"] == "あり":
+            sd += [(20, z) for z in (v["z5"], v["z5"] + v["c5"])]
+        for dn, z in sd:
+            a = math.radians(v["a5"])
+            ns.append(nozzle((0, 0, z), (math.cos(a), math.sin(a), 0), ri + t + v["proj"], dn, v["cls"]))
+        if v["dn4"]:
+            (x, y, z), d = cls.port(v, "N4")
+            ns.append(nozzle((x, y, TL), d, z - TL, v["dn4"], v["cls"]))
+        if v["dn6"]:
+            a = math.radians(v["a6"])
+            d = (math.cos(a), math.sin(a), 0)
+            R = ri + t + v["proj"]
+            ns.append(nozzle((0, 0, v["z6"]), d, R, v["dn6"], "10K"))
         for b, _ in ns:
             w = w.union(b)
         ro = ri + t
+        w = w.union(box(6, 150, 90, x=ro + 13, z=TL * .55).rotate((0, 0, 0), (0, 0, 1), v["a1"] + 45)).union(box(16, 60, 40, x=ro + 3, z=TL * .55 + 25).rotate((0, 0, 0), (0, 0, 1), v["a1"] + 45))      # 銘板
+        for a in (0, 180):                                              # 吊り金具
+            lug = box(70, 14, 90, x=ro + 22, z=TL - 95).edges("|Y and >Z").fillet(25).cut(cyl_dir(15, 40, (ro + 34, -20, TL - 32), (0, 1, 0)))
+            w = w.union(lug.rotate((0, 0, 0), (0, 0, 1), v["a1"] + 22 + a))
         if v["sup"] == "脚":
             for k in range(4):
                 a = 45 + 90 * k
-                leg = box(12, 100, v["hs"] + 160, x=ro + 6, z=-v["hs"]).union(box(100, 12, v["hs"] + 160, x=ro + 50, z=-v["hs"])).union(box(160, 160, 16, x=ro + 50, z=-v["hs"]))
+                leg = box(12, 100, v["hs"] + 160, x=ro + 6, z=-v["hs"]).union(box(100, 12, v["hs"] + 160, x=ro + 50, z=-v["hs"])).union(box(160, 160, 16, x=ro + 50, z=-v["hs"]).cut(cyl(11, 20, -v["hs"] - 2, x=ro + 105, y=45)).cut(cyl(11, 20, -v["hs"] - 2, x=ro + 105, y=-45))).union(box(12, 200, 220, x=ro + 1, z=-40))
                 w = w.union(leg.translate((-5, 0, 0)).rotate((0, 0, 0), (0, 0, 1), a))
         elif v["sup"] == "スカート":
             w = w.union(tube(ro, ro - 8, v["hs"], -v["hs"])).union(tube(ro + 60, ro - 60, 16, -v["hs"]))
@@ -78,7 +115,18 @@ class Vessel(Part):
                      lin((-ro, 0), (ro, 0), None, side="bottom", ref=bot, text=f"φ{2 * ro:g}")], axis=[((0, bot - 20), (0, top + 20))]),
                 View("side", "断面 A-A", (0, -1, 0), (1, 0, 0), section=(0, 0, 0), dims=[lin((-ri, 0), (ri, 0), "Di", side="bottom", ref=bot, text=f"φ{v['Di']:g} 内径"), note((ro - t / 2, TL * .35), f"胴 t{t:g}", at=(W * 1.15, TL * .45), key="t"),
                      note((ro * .7, TL + ri * .36), f"鏡 2:1 半だ円 t{v['th']:g}", at=(W * .9, TL + ri * .8), key="th"), note((ro, v["z3"]), f"N3 {v['dn3']}A 高さ {v['z3']:g}", at=(W * 1.15, v["z3"] * .5), key="z3")], axis=[((0, bot - 20), (0, top + 20))]),
-                View("top", "平面図", (0, 0, 1), (1, 0, 0), hidden=False, dims=[], axis=[((-W, 0), (W, 0)), ((0, -W), (0, W))])]
+                View("top", "平面図", (0, 0, 1), (1, 0, 0), hidden=False, dims=cls._az(v, W), axis=[((-W, 0), (W, 0)), ((0, -W), (0, W))]),
+                View("side_r", "右側面図", (1, 0, 0), (0, 1, 0), hidden=False, axis=[((0, bot - 20), (0, top + 20))])]
+
+    @classmethod
+    def _az(cls, v, W):
+        """ノズル方位の引出し"""
+        L = [("N1", v["dn1"], v["a1"]), ("N3", v["dn3"], v["a3"])] + ([("液面計座", 20, v["a5"])] if v["lg"] == "あり" else []) + ([("点検口", v["dn6"], v["a6"])] if v["dn6"] else [])
+        out = []
+        for n, dn, a in L:
+            c, s_ = math.cos(math.radians(a)), math.sin(math.radians(a))
+            out.append(note((W * c, W * s_), f"{n} {dn}A {a:g}°", at=(W * 1.15 * (1 if c > -.01 else -1), W * 1.1 * s_)))
+        return out
 
     @classmethod
     def load_cases(cls, v, op):
@@ -121,6 +169,17 @@ class HeatExchanger(Part):
             raise ValueError("サドル高さが胴外面より低くなっています")
 
     @classmethod
+    def port(cls, v, k):
+        ro, tt, L, Lc = v["Di"] / 2 + v["t"] + v["proj"], v["tt"], v["L"], v["Lc"]
+        return {"S1": ((0, ro, L * .12 + tt), (0, 1, 0)), "S2": ((0, ro, L * .88 - tt), (0, 1, 0)), "T1": ((0, -ro, -tt - Lc / 2 - tt / 2), (0, -1, 0)), "T2": ((0, ro, L + tt + Lc / 2 + tt / 2), (0, 1, 0))}[k]
+
+    @staticmethod
+    def bolts(v):
+        """水室フランジのボルト: (PCD, 本数, ねじの呼び, 穴径)"""
+        pcd = v["Di"] + 2 * v["t"] + 52
+        return pcd, max(8, int(math.pi * pcd / 75 / 4) * 4), 16, 18
+
+    @classmethod
     def build(cls, v):
         ri, t, L, Lc, tt = v["Di"] / 2, v["t"], v["L"], v["Lc"], v["tt"]
         ro, fr = ri + t, ri + t + 45
@@ -137,6 +196,11 @@ class HeatExchanger(Part):
         for z in (L * .22, L * .78):
             w = w.union(box(2 * ro * .87, v["hs"] - ro * .3, 12, y=-(v["hs"] + ro * .3) / 2, z=z - 6)).union(box(2 * ro * .95, 14, 120, y=-v["hs"] + 7, z=z - 60))
         w = w.cut(cyl(ri, L)).cut(cyl(ri, Lc, -tt - Lc)).cut(cyl(ri, Lc, L + tt))
+        pcd, n_, _, dh = cls.bolts(v)
+        for z0 in (-tt * 2, L - tt):                                    # 胴フランジ・管板・水室フランジの合わせ目とボルト穴
+            w = w.cut(bolt_circle(pcd, n_, dh, tt * 3 + 4, z0 - 2))
+            for z in (z0 + tt, z0 + 2 * tt):
+                w = w.cut(tube(fr + 1, fr - 9, 2.4, z - 1.2))
         for _, h in n:
             w = w.cut(h)
         return w
@@ -148,7 +212,9 @@ class HeatExchanger(Part):
         return [View("front", "正面図", (-1, 0, 0), (0, 0, 1), hidden=False, dims=[lin((-e, 0), (L + e, 0), None, side="bottom", ref=-v["hs"], level=2), lin((0, 0), (L, 0), "L", side="bottom", ref=-v["hs"]), lin((L + e, -v["hs"]), (L + e, 0), "hs", side="right"),
                      note((L * .12 + v["tt"], top), f"胴側 {v['dn1']}A", at=(L * .3, top * 1.25), key="dn1")], axis=[((-e - 10, 0), (L + e + 10, 0))]),
                 View("side", "断面 A-A", (-1, 0, 0), (0, 0, 1), section=(0, 0, 0), dims=[lin((-v["tt"] - v["Lc"], 0), (-v["tt"], 0), "Lc", side="top", ref=top), lin((-v["tt"], 0), (0, 0), "tt", side="bottom", ref=-top),
-                     note((L / 2, 0), f"伝熱管 φ{v['do']:g}×{v['nt']} 本", at=(L * .55, top * .95), key="nt"), dia(L * .45, v["Di"], "Di", side="right", y0=0, level=1)], axis=[((-e - 10, 0), (L + e + 10, 0))])]
+                     note((L / 2, 0), f"伝熱管 φ{v['do']:g}×{v['nt']} 本", at=(L * .55, top * .95), key="nt"), dia(L * .45, v["Di"], "Di", side="right", y0=0, level=1)], axis=[((-e - 10, 0), (L + e + 10, 0))]),
+                View("end", "右側面図", (0, 0, 1), (1, 0, 0), hidden=False, dims=[lin((-ro - 45, 0), (ro + 45, 0), None, side="bottom", ref=-v["hs"], text=f"φ{2 * ro + 90:g}")], axis=[((-ro - 55, 0), (ro + 55, 0)), ((0, -v["hs"] - 8), (0, top + 10))]),
+                View("top", "平面図", (0, 1, 0), (0, 0, 1), hidden=False, axis=[((-e - 10, 0), (L + e + 10, 0))])]
 
     @classmethod
     def load_cases(cls, v, op):
@@ -349,17 +415,43 @@ class Motor(_Aux):
     type, name, color = "motor", "主電動機", "#3f7f5f"
     params = (P("hc", "軸心高さ", 280.0, 50, 900), P("D", "フレーム外径", 520.0, 80, 1700), P("L", "フレーム長さ", 780.0, 100, 3000), P("ds", "軸端径", 75.0, 10, 300), P("ls", "軸端長さ", 140.0, 20, 400), P("kW", "定格出力", 160.0, 1, 20000, "kW"))
 
+    note_lines = ("外形は概略。メーカー外形図で確認のこと", "全閉外扇形。端子箱の向きは配線側に合わせる")
+
+    @staticmethod
+    def tbox(v):
+        """端子箱の電線口（部品座標）"""
+        return np.array([-v["L"] * .42, v["D"] / 2 + v["D"] * .17, v["D"] * .02])
+
     @classmethod
     def build(cls, v):
-        r, L = v["D"] / 2, v["L"]
-        w = cyl_dir(r, L, (0, 0, 0), (-1, 0, 0)).union(cyl_dir(r * .96, L * .12, (-L * 1.0, 0, 0), (-1, 0, 0)))
-        for i in range(12):                                    # 冷却フィン
-            w = w.union(box(L * .7, 8, 26, x=-L / 2, z=r - 4).rotate((0, 0, 0), (1, 0, 0), i * 30 + 15))
-        w = w.union(cyl_dir(v["ds"] / 2, v["ls"] + 1, (-1, 0, 0), (1, 0, 0)))
-        h = v["hc"]
-        for s in (-1, 1):
-            w = w.union(box(L * .8, r * .35, h - r * .45, x=-L / 2, y=s * r * .78, z=-h))
-        return w.union(box(L * .34, r * .7, r * .55, x=-L * .5, y=0, z=r * .75))
+        r, L, h, X = v["D"] / 2, v["L"], v["hc"], (1, 0, 0)
+        rb = r * .88
+        S = [cyl_dir(rb, L * .76, (-L * .88, 0, 0), X), cyl_dir(r * .97, L * .06, (-L * .13, 0, 0), X), cyl_dir(r * .9, L * .08, (-L * .08, 0, 0), X), cyl_dir(r * .34, L * .05 + 3, (-L * .05, 0, 0), X),
+             cyl_dir(r * .97, L * .05, (-L * .9, 0, 0), X), cyl_dir(r * .94, L * .2, (-L * 1.1, 0, 0), X).edges("<X").fillet(r * .12)]
+        n = 44
+        fin = cq.Compound.makeCompound([box(L * .72, max(3.5, r * .014), r * .13, x=-L * .5, z=rb - 2).rotate((0, 0, 0), X, 360 * (i + .5) / n).val() for i in range(n) if not 150 < 360 * (i + .5) / n < 210])
+        S.append(cq.Workplane().add(fin))
+        for s_ in (-1, 1):                                              # 脚
+            S.append(box(L * .7, r * .5, max(14, h * .07), x=-L * .5, y=s_ * r * .74, z=-h).cut(cyl(max(7, r * .035), h * .2, -h - 2, x=-L * .2, y=s_ * r * .84)).cut(cyl(max(7, r * .035), h * .2, -h - 2, x=-L * .8, y=s_ * r * .84)))
+            for x in (.22, .5, .78):
+                S.append(box(L * .035, r * .42, h - r * .45, x=-L * x, y=s_ * r * .7, z=-h + 2))
+            S.append(box(L * .66, L * .03, h - r * .5, x=-L * .5, y=s_ * r * .56, z=-h + 2))
+        tb = cls.tbox(v)
+        S += [box(L * .3, r * .5, r * .62, x=tb[0], y=r * 1.08, z=tb[2] + 1).edges("|Y").fillet(r * .05), box(L * .32, r * .06, r * .66, x=tb[0], y=r * 1.34, z=tb[2] - r * .02), cyl(r * .08, 16, tb[2] - 14, x=tb[0], y=tb[1])]
+        S += [cq.Workplane().add(cq.Solid.makeTorus(r * .09, r * .025, cq.Vector(-L * .5, 0, r + r * .12), cq.Vector(0, 1, 0))), cyl(r * .06, r * .16, r * .88, x=-L * .5)]
+        w = S[0]
+        for q in S[1:]:
+            w = w.union(q)
+        for i in range(5):                                              # 外扇カバーの通風溝
+            w = w.cut(cyl_dir(r * (.24 + .13 * i) + r * .035, 8, (-L * 1.1 - 1, 0, 0), X).cut(cyl_dir(r * (.24 + .13 * i), 8, (-L * 1.1 - 1, 0, 0), X)))
+        sh = cyl_dir(v["ds"] / 2, v["ls"] + 1, (-1, 0, 0), X).cut(box(v["ls"] * .8, v["ds"] * .27, v["ds"], x=v["ls"] * .58, z=v["ds"] * .36))
+        return w.union(sh)
+
+    @classmethod
+    def views(cls, v):
+        L, h, r = v["L"], v["hc"], v["D"] / 2
+        return three_views(build_shape(cls.type, v).BoundingBox(), front=[lin((0, 0), (v["ls"], 0), "ls", side="bottom", ref=-h), lin((-L * .8, -h), (-L * .2, -h), None, side="bottom"), lin((v["ls"], -h), (v["ls"], 0), "hc", side="right"), note((v["ls"] * .8, v["ds"] / 2), f"軸端 φ{v['ds']:g}", at=(v["ls"] * 1.5, r * .8), key="ds")],
+                           side=[lin((-r * .84, -h), (r * .84, -h), None, side="bottom")], axis={"front": [((-L * 1.15, 0), (v["ls"] + 20, 0))], "side": [((-r - 10, 0), (r + 10, 0)), ((0, -h - 10), (0, r + 20))], "top": [((-L * 1.15, 0), (v["ls"] + 20, 0))]})
 
 
 @register
@@ -372,7 +464,25 @@ class Gearbox(_Aux):
         L, W, H, hc = v["L"], v["W"], v["H"], v["hc"]
         w = box(L, W, H, z=-hc).edges("|X").fillet(min(W, H) * .12).union(box(L + 90, W + 60, 40, z=-hc)).union(box(L + 60, W + 50, 40, z=-20))
         w = w.cut(box(L - 60, W - 60, H - 60, z=-hc + 30)).cut(cyl_dir(v["bp"] / 2, L + 200, (-L / 2 - 100, 0, v["e"]), (1, 0, 0)))
-        return w.union(cyl_dir(v["ds"] / 2, L * .9 + 140, (-L / 2 - 140, 0, 0), (1, 0, 0))).union(cyl_dir(v["e"] * .72, L * .45, (-L * .225, 0, 0), (1, 0, 0)))
+        X = (1, 0, 0)
+        ro = max(v["ds"] * 1.05, 40)
+        for x, d in ((-L / 2 - 16, X), (L / 2 - 1, X)):                 # 低速軸の軸受ふた
+            w = w.union(cyl_dir(ro, 17, (x, 0, 0), d))
+            for k in range(8):
+                a = 2 * math.pi * k / 8
+                w = w.union(cyl_dir(8, 26, (x - 9 if x < 0 else x + 1, ro * .82 * math.cos(a), ro * .82 * math.sin(a)), d))
+        nb = max(4, int(W // 160))
+        for k in range(nb):                                             # 合わせ面の締付ボルト
+            for sx in (-1, 1):
+                w = w.union(cyl(9, 66, -34, x=sx * (L / 2 + 15), y=(W + 10) * ((k + .5) / nb - .5)))
+        w = w.union(box(L * .5, W * .3, 14, z=H - hc - 1)).union(cyl(14, 60, H - hc, y=W * .3))
+        return w.union(cyl_dir(v["ds"] / 2, L * .9 + 140, (-L / 2 - 140, 0, 0), X)).union(cyl_dir(v["e"] * .72, L * .45, (-L * .225, 0, 0), X))
+
+    @classmethod
+    def views(cls, v):
+        L, W, hc = v["L"], v["W"], v["hc"]
+        return three_views(build_shape(cls.type, v).BoundingBox(), side=[lin((W / 2 + 30, -hc), (W / 2 + 30, 0), "hc", side="right"), lin((W / 2 + 30, 0), (W / 2 + 30, v["e"]), "e", side="right"), note((v["bp"] * .35, v["e"] + v["bp"] * .35), f"φ{v['bp']:g}", at=(W * .62, v["H"] - hc), key="bp")],
+                           axis={"side": [((-W / 2 - 40, 0), (W / 2 + 40, 0)), ((0, -hc - 10), (0, v["H"] - hc + 20)), ((-v["bp"], v["e"]), (v["bp"], v["e"]))], "front": [((-L / 2 - 150, 0), (L / 2 + 40, 0)), ((-L / 2 - 20, v["e"]), (L / 2 + 20, v["e"]))]})
 
 
 @register
@@ -384,7 +494,19 @@ class Coupling(_Aux):
     def build(cls, v):
         D, L = v["D"], v["L"]
         w = cyl_dir(D / 2, L * .18, (L * .28, 0, 0), (1, 0, 0)).union(cyl_dir(D / 2, L * .18, (L * .54, 0, 0), (1, 0, 0))).union(cyl_dir(D * .32, L, (0, 0, 0), (1, 0, 0)))
+        pc = D * .84
+        w = w.union(cyl_dir(D * .30, L * .12, (L * .44, 0, 0), (1, 0, 0)))
+        for k in range(8):
+            a = 2 * math.pi * k / 8
+            w = w.union(cyl_dir(max(4, D * .032), L * .56, (L * .22, pc / 2 * math.cos(a), pc / 2 * math.sin(a)), (1, 0, 0)))
         return w.cut(cyl_dir(v["d"] / 2, L + 2, (-1, 0, 0), (1, 0, 0)))
+
+    @classmethod
+    def views(cls, v):
+        D, L = v["D"], v["L"]
+        return [View("front", "正面図", (0, -1, 0), (1, 0, 0), hidden=False, dims=[lin((0, 0), (L, 0), "L", side="bottom", ref=-D / 2)], axis=[((-10, 0), (L + 10, 0))]),
+                View("sec", "断面 A-A", (0, -1, 0), (1, 0, 0), section=(0, 0, 0), dims=[dia(L, v["d"], "d", tol="H7", side="right"), dia(L, D, "D", side="right", level=2)], axis=[((-10, 0), (L + 10, 0))]),
+                View("side", "右側面図", (1, 0, 0), (0, 1, 0), hidden=False, circles=[D * .84], axis=[((-D / 2 - 8, 0), (D / 2 + 8, 0)), ((0, -D / 2 - 8), (0, D / 2 + 8))])]
 
 
 @register
@@ -392,10 +514,29 @@ class Panel(_Aux):
     type, name, color = "panel", "制御盤", "#d8dcd6"
     params = (P("W", "幅", 600.0, 100, 3000), P("D", "奥行", 300.0, 80, 1500), P("H", "高さ", 1300.0, 100, 2600))
 
+    note_lines = ("外形は概略。盤図による", "扉の開き勝手・保守空間を確保すること", "ケーブルは下面から引き込む")
+
     @classmethod
     def build(cls, v):
-        w = box(v["W"], v["D"], v["H"])
-        return w.union(box(v["W"] * .5, 8, v["H"] * .2, y=-v["D"] / 2 - 3, z=v["H"] * .65)).union(box(20, 24, 120, x=v["W"] * .4, y=-v["D"] / 2 - 10, z=v["H"] * .45))
+        W, D, H = v["W"], v["D"], v["H"]
+        y = -D / 2
+        w = box(W - 30, D - 30, 60).union(box(W, D, H - 60, z=60)).union(box(W + 20, D + 30, 14, y=-6, z=H - 14))
+        n = 2 if W > 700 else 1
+        dw = (W - 24) / n
+        for k in range(n):                                              # 扉、取っ手、蝶番
+            x = -W / 2 + 12 + dw * (k + .5)
+            w = w.union(box(dw - 6, 18, H - 120, x=x, y=y - 8, z=82).edges("|Y").fillet(6)).union(box(22, 26, 130, x=x + dw * .4, y=y - 24, z=H * .45))
+            for q in (.2, .5, .8):
+                w = w.union(cyl(6, 60, H * q, x=x - dw / 2 + 4, y=y - 16))
+        x = -W / 2 + 12 + dw / 2
+        w = w.union(box(dw * .5, 8, H * .15, x=x, y=y - 19, z=H * .7))
+        for k in range(4):                                              # 表示灯・押しボタン
+            w = w.union(cyl_dir(11, 14, (x + dw * (.14 * k - .21), y - 16, H * .64), (0, -1, 0))).union(cyl_dir(13, 10, (x + dw * (.14 * k - .21), y - 16, H * .58), (0, -1, 0)))
+        for k in range(7):                                              # 通風口
+            w = w.cut(box(dw * .42, 6, 7, x=x, y=y - 16.5, z=H * .16 + 16 * k))
+        for s_ in (-1, 1):
+            w = w.union(cq.Workplane().add(cq.Solid.makeTorus(16, 5, cq.Vector(s_ * W * .4, 0, H + 18), cq.Vector(0, 1, 0))))
+        return w
 
 
 @register
@@ -429,14 +570,33 @@ class Crosshead(_Aux):
             w = w.cut(box(2 * r, r * .5, L2 * .6, y=s * r, z=L1 * .9))
         return w
 
+    @classmethod
+    def views(cls, v):
+        r, a, b = v["D"] / 2, v["L1"], v["L2"]
+        ax = [((-a - 10, 0), (b + 10, 0))]
+        return [View("front", "正面図", (0, -1, 0), (0, 0, 1), hidden=False, dims=[lin((-a, 0), (0, 0), "L1", side="bottom", ref=-r), lin((0, 0), (b, 0), "L2", side="bottom", ref=-r), lin((-a, 0), (b, 0), None, side="bottom", ref=-r, level=2)], axis=ax),
+                View("sec", "断面 A-A", (1, 0, 0), (0, 0, 1), section=(0, 0, 0), dims=[dia(b, v["D"], "D", tol="g6", side="right", level=2), dia(b, v["d2"] + 1, "d2", side="right"), lin((-a, -v["w"] / 2), (-a, v["w"] / 2), "w", side="left")], axis=ax),
+                View("side", "右側面図", (0, 0, 1), (0, 1, 0), hidden=False, axis=[((-r - 8, 0), (r + 8, 0)), ((0, -r - 8), (0, r + 8))])]
+
 
 @register
 class DistancePiece(_Aux):
     type, name, color = "distpiece", "中間筒", "#6f8f7a"
-    params = (P("L", "長さ", 300.0, 20, 2000), P("Di", "内径", 170.0, 20, 900), P("t", "板厚", 16.0, 4, 80), P("fo1", "クランク側フランジ径", 280.0, 40, 1200), P("fo2", "シリンダ側フランジ径", 360.0, 40, 1300))
+    params = (P("L", "長さ", 300.0, 20, 2000), P("Di", "内径", 170.0, 20, 900), P("t", "板厚", 16.0, 4, 80), P("fo1", "クランク側フランジ径", 280.0, 40, 1200), P("fo2", "シリンダ側フランジ径", 360.0, 40, 1300),
+              P("pcd", "シリンダ側 ボルト穴中心円径", 312.0, 30, 1250), P("nb", "シリンダ側 ボルト本数", 16, 4, 36, "本", kind="int", snap="int"), P("dh", "シリンダ側 ボルト穴径", 24.0, 9, 52, snap="bolt_hole"))
 
     @classmethod
     def build(cls, v):
         r, L = v["Di"] / 2 + v["t"], v["L"]
         w = cyl(r, L).union(cyl(v["fo1"] / 2, 18)).union(cyl(v["fo2"] / 2, 18, L - 18)).cut(cyl(v["Di"] / 2, L + 2, -1))
+        w = w.cut(bolt_circle(v["pcd"], v["nb"], v["dh"], 20, L - 19)).cut(bolt_circle(v["fo1"] - 24 if v["fo1"] - 24 > 2 * r + 18 else (v["fo1"] / 2 + r), 8, 12, 20, -1))
         return w.cut(box(3 * r, v["Di"] * .7, max(L - 90, 1), z=45)) if L > 150 else w
+
+    @classmethod
+    def views(cls, v):
+        L, r = v["L"], max(v["fo1"], v["fo2"]) / 2
+        ax = [((-10, 0), (L + 10, 0))]
+        return [View("front", "正面図", (0, -1, 0), (0, 0, 1), hidden=False, dims=[lin((0, 0), (L, 0), "L", side="bottom", ref=-r), dia(0, v["fo1"], "fo1", side="left"), dia(L, v["fo2"], "fo2", side="right")], axis=ax),
+                View("sec", "断面 A-A", (0, -1, 0), (0, 0, 1), section=(0, 0, 0), dims=[dia(L, v["Di"], "Di", side="right")], axis=ax),
+                View("side", "右側面図", (0, 0, 1), (0, 1, 0), hidden=False, axis=[((-r - 8, 0), (r + 8, 0)), ((0, -r - 8), (0, r + 8))]),
+                View("top", "平面図", (1, 0, 0), (0, 0, 1), hidden=False, axis=ax)]
