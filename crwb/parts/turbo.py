@@ -95,7 +95,7 @@ class Impeller(Part):
                     note((r2 * .7, r2 * .7), f"羽根 {v['Z']} 枚  厚さ {v['tb']:g}", at=(r2 * .75, r2 * 1.18), key="Z"),
                     note((r2 * math.cos(-.9), r2 * math.sin(-.9)), f"出口後退角 {v['beta2']:g}°", at=(r2 * .75, -r2 * 1.15), key="beta2")],
                     axis=[((-r2 - 8, 0), (r2 + 8, 0)), ((0, -r2 - 8), (0, r2 + 8))]),
-                View("side", "断面 A-A", (0, -1, 0), (0, 0, 1), section=(0, 0, 0), dims=[
+                View("side", "断面 A-A", (0, 1, 0), (0, 0, 1), section=(0, 0, 0), dims=[
                     dia(0, v["D2"], "D2", tol="h7", side="left", level=3), dia(-b, v["bore"], "bore", tol="H6", side="left"), dia(Lz, v["D1h"], "D1h", side="right"),
                     dia(Lz, v["D1s"], "D1s", side="right", level=2), lin((0, r2), (v["b2"], r2), "b2", side="top"),
                     lin((0, -r2), (Lz, 0), "Lz", side="bottom", ref=-r2), lin((-v["td"], -r2), (0, -r2), "td", side="bottom"), lin((-b, 0), (Lz, 0), None, side="bottom", ref=-r2, level=2)],
@@ -250,7 +250,7 @@ class Volute(Part):
         return [View("front", "正面図（吸込側）", (0, 0, 1), (1, 0, 0), hidden=False, circles=[v["D3"], v["D2"]], dims=[
                     lin((0, 0), (c, 0), None, side="bottom", ref=-R), note((v["D1"] / 2, 0), f"吸込 φ{v['D1']:g}", at=(-R, R * 1.12), key="D1")],
                     axis=[((-R - 8, 0), (R + 8, 0)), ((0, -R - 8), (0, R + 8))]),
-                View("side", "断面 A-A", (0, -1, 0), (0, 0, 1), section=(0, 0, 0), dims=[
+                View("side", "断面 A-A", (0, 1, 0), (0, 0, 1), section=(0, 0, 0), dims=[
                     dia(b3 + Lin, v["D1"], "D1", side="right"), dia(-v["tb"], v["Do"], "Do", tol="H7", side="left"), dia(b3 / 2, v["D3"], "D3", side="left", level=2),
                     lin((0, 0), (b3, 0), "b3", side="bottom", ref=-R), lin((b3, 0), (b3 + Lin, 0), "Lin", side="bottom", ref=-R), lin((-v["tb"], 0), (0, 0), "tb", side="bottom", ref=-R, level=2), lin((0, 0), (v["Ls"], 0), "Ls", side="top", ref=R)],
                     axis=[((-v["tb"] - 8, 0), (b3 + Lin + 8, 0))])]

@@ -50,7 +50,7 @@ class Cylinder(Part):
                     note((v["pcd"] / 2 * math.cos(a), v["pcd"] / 2 * math.sin(a)), f"{v['nb']}×φ{v['dh']:g}", at=(R * 1.1, v["hn"] * .75), key="dh"),
                     note((v["pcd"] / 2 * math.cos(2.4), v["pcd"] / 2 * math.sin(2.4)), f"PCD {v['pcd']:g}", at=(-R * 1.25, v["hn"] * .8), key="pcd"),
                     lin((-R, 0), (R, 0), "fo", side="bottom", ref=-v["hn"]), lin((R, 0), (R, v["hn"]), "hn", side="right")], axis=[((-R - 8, 0), (R + 8, 0)), ((0, -v["hn"] - 8), (0, v["hn"] + 8))]),
-                View("side", "断面 A-A", (1, 0, 0), (0, 0, 1), section=(0, 0, 0), dims=[lin((0, 0), (H, 0), "H", side="bottom", ref=-v["hn"]), lin((0, 0), (v["ft"], 0), "ft", side="top", ref=R),
+                View("side", "断面 A-A", (-1, 0, 0), (0, 0, 1), section=(0, 0, 0), dims=[lin((0, 0), (H, 0), "H", side="bottom", ref=-v["hn"]), lin((0, 0), (v["ft"], 0), "ft", side="top", ref=R),
                     dia(H, v["B"], "B", tol="H7", side="right"), lin((0, -ro), (0, -ro + v["t"]), "t", side="left"),
                     note((H / 2 + 20, v["hn"]), f"吸込 {v['dns']}A 10K", at=(H * .95, v["hn"] * 1.1), key="dns"), note((H / 2 + 20, -v["hn"] + 5), f"吐出 {v['dnd']}A 20K", at=(H * .95, -v["hn"] * .85), key="dnd")],
                     axis=[((-8, 0), (H + 8, 0)), ((H / 2, -v["hn"] - 8), (H / 2, v["hn"] + 8))])]
@@ -93,7 +93,7 @@ class CylHead(Part):
         R, a = v["fo"] / 2, math.pi / v["nb"]
         return [View("front", "正面図", (0, 0, 1), (1, 0, 0), hidden=False, circles=[v["pcd"]], dims=[note((v["pcd"] / 2 * math.cos(a), v["pcd"] / 2 * math.sin(a)), f"{v['nb']}×φ{v['dh']:g}", at=(R * .9, R * .95), key="dh"),
                      note((v["pcd"] / 2 * math.cos(2.4), v["pcd"] / 2 * math.sin(2.4)), f"PCD {v['pcd']:g}", at=(-R * 1.3, R), key="pcd"), lin((-R, 0), (R, 0), "fo", side="bottom", ref=-R)], axis=[((-R - 8, 0), (R + 8, 0)), ((0, -R - 8), (0, R + 8))]),
-                View("side", "断面 A-A", (1, 0, 0), (0, 0, 1), section=(0, 0, 0), dims=[lin((0, 0), (v["t"], 0), "t", side="bottom", ref=-R), lin((-v["hs"], 0), (0, 0), "hs", side="top", ref=R),
+                View("side", "断面 A-A", (-1, 0, 0), (0, 0, 1), section=(0, 0, 0), dims=[lin((0, 0), (v["t"], 0), "t", side="bottom", ref=-R), lin((-v["hs"], 0), (0, 0), "hs", side="top", ref=R),
                      dia(-v["hs"], v["B"], "B", tol="g6", side="left"), lin((v["t"], 0), (v["t"] + v["rib"], 0), "rib", side="top", ref=R)], axis=[((-v["hs"] - 8, 0), (v["t"] + v["rib"] + 8, 0))])]
 
     @classmethod
@@ -133,7 +133,7 @@ class Piston(Part):
     def views(cls, v):
         r, W = v["D"] / 2, v["W"]
         p = W / (v["nr"] + 1)
-        return [View("side", "断面 A-A", (1, 0, 0), (0, 0, 1), section=(0, 0, 0), dims=[dia(W, v["D"], "D", tol="f7", side="right"), dia(0, v["dr"], "dr", tol="H7", side="left"), lin((0, 0), (W, 0), "W", side="bottom", ref=-r),
+        return [View("side", "断面 A-A", (-1, 0, 0), (0, 0, 1), section=(0, 0, 0), dims=[dia(W, v["D"], "D", tol="f7", side="right"), dia(0, v["dr"], "dr", tol="H7", side="left"), lin((0, 0), (W, 0), "W", side="bottom", ref=-r),
                      lin((p - v["wr"] / 2, 0), (p + v["wr"] / 2, 0), "wr", side="top", ref=r), note((p, r - v["hr"]), f"溝 {v['nr']} 本 深さ {v['hr']:g}", at=(W * .75, r * 1.35), key="hr")], axis=[((-8, 0), (W + 8, 0))]),
                 View("front", "正面図", (0, 0, 1), (1, 0, 0), hidden=False, axis=[((-r - 8, 0), (r + 8, 0)), ((0, -r - 8), (0, r + 8))])]
 

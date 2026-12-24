@@ -88,6 +88,15 @@ def mesh_of(type_: str, values: dict):
     return _disk("m" + key_of(type_, v), lambda: tessellate(build_shape(type_, v)))
 
 
+# 補機は中実の簡略形状なので、実機相当の質量になる係数を掛ける
+MASS_FACTOR = {"motor": .55, "panel": .14, "gearbox": .45, "pedestal": .6}
+
+
+def mass_of(type_, values, material=None):
+    from .standards import MATERIALS
+    return mesh_of(type_, values)["vol"] * MATERIALS[material or REGISTRY[type_].material]["rho"] * 1e-9 * MASS_FACTOR.get(type_, 1.0)
+
+
 def step_file(type_: str, values: dict, path):
     cq.exporters.export(cq.Workplane().add(build_shape(type_, values)), str(path), "STEP")
 

@@ -181,7 +181,7 @@ class ScrewCasing(Part):
                 note((0, v["b1"] / 2), f"φ{v['b1']:.2f} H7", at=(-Ro1 - 30, v["hs"] * .8), key="b1"), note((A, v["b2"] / 2), f"φ{v['b2']:.2f} H7", at=(A + Ro2 + 10, v["hs"] * 1.1), key="b2"),
                 note(cls._ring(v)[2], f"{v['nb']}×φ{v['dh']:g}", at=(-Ro1 - 60, -v["hd"] * .8), key="dh")],
                 axis=[((-Ro1 - 10, 0), (A + Ro2 + 10, 0)), ((0, -Ro1 - 10), (0, Ro1 + 10)), ((A, -Ro2 - 10), (A, Ro2 + 10))]),
-            View("side", "断面 A-A（雄ロータ軸心）", (1, 0, 0), (0, 0, 1), section=(0, 0, 0), dims=[
+            View("side", "断面 A-A（雄ロータ軸心）", (-1, 0, 0), (0, 0, 1), section=(0, 0, 0), dims=[
                 lin((0, 0), (L, 0), "L", side="bottom", ref=-v["hd"]), lin((L, 0), (H, 0), "tw", side="bottom", ref=-v["hd"]), lin((0, 0), (H, 0), None, side="bottom", ref=-v["hd"], level=2),
                 lin((0, 0), (v["ft"], 0), "ft", side="top", ref=Ro1), lin((H, v["b1"] / 2), (H, v["b1"] / 2 + v["t"]), "t", side="right"),
                 dia(H * .5, v["b1"], "b1", tol="H7", side="left")], axis=[((-10, 0), (H + 10, 0))])]
@@ -235,7 +235,7 @@ class BearingCover(Part):
                      lin((-v["Ro1"], 0), (A + v["Ro2"], 0), None, side="bottom", ref=-v["Ro1"], level=2),
                      note((0, v["b1"] / 2), f"φ{v['b1']:g} H7", at=(-v["Ro1"], v["Ro1"] * 1.15), key="b1"), note((A, v["b2"] / 2), f"φ{v['b2']:g} H7", at=(A, v["Ro1"] * 1.15), key="b2")],
                      axis=[((-v["Ro1"] - 8, 0), (A + v["Ro2"] + 8, 0)), ((0, -v["Ro1"] - 8), (0, v["Ro1"] + 8)), ((A, -v["Ro2"] - 8), (A, v["Ro2"] + 8))]),
-                View("side", "断面 A-A", (1, 0, 0), (0, 0, 1), section=(0, 0, 0), dims=[lin((0, 0), (H, 0), "H", side="bottom", ref=-v["Ro1"], level=2),
+                View("side", "断面 A-A", (-1, 0, 0), (0, 0, 1), section=(0, 0, 0), dims=[lin((0, 0), (H, 0), "H", side="bottom", ref=-v["Ro1"], level=2),
                      lin((0, 0), (v["ft"], 0), "ft", side="bottom", ref=-v["Ro1"]), lin((H - v["te"], 0), (H, 0), "te", side="bottom", ref=-v["Ro1"]),
                      dia(H * .4, v["b1"], "b1", tol="H7", side="left"), dia(H, v["ds"], "ds", side="right")], axis=[((-8, 0), (H + 8, 0))])]
 

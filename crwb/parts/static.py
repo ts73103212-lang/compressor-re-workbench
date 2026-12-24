@@ -145,9 +145,9 @@ class HeatExchanger(Part):
     def views(cls, v):
         ro, L, e = v["Di"] / 2 + v["t"], v["L"], v["tt"] + v["Lc"] + 20
         top = ro + v["proj"]
-        return [View("front", "正面図", (1, 0, 0), (0, 0, 1), hidden=False, dims=[lin((-e, 0), (L + e, 0), None, side="bottom", ref=-v["hs"], level=2), lin((0, 0), (L, 0), "L", side="bottom", ref=-v["hs"]), lin((L + e, -v["hs"]), (L + e, 0), "hs", side="right"),
+        return [View("front", "正面図", (-1, 0, 0), (0, 0, 1), hidden=False, dims=[lin((-e, 0), (L + e, 0), None, side="bottom", ref=-v["hs"], level=2), lin((0, 0), (L, 0), "L", side="bottom", ref=-v["hs"]), lin((L + e, -v["hs"]), (L + e, 0), "hs", side="right"),
                      note((L * .12 + v["tt"], top), f"胴側 {v['dn1']}A", at=(L * .3, top * 1.25), key="dn1")], axis=[((-e - 10, 0), (L + e + 10, 0))]),
-                View("side", "断面 A-A", (1, 0, 0), (0, 0, 1), section=(0, 0, 0), dims=[lin((-v["tt"] - v["Lc"], 0), (-v["tt"], 0), "Lc", side="top", ref=top), lin((-v["tt"], 0), (0, 0), "tt", side="bottom", ref=-top),
+                View("side", "断面 A-A", (-1, 0, 0), (0, 0, 1), section=(0, 0, 0), dims=[lin((-v["tt"] - v["Lc"], 0), (-v["tt"], 0), "Lc", side="top", ref=top), lin((-v["tt"], 0), (0, 0), "tt", side="bottom", ref=-top),
                      note((L / 2, 0), f"伝熱管 φ{v['do']:g}×{v['nt']} 本", at=(L * .55, top * .95), key="nt"), dia(L * .45, v["Di"], "Di", side="right", y0=0, level=1)], axis=[((-e - 10, 0), (L + e + 10, 0))])]
 
     @classmethod
