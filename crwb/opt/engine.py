@@ -167,7 +167,9 @@ def propose(kind, a, b, ch, sens, obj):
             out.append(dict(rank="変更", text=f"{c['part']} {c['label']} を {c['old']:g} → {c['new']:g} {c['unit']}（{(c['new'] / c['old'] - 1) * 100:+.1f}%）" + (f"。探索範囲の{c['at']}に達しているため、範囲を広げると更に改善する可能性があります" if c["at"] else "")))
     s = [(x, max(abs((x[k]["obj"] / b[obj] - 1)) if x[k] else 0 for k in ("lo", "hi"))) for x in sens]
     s.sort(key=lambda t: -t[1])
-    if s and s[0][1] > 0:
+    if s and s[0][1] < .005:
+        out.append(dict(rank="感度", text="選んだ寸法を ±3% 変えても目的値の変化は 0.5% 未満です。この運転点では寸法より、制約（要求風量・温度など）や運転条件の見直しが効きます。"))
+    elif s:
         x = s[0][0]
         out.append(dict(rank="感度", text=f"最も効くのは {x['part']} の {x['label']}（±3% で目的値が最大 {s[0][1] * 100:.1f}% 変化）。製作公差の管理を優先してください。"))
     if kind == "turbo" and b["surge"] < .2:
