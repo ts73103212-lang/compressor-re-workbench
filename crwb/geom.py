@@ -1,6 +1,6 @@
 """形状の三角形化・エッジ抽出・配置・干渉確認。結果はディスクに保存して再利用する"""
 from __future__ import annotations
-import os, pickle, tempfile
+import math, os, pickle, tempfile
 from pathlib import Path
 import numpy as np
 import cadquery as cq
@@ -86,6 +86,60 @@ def tessellate(shape: cq.Shape, tol=None, ang=0.25):
 def mesh_of(type_: str, values: dict):
     v = REGISTRY[type_].clean(values)
     return _disk("m" + key_of(type_, v), lambda: tessellate(build_shape(type_, v)))
+
+
+def feature_edges(type_, values, n_max=240):
+    """稜線（隣り合う面の折れ角が 20° を超えるエッジ）上の点・接線。写真の輪郭照合に使う。
+    戻り: dict(p(N,3), t(N,3))。点間隔は対角長の 1/500 程度"""
+    v = REGISTRY[type_].clean(values)
+
+    def fn():
+        sh = build_shape(type_, v)
+        ds = sh.BoundingBox().DiagonalLength / 500
+        own = {}
+        for f in sh.Faces():
+            for e in f.Edges():
+                own.setdefault(e.hashCode(), [e, []])[1].append(f)
+        P, D = [], []
+        for e, fs in own.values():
+            if len(fs) == 1 or e.geomType() == "":
+                continue                                                 # 円筒の継ぎ目
+            try:
+                L = e.Length()
+                if L < ds * .5:
+                    continue
+                a = 0
+                for u in (.31, .77):
+                    m = e.positionAt(u)
+                    a = max(a, fs[0].normalAt(m).getAngle(fs[1].normalAt(m)))
+                if a < math.radians(20):
+                    continue
+                q = np.linspace(0, 1, int(min(max(L / ds, 3), n_max)))
+                p = np.array([x.toTuple() for x in e.positions(q)])
+                d = np.gradient(p, axis=0)
+                P.append(p)
+                D.append(d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-12))
+            except Exception:
+                continue
+        return dict(p=np.vstack(P).astype("f4"), t=np.vstack(D).astype("f4"))
+    return _disk("e" + key_of(type_, v), fn)
+
+
+def fine_mesh(type_, values):
+    v = REGISTRY[type_].clean(values)
+
+    def fn():
+        sh = build_shape(type_, v)
+        import cadquery as cq_
+        s2 = cq_.Shape.cast(_copy(sh.wrapped))                            # 粗い三角形を消してから細かく切る
+        m = tessellate(s2, sh.BoundingBox().DiagonalLength * 2e-4, .1)
+        return {k: m[k] for k in ("v", "t", "n", "f")}
+    return _disk("f" + key_of(type_, v), fn)
+
+
+def _copy(w):
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
+    return BRepBuilderAPI_Copy(w, True, False).Shape()
 
 
 # 補機は中実の簡略形状なので、実機相当の質量になる係数を掛ける

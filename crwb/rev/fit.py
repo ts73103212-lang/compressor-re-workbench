@@ -1,0 +1,359 @@
+"""写真の再検出: 3D モデルを写真に投影し、輪郭のずれから撮影姿勢と寸法を同時に逆算する"""
+from __future__ import annotations
+import math
+import cv2
+import numpy as np
+from ..core import REGISTRY
+from ..geom import feature_edges, fine_mesh
+from ..render import depth, intrinsics, project
+from .linmodel import LinModel
+
+
+def rodr(r):
+    return cv2.Rodrigues(np.asarray(r, float))[0]
+
+
+class Photo:
+    """照合用に縮小した写真とこう配画像。pose は (rvec, tvec)、f は元画像の画素単位"""
+
+    def __init__(s, img, f, rvec, tvec, f_sigma=.03, max_px=1400, mask=None):
+        h, w = img.shape[:2]
+        s.k = min(1.0, max_px / max(h, w))
+        s.W, s.H = w, h
+        im = cv2.resize(img, None, fx=s.k, fy=s.k, interpolation=cv2.INTER_AREA) if s.k < 1 else img
+        s.h, s.w = im.shape[:2]
+        lab = cv2.GaussianBlur(cv2.cvtColor(im, cv2.COLOR_BGR2LAB).astype("f4"), (0, 0), 1.1)
+        gx = np.stack([cv2.Scharr(lab[..., c], cv2.CV_32F, 1, 0) / 32 for c in range(3)], -1)
+        gy = np.stack([cv2.Scharr(lab[..., c], cv2.CV_32F, 0, 1) / 32 for c in range(3)], -1)
+        c = (gx ** 2 + gy ** 2).argmax(-1)[..., None]                        # 3 成分のうち最も変化の大きいもの
+        s.gx, s.gy = np.take_along_axis(gx, c, -1)[..., 0], np.take_along_axis(gy, c, -1)[..., 0]
+        g = np.hypot(s.gx, s.gy)
+        s.thr = max(float(np.percentile(g, 70)), 1.0)
+        s.f, s.fs = f * s.k, f_sigma
+        s.r, s.t = np.asarray(rvec, float).ravel().copy(), np.asarray(tvec, float).ravel().copy()
+
+    def K(s, f=None):
+        K = intrinsics(f or s.f, s.w, s.h)
+        return K
+
+    def pose_full(s):
+        """元画像の座標系での姿勢と焦点距離"""
+        return dict(rvec=s.r.tolist(), tvec=s.t.tolist(), f=float(s.f / s.k), w=s.W, h=s.H)
+
+
+def samples(ph, mesh, edge, step=3.0):
+    """写真に写るはずの輪郭点。戻り: 3D 点, 画像位置, 画像法線, 稜線か(True)外形線か(False)"""
+    R, t, K = rodr(ph.r), ph.t, ph.K()
+    V, T = mesh["v"].astype(float), mesh["t"]
+    zb, tid = depth(V, T, K, R, t, ph.w, ph.h)
+    m = tid >= 0
+    if m.sum() < 200:
+        return None
+    # 外形線（遮蔽輪郭）
+    cs, _ = cv2.findContours(m.astype("u1"), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
+    P, X, N, F = [], [], [], []
+    for c in cs:
+        c = c[:, 0].astype(float)
+        if len(c) < 20:
+            continue
+        n = len(c)
+        k = 4
+        sm = sum(np.roll(c, j, 0) for j in range(-2, 3)) / 5
+        tg = np.roll(sm, -k, 0) - np.roll(sm, k, 0)
+        L = np.linalg.norm(tg, axis=1)
+        idx = np.arange(0, n, int(step))
+        idx = idx[L[idx] > 1]
+        q = sm[idx]
+        in_ = (c[idx, 0] > 3) & (c[idx, 0] < ph.w - 4) & (c[idx, 1] > 3) & (c[idx, 1] < ph.h - 4)
+        idx, q = idx[in_], q[in_]
+        if not len(idx):
+            continue
+        nn = np.c_[tg[idx, 1], -tg[idx, 0]] / L[idx, None]
+        px = c[idx].astype(int)
+        z = zb[px[:, 1], px[:, 0]]
+        ok = np.isfinite(z)
+        idx, q, nn, z, px = idx[ok], q[ok], nn[ok], z[ok], px[ok]
+        # 輪郭画素は物体の内側にあるため、外側へ半画素ずらして境界に合わせる
+        out = np.array([m[min(max(int(round(a + b * 2)), 0), ph.h - 1), min(max(int(round(c_ + d * 2)), 0), ph.w - 1)] for (c_, a), (d, b) in zip(q, nn)])
+        nn = np.where(out[:, None], -nn, nn)
+        x = q + .5 + nn * .41
+        cam = np.c_[(x[:, 0] - K[0, 2]) / K[0, 0] * z, (x[:, 1] - K[1, 2]) / K[1, 1] * z, z]
+        P.append((cam - t) @ R)
+        X.append(x)
+        N.append(nn)
+        F.append(np.zeros(len(x), bool))
+    # 稜線
+    E, D = edge["p"].astype(float), edge["t"].astype(float)
+    uv, z = project(E, K, R, t)
+    vis = (z > 1) & (uv[:, 0] > 4) & (uv[:, 0] < ph.w - 5) & (uv[:, 1] > 4) & (uv[:, 1] < ph.h - 5)
+    ei = np.nonzero(vis)[0]
+    if len(ei):
+        px = uv[ei].astype(int)
+        z9 = np.full(len(ei), 0.0)
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                q = zb[px[:, 1] + dy, px[:, 0] + dx]
+                z9 = np.maximum(z9, np.where(np.isfinite(q), q, 0))
+        diag = np.linalg.norm(np.ptp(V, axis=0))
+        ei = ei[z[ei] <= z9 + diag * .0025]
+        c = E[ei] @ R.T + t
+        d = D[ei] @ R.T
+        tg = np.c_[d[:, 0] * c[:, 2] - c[:, 0] * d[:, 2], d[:, 1] * c[:, 2] - c[:, 1] * d[:, 2]]
+        L = np.linalg.norm(tg, axis=1)
+        ok = L / c[:, 2] > .12                                             # 視線とほぼ平行な稜線は使わない
+        ei, tg, L = ei[ok], tg[ok], L[ok]
+        # 画像上で間引き
+        cell = (uv[ei] / step).astype(int)
+        _, u = np.unique(cell[:, 0] * 100003 + cell[:, 1], return_index=True)
+        ei, tg, L = ei[u], tg[u], L[u]
+        P.append(E[ei])
+        X.append(uv[ei])
+        N.append(np.c_[tg[:, 1], -tg[:, 0]] / L[:, None])
+        F.append(np.ones(len(ei), bool))
+    if not P:
+        return None
+    return np.vstack(P), np.vstack(X), np.vstack(N), np.concatenate(F)
+
+
+def search(ph, X, N, w):
+    """法線方向 ±w 画素で最も強い輪郭を探す。戻り: ずれ[px], 強さ, 有効"""
+    s = np.arange(-w, w + .01, .5 if w < 9 else 1.0)
+    mx = (X[:, None, 0] + s * N[:, None, 0] - .5).astype("f4")
+    my = (X[:, None, 1] + s * N[:, None, 1] - .5).astype("f4")
+    g = np.abs(cv2.remap(ph.gx, mx, my, cv2.INTER_LINEAR, borderValue=0) * N[:, None, 0].astype("f4") + cv2.remap(ph.gy, mx, my, cv2.INTER_LINEAR, borderValue=0) * N[:, None, 1].astype("f4"))
+    pr = g * np.exp(-.5 * (s / (.55 * w)) ** 2)
+    i = pr.argmax(1)
+    r = np.arange(len(X))
+    j = np.clip(i, 1, len(s) - 2)
+    a, b, c = g[r, j - 1], g[r, j], g[r, j + 1]
+    den = a - 2 * b + c
+    off = np.where(np.abs(den) > 1e-9, .5 * (a - c) / np.where(np.abs(den) > 1e-9, den, 1), 0)
+    ds = s[1] - s[0]
+    e = s[j] + np.clip(off, -1, 1) * ds
+    st = g[r, i]
+    return e, st, (st > ph.thr * 1.5) & (np.abs(s[i]) < w - ds * .5)
+
+
+def match_rate(ph, mesh, edge, w=6, tol=2.0):
+    """輪郭一致率: 投影した輪郭点のうち、写真の輪郭が tol 画素以内にある割合"""
+    q = samples(ph, mesh, edge)
+    if q is None:
+        return 0.0
+    e, st, ok = search(ph, q[1], q[2], w)
+    return float((ok & (np.abs(e) < tol)).mean())
+
+
+def _jac(ph, P, N):
+    """姿勢 6 + log f の画像法線方向ヤコビアンと、3D 変位→画素の係数(n,3)"""
+    R = rodr(ph.r)
+    c = P @ R.T
+    p = c + ph.t
+    z = p[:, 2]
+    f = ph.f
+    A = np.c_[N[:, 0] * f / z, N[:, 1] * f / z, -f * (N[:, 0] * p[:, 0] + N[:, 1] * p[:, 1]) / z ** 2]     # d(px)/d(カメラ座標)
+    Jw = np.cross(c, A)                                                  # 左から微小回転
+    Jf = f * (N[:, 0] * p[:, 0] + N[:, 1] * p[:, 1]) / z
+    return np.c_[Jw, A, Jf], A @ R
+
+
+def _apply_pose(ph, d):
+    ph.r = cv2.Rodrigues(rodr(d[:3]) @ rodr(ph.r))[0].ravel()
+    ph.t = ph.t * 1.0
+    # 回転は物体原点まわり（t は回転しない）
+    ph.t += d[3:6]
+    ph.f *= math.exp(max(-.2, min(.2, d[6])))
+
+
+def _solve(photos, geo, keys, x, x0, sx, lm, w, sig, fix_f, f0):
+    """全写真をまとめて 1 回分の Gauss-Newton。戻り: 姿勢更新, 寸法更新, H, 残差統計"""
+    mesh, edge = geo
+    nk = len(keys)
+    nv = 7 * len(photos) + nk
+    H, g = np.zeros((nv, nv)), np.zeros(nv)
+    res_all = []
+    for i, ph in enumerate(photos):
+        q = samples(ph, mesh, edge, 3.0)
+        if q is None:
+            raise ValueError("モデルが写真の外に出ました。姿勢合わせをやり直してください")
+        P, X, N, F = q
+        e, st, ok = search(ph, X, N, w)
+        if ok.sum() < 25:
+            raise ValueError("写真の輪郭とモデルが対応しません。姿勢合わせをやり直してください")
+        P, N, F, e, st = P[ok], N[ok], F[ok], e[ok], st[ok]
+        J, A = _jac(ph, P, N)
+        if nk:
+            D = np.zeros((nk, len(P), 3))
+            F = F | (lm.tE.query(P)[0] < lm.near)                        # 稜線上にある外形線は稜線として動かす
+            if F.any():
+                D[:, F] = lm.edge_disp(P[F])
+            if (~F).any():
+                D[:, ~F] = lm.surf_disp(P[~F])
+            J = np.c_[J, np.einsum("na,kna->nk", A, D)]
+        c = max(2.5 * 1.4826 * np.median(np.abs(e)), 1.2)
+        W = np.where(np.abs(e) < c * 2, (1 - (e / (2 * c)) ** 2) ** 2, 0) * np.minimum(st / (ph.thr * 4), 1)
+        ix = np.r_[np.arange(7 * i, 7 * i + 7), np.arange(7 * len(photos), nv)]
+        JW = J * W[:, None]
+        H[np.ix_(ix, ix)] += JW.T @ J / sig ** 2
+        g[ix] += JW.T @ e / sig ** 2
+        k = 7 * i + 6
+        sf = 1e-6 if fix_f else ph.fs
+        H[k, k] += 1 / sf ** 2
+        g[k] += -math.log(ph.f / f0[i]) / sf ** 2
+        res_all.append((e[W > .1], W[W > .1], len(ok), int(ok.sum())))
+    for j in range(nk):
+        k = 7 * len(photos) + j
+        H[k, k] += 1 / sx[j] ** 2
+        g[k] += (x0[j] - x[j]) / sx[j] ** 2
+    lam = np.diag(H) * 1e-4 + 1e-12
+    d = np.linalg.solve(H + np.diag(lam), g)
+    return d, H, res_all
+
+
+def refine(type_, values, photos, keys=(), prior=None, pool=None, progress=None, iters=4, windows=(28, 18, 12, 8, 6), fix_f=False, ints=()):
+    """photos: [Photo]。keys: 逆算する寸法。prior: {key: (値, σ)}。
+    戻り: 寸法と σ、姿勢、一致率"""
+    say = progress or (lambda f, s: None)
+    cls = REGISTRY[type_]
+    v = cls.clean(values)
+    PP = {p.key: p for p in cls.params}
+    keys = [k for k in keys if PP[k].kind == "float"]
+    prior = prior or {}
+    geo = lambda q: (fine_mesh(type_, q), feature_edges(type_, q))
+    G = geo(v)
+    f0 = [p.f for p in photos]
+    before = [match_rate(p, *G) for p in photos]
+    say(.05, "撮影姿勢を合わせています")
+    big = max(max(p.w, p.h) for p in photos)
+    for w in windows:
+        w = w * big / 1400
+        for _ in range(iters):
+            d, H, R = _solve(photos, G, [], [], [], [], None, max(w, 4), 1.0, fix_f, f0)
+            for i, p in enumerate(photos):
+                _apply_pose(p, d[7 * i:7 * i + 7])
+    pose_only = [match_rate(p, *G) for p in photos]
+    say(.25, "整数・選択寸法を照合しています")
+    chosen = {}
+    for k in ints:                                                       # 整数寸法は候補を総当たり
+        p = PP[k]
+        opts = list(p.choices) if p.kind == "choice" else [n for n in range(int(v[k]) - 3, int(v[k]) + 4) if p.lo <= n <= p.hi]
+        if p.kind == "choice" and all(isinstance(c, (int, float)) for c in opts):
+            c0 = opts.index(v[k])
+            opts = opts[max(0, c0 - 2):c0 + 3]
+        sc = []
+        if pool:                                                         # 形状を並列で作ってディスクに置く
+            from .linmodel import _geo
+            jb = []
+            for o in opts:
+                try:
+                    jb.append(pool.submit(_geo, (type_, cls.clean({**v, k: o}), True)))
+                except ValueError:
+                    pass
+            [j.result() for j in jb]
+        for o in opts:
+            try:
+                q = cls.clean({**v, k: o})
+                g_ = geo(q)
+                sc.append((float(np.mean([match_rate(f, *g_, w=5, tol=1.6) for f in photos])), o))
+            except Exception:
+                pass
+        if sc:
+            sc.sort(key=lambda t: -t[0])
+            gap = sc[0][0] - (sc[1][0] if len(sc) > 1 else 0)
+            chosen[k] = dict(value=sc[0][1], score=sc[0][0], gap=gap, sure=gap > .02, table=[dict(v=o, s=s_) for s_, o in sorted(sc, key=lambda t: str(t[1]).zfill(8))])
+            if gap > .004:
+                v = cls.clean({**v, k: sc[0][1]})
+                G = geo(v)
+    out = {}
+    H = None
+    if keys:
+        x = np.array([v[k] for k in keys], float)
+        x0 = np.array([prior.get(k, (v[k], 0))[0] for k in keys], float)
+        sx = np.array([max(prior.get(k, (0, abs(v[k]) * .12 + .5))[1], 1e-6) for k in keys], float)
+        lm = None
+        R = None
+        n = 7
+        for it in range(n):
+            if it in (0, 3):                                             # 寸法感度は途中で 1 回作り直す
+                say(.3 + .45 * it / n, "寸法を変えた形状を作り、感度を求めています")
+                lm = LinModel(type_, v, keys, pool)
+                if len(lm.keys) != len(keys):
+                    keys = lm.keys
+                    x = np.array([v[k] for k in keys], float)
+                    x0 = np.array([prior.get(k, (v[k], 0))[0] for k in keys], float)
+                    sx = np.array([max(prior.get(k, (0, abs(v[k]) * .12 + .5))[1], 1e-6) for k in keys], float)
+            w = max([14, 10, 8, 7, 6, 5, 5][it] * big / 1400, 4)
+            sig = max(1.0, 1.0)
+            for _ in range(2 if it < n - 1 else 3):
+                d, H, R = _solve(photos, G, keys, x, x0, sx, lm, w, sig, fix_f, f0)
+                if _ == 0:
+                    dx = d[7 * len(photos):]
+                    for i, p in enumerate(photos):
+                        _apply_pose(p, d[7 * i:7 * i + 7])
+                    nx = x + np.clip(dx, -.12 * np.abs(x) - 1, .12 * np.abs(x) + 1)
+                    ok = False
+                    for sc in (1, .5, .25):
+                        try:
+                            q = cls.clean({**v, **{k: float(min(max(a, PP[k].lo), PP[k].hi)) for k, a in zip(keys, x + (nx - x) * sc)}})
+                            G2 = geo(q)
+                            ok = True
+                            break
+                        except Exception:
+                            continue
+                    if ok:
+                        v, G = q, G2
+                        x = np.array([v[k] for k in keys], float)
+                else:                                                    # 姿勢だけ追従
+                    d, _, _ = _solve(photos, G, [], [], [], [], None, w, sig, fix_f, f0)
+                    for i, p in enumerate(photos):
+                        _apply_pose(p, d[7 * i:7 * i + 7])
+            say(.3 + .6 * (it + 1) / n, f"寸法を逆算しています {it + 1}/{n}")
+        d, H, R = _solve(photos, G, keys, x, x0, sx, lm, 5 * max(big / 1400, .8), 1.0, fix_f, f0)
+        # 残差の大きさと、隣り合う輪郭点の相関（約 5 点分）を見込んだ共分散
+        rms = math.sqrt(sum((w_ * e ** 2).sum() for e, w_, *_ in R) / max(sum(w_.sum() for _, w_, *_ in R), 1))
+        s2 = max(rms, .25) ** 2 * 5
+        nP = 7 * len(photos)
+        Hd = H.copy()
+        pri = np.zeros(len(H))
+        pri[nP:] = 1 / sx ** 2
+        for i, p in enumerate(photos):
+            pri[7 * i + 6] = 1 / (1e-6 if fix_f else p.fs) ** 2
+        Hd = (Hd - np.diag(pri)) / s2 + np.diag(pri)
+        C = np.linalg.pinv(Hd)
+        sg = np.sqrt(np.maximum(np.diag(C)[nP:], 0))
+        for j, k in enumerate(keys):
+            s_ = math.hypot(sg[j], .0025 * abs(x[j]))
+            out[k] = dict(value=float(x[j]), sigma=float(s_), prior=float(x0[j]), prior_sigma=float(sx[j]), info=float(max(0.0, 1 - (sg[j] / sx[j]) ** 2)))
+    after = [match_rate(p, *G) for p in photos]
+    say(1, "完了")
+    return dict(values=v, dims=out, ints=chosen, photos=[p.pose_full() for p in photos], rate=dict(before=before, pose=pose_only, after=after))
+
+
+def pnp(P3, P2, w, h, f=None):
+    """対応点から撮影姿勢。f が無ければ画角を走査して再投影誤差が最小のものを選ぶ"""
+    P3, P2 = np.asarray(P3, float).reshape(-1, 3), np.asarray(P2, float).reshape(-1, 2)
+    if len(P3) < 4:
+        raise ValueError("対応点は 4 点以上必要です（6 点以上を推奨）")
+    c = P3 - P3.mean(0)
+    if np.linalg.svd(c)[1][1] < 1e-6 * max(np.linalg.svd(c)[1][0], 1e-9):
+        raise ValueError("対応点が一直線に並んでいます。離れた位置の点を加えてください")
+    fs = [f] if f else [max(w, h) * q for q in (.6, .7, .8, .9, 1, 1.15, 1.3, 1.5, 1.8, 2.2, 2.8)]
+    best = None
+    for q in fs:
+        K = intrinsics(q, w, h)
+        for fl in ((cv2.SOLVEPNP_SQPNP,) if len(P3) != 4 else (cv2.SOLVEPNP_AP3P, cv2.SOLVEPNP_SQPNP)):
+            try:
+                ok, r, t = cv2.solvePnP(P3, P2, K, None, flags=fl)
+                if not ok:
+                    continue
+                r, t = cv2.solvePnPRefineLM(P3, P2, K, None, r, t)
+            except cv2.error:
+                continue
+            if (P3 @ rodr(r).T + t.ravel())[:, 2].min() <= 0:
+                continue
+            e = np.linalg.norm(cv2.projectPoints(P3, r, t, K, None)[0][:, 0] - P2, axis=1)
+            s = float(np.sqrt((e ** 2).mean()))
+            if best is None or s < best["rms"]:
+                best = dict(rms=s, rvec=r.ravel().tolist(), tvec=t.ravel().tolist(), f=float(q), err=e.tolist(), guessed=not f)
+    if best is None:
+        raise ValueError("姿勢を計算できませんでした。対応点の組合せを確認してください")
+    return best
