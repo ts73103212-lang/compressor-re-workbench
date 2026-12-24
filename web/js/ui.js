@@ -35,9 +35,9 @@ export const pathLen = v => v.reduce((a, p, i) => i ? a + Math.hypot(...p.map((x
 export const val = x => Array.isArray(x) ? `${x.length} 点・延長 ${num(pathLen(x), 0)} mm` : num(x);
 export const unitOf = q => q.unit === '-' || (q.kind === 'choice' && q.choices.some(c => typeof c === 'string')) ? '' : q.unit;    // 文字の選択肢に単位は付けない
 export const pct = (x, d = 1) => x == null ? '—' : `${(x * 100).toFixed(d)}%`;
-export const STN = { ok: '適合', warn: '注意', ng: '不適合' };
+export const STN = { ok: '適合', warn: '注意', ng: '不適合', na: '判定できない' };
 export const tag = (c, t, tip) => h('span.tag', { cls: c, title: tip }, t);
-export const stag = s => tag(s, { ok: '✓ ', warn: '! ', ng: '✕ ' }[s] + STN[s]);
+export const stag = s => tag(s, { ok: '✓ ', warn: '! ', ng: '✕ ', na: '? ' }[s] + STN[s]);
 export const src = (s, tip) => tag(s, S.meta.sources[s] || s, tip);
 export const btn = (t, f, o = {}) => h('button.btn', { type: 'button', onclick: f, ...o }, t);
 

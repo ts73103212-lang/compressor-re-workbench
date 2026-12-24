@@ -449,6 +449,20 @@ def _lay_file(pid, k):
         return None
 
 
+def _with(p, lay, i):
+    """機器と一緒に動く付属品（動かしている間の表示用）。機器を少しずらして、同じだけ動いた部品を選ぶ"""
+    from .parts.unit import _solve
+    def pl(L):
+        U = store.unit_of(store.with_layout(p, L))
+        return U.place(_solve(U, p["values"], p["unlocked"])[0])
+    m = list((lay.get("mv") or {}).get(i, (0, 0, 0, 0)))
+    try:
+        a, b = (pl(dict(lay, mv=dict(lay.get("mv") or {}) | {i: [m[0] + d, m[1] + d, *m[2:]]})) for d in (5, 15))
+    except (ValueError, KeyError, IndexError):
+        return []
+    return [k for k in a if k != i and k in b and abs(b[k][0][0] - a[k][0][0] - 10) < .01 and abs(b[k][0][1] - a[k][0][1] - 10) < .01]
+
+
 def _lay_state(pid, p, heavy=True):
     """画面へ渡す配置検討の状態: 検討中の案を適用した部品一覧と、保存済みの結果"""
     d = _draft(p)
@@ -457,7 +471,7 @@ def _lay_state(pid, p, heavy=True):
     U = get_unit(p["unit"])
     dg = store.lay_digest(p, d["lay"])
     out = dict(lay=dict(mv={}, rt={}, sp=[], fx={}) | d["lay"], log=d.get("log", []), adopted=p["layout"], same=store.lay_digest(p, p["layout"]) == dg, view={k: v[k] for k in ("parts", "V", "ref", "kind", "flow", "id")},
-               movable=[dict(iid=i, name=nm) for i, _, nm, _ in U.parts if i in U.base.movable], saved=[{k: x for k, x in s.items() if k != "lay"} for s in p.get("layouts", [])], lines=[i for i, t, *_ in store.unit_of(q).parts if t == "line" or i in sum(U.base.swap.values(), ())])
+               movable=[dict(iid=i, name=nm, **{"with": _with(p, d["lay"], i)}) for i, _, nm, _ in U.parts if i in U.base.movable], saved=[{k: x for k, x in s.items() if k != "lay"} for s in p.get("layouts", [])], lines=[i for i, t, *_ in store.unit_of(q).parts if t == "line" or i in sum(U.base.swap.values(), ())])
     if heavy:
         for k in ("check", "test", "search"):
             r = _lay_file(pid, k)
@@ -564,6 +578,11 @@ def _saved(p, i):
     if not s:
         raise KeyError("保存した案がありません")
     return s
+
+
+@app.get("/api/p/{pid}/layout/save/{i}")
+def layout_open(pid: str, i: str):
+    return _saved(store.load(pid), i)
 
 
 @app.delete("/api/p/{pid}/layout/save/{i}")

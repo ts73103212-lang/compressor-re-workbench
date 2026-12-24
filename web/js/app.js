@@ -5,12 +5,13 @@ import { A, catRank, startAdd, esc } from './assy.js';
 import model from './model.js';
 import perf from './perf.js';
 import fem from './fem.js';
+import layout from './layout.js';
 import opt from './opt.js';
 import draw from './draw.js';
 import rev from './rev.js';
 import report from './report.js';
 
-const STEPS = [['rev', '取込・照合', rev], ['model', 'モデル', model], ['perf', '運転・風量', perf], ['fem', '強度', fem], ['opt', '最適化', opt], ['draw', '図面', draw], ['report', '版・報告書', report]];
+const STEPS = [['rev', '取込・照合', rev], ['model', 'モデル', model], ['perf', '運転・風量', perf], ['fem', '強度', fem], ['layout', '配置検討', layout], ['opt', '最適化', opt], ['draw', '図面', draw], ['report', '版・報告書', report]];
 const root = document.getElementById('root');
 let V, el = {}, cur, dirty;
 
@@ -171,7 +172,7 @@ addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && !tx && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); if (S.p.hist.undo) el.undo(); }
   else if ((e.ctrlKey || e.metaKey) && !tx && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) { e.preventDefault(); if (S.p.hist.redo) el.redo(); }
   else if (!tx && !e.ctrlKey && !e.altKey && !e.metaKey) {
-    if (e.key >= '1' && e.key <= '7') go(STEPS[+e.key - 1][0]);
+    if (e.key >= '1' && e.key <= '8') go(STEPS[+e.key - 1][0]);
     else if (e.key === 'f' && V && !cur.full) V.fit(null, S.sel); else if (e.key === 'h' && V && !cur.full) vis([part(S.sel)], S.hidden.has(S.sel));
   }
 });

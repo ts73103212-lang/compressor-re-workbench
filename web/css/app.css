@@ -34,7 +34,7 @@ label.chk{display:inline-flex;gap:5px;align-items:center;cursor:pointer}
 .note.ng{background:var(--ngb);border-color:var(--ng)}
 .note.ok{background:var(--okb);border-color:var(--ok)}
 .tag{display:inline-flex;align-items:center;gap:3px;border-radius:4px;padding:0 6px;font-size:11.5px;line-height:1.65;background:#e8ecf1;color:#3c4857;white-space:nowrap}
-.tag.ok{background:var(--okb);color:var(--ok)}.tag.warn{background:var(--warnb);color:var(--warn)}.tag.ng{background:var(--ngb);color:var(--ng)}
+.tag.ok{background:var(--okb);color:var(--ok)}.tag.warn{background:var(--warnb);color:var(--warn)}.tag.ng{background:var(--ngb);color:var(--ng)}.tag.na{background:#ebe7f6;color:#4b3a86}
 .tag.manual,.tag.drawing{background:#dff0e4;color:#14622a}.tag.scan,.tag.photo{background:#e0ecfb;color:#174f92}.tag.standard{background:#e9e4fb;color:#4a35a0}.tag.linked{background:#e8ecf1;color:#4b5766}.tag.assumed{background:#fdebd7;color:#8a4a08}.tag.ai{background:#fbe2ee;color:#8f2458}.tag.optimized{background:#d9f3ef;color:#0a6156}
 table.t{border-collapse:collapse;width:100%;font-size:12.5px}
 table.t th{text-align:left;font-weight:600;color:var(--ink2);border-bottom:1px solid var(--line);padding:4px 7px;background:#f7f9fb;position:sticky;top:0;z-index:1}
