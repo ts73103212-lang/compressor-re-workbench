@@ -30,6 +30,10 @@ export function num(x, d = 2) {
   if (a && a < 10 ** -d) return x.toPrecision(2);
   return x.toLocaleString('ja-JP', { maximumFractionDigits: d });
 }
+// 経路点など、数値でない値も読める形にする
+export const pathLen = v => v.reduce((a, p, i) => i ? a + Math.hypot(...p.map((x, k) => x - v[i - 1][k])) : 0, 0);
+export const val = x => Array.isArray(x) ? `${x.length} 点・延長 ${num(pathLen(x), 0)} mm` : num(x);
+export const unitOf = q => q.unit === '-' || (q.kind === 'choice' && q.choices.some(c => typeof c === 'string')) ? '' : q.unit;    // 文字の選択肢に単位は付けない
 export const pct = (x, d = 1) => x == null ? '—' : `${(x * 100).toFixed(d)}%`;
 export const STN = { ok: '適合', warn: '注意', ng: '不適合' };
 export const tag = (c, t, tip) => h('span.tag', { cls: c, title: tip }, t);
