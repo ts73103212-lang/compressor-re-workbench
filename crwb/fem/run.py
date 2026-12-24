@@ -25,6 +25,14 @@ def auto_size(shape, type_=""):
     return min(bb.DiagonalLength / 12, n(14000), max(1.1 * t, n(45000)))
 
 
+def excluded_note(nbad, cut, smax, sy):
+    """形の悪い要素のために評価から除いた応力が、表示する最大値より 1 割以上高い時の警告"""
+    if not nbad or cut <= 1.1 * smax:
+        return None
+    s = f"形の悪い要素に接する {nbad} 節点を最大応力の評価から除いています。除いた所の最大は {cut:.0f} MPa（表示の最大は {smax:.0f} MPa）です。"
+    return s + ("降伏点を超えているため、「適合」でも、この部分は細かいメッシュか別のソフトで必ず確認してください" if cut > sy else "「細かい」で再計算し、値が落ち着くか確認してください")
+
+
 def analyze(type_, values, op, material, case=0, quality="normal", custom=None, modal=0, scale=1.0, progress=None, h=None, keep=True):
     """戻り: dict(summary, X, T(表面三角形), vm, u, p1 ...)。custom: 利用者が面を選んで指定した条件"""
     say = progress or (lambda f, s: None)
@@ -142,7 +150,7 @@ def analyze(type_, values, op, material, case=0, quality="normal", custom=None, 
     bad[np.unique(E[(q < .04) | (j < .1)])] = True                       # つぶれた要素に接する節点の応力は最大値の評価に使わない
     if not (away & ~bad).any():
         bad[:] = False
-    away &= ~bad
+    near, away = away, away & ~bad
     i_all, i_aw = int(vm.argmax()), int(np.where(away, vm, -1).argmax())
     sy, su = mat["sy"], mat["su"]
     hydro = "耐圧" in name or "115%" in name
@@ -155,6 +163,7 @@ def analyze(type_, values, op, material, case=0, quality="normal", custom=None, 
     crit = "相当応力(von Mises)"
     if mat.get("brittle"):
         smax, crit = float(np.where(away[sn], pr[:, 2], -1).max()), "最大主応力(鋳鉄)"
+    cut = float(np.where((near & bad)[sn], pr[:, 2], -1).max()) if mat.get("brittle") else float(np.where(near & bad, vm, -1).max())
     p99 = float(np.percentile(vm[away], 99.5))
     # 局所（ピーク）応力は 1 次応力の許容値ではなく降伏で見る
     sf_y = sy / max(smax, 1e-9)
@@ -165,6 +174,9 @@ def analyze(type_, values, op, material, case=0, quality="normal", custom=None, 
     base.update(kind="static", nbad=int(bad.sum()), vmax=smax, vmax_all=float(vm[i_all]), pos=X[i_aw].tolist(), pos_all=X[i_all].tolist(), p99=p99, p1max=p1max, umax=float(d.max()), allow=al, sy=sy, su=su, sf=sf_y, criterion=crit, zz=zz, reaction=rf.tolist(),
                 balance=float(np.linalg.norm(F.sum(0) + R.sum(0)) / max(np.linalg.norm(F, axis=1).sum(), 1e-9)), fatigue=float(1 / max(smax / 2 / mat["sf"] + smax / 2 / su, 1e-9)),
                 state="ok" if gen and pk else ("warn" if pk else "ng"), time=time.time() - t0)
+    w = excluded_note(int(bad.sum()), cut, smax, sy)
+    if w:
+        warn.append(w)
     if zz > .2:
         warn.append(f"離散化誤差の指標が {zz * 100:.0f}% と大きめです。「細かい」で再計算し、最大応力の変化を確認してください")
     out["summary"] = base

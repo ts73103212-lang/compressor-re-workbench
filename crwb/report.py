@@ -51,6 +51,9 @@ def collect(s, compare_rows):
         h1("応力解析")
         p_("二次四面体要素による線形弾性解析です。一般部は許容応力、局所の最大値は降伏応力と比べています。固定面のごく近くの応力は特異性があるため評価から除いています。")
         tb("結果（応力 MPa、変位 mm）", ("部品", "条件", "材質", "一般部", "許容", "最大", "降伏点", "変位", "誤差指標", "判定"), [(nm[k.split(":")[1]] + ("*" if r.get("stale") else ""), r["case"], r["material"], n(r["p99"], 0), n(r["allow"], 0), n(r["vmax"], 0), n(r["sy"], 0), n(r["umax"], 3), f"{r['zz'] * 100:.0f}%", ST[r["state"]]) for k, r in fe], (2.2, 2.4, 2, 1.1, 1, 1, 1, 1, 1, 1))
+        for k, r in fe:
+            for w in r.get("warn") or []:
+                p_(f"【注意】{nm[k.split(':')[1]]}（{r['case']}）: {w}")
         if any(r.get("stale") for _, r in fe):
             p_("* の部品は、解析の後に設計が変更されています。再解析してください。")
     mo = [(k, r) for k, r in R.items() if k.startswith("modal:")]

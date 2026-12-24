@@ -109,3 +109,12 @@ def test_low_memory(monkeypatch):
     monkeypatch.setattr(psutil, "virtual_memory", lambda: type("A", (), dict(available=1e5)))
     b, _ = M.solve(F, f)
     assert np.abs(a - b).max() < 1e-4 * np.abs(a).max()
+
+
+def test_excluded_note():
+    """評価から除いた高い応力を黙って隠さない"""
+    from crwb.fem.run import excluded_note
+    assert excluded_note(0, 500, 100, 280) is None
+    assert excluded_note(5, 105, 100, 280) is None
+    assert "150 MPa" in excluded_note(5, 150, 100, 280)
+    assert "必ず確認" in excluded_note(5, 300, 100, 280)
