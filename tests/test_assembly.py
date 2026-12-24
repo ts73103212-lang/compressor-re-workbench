@@ -99,3 +99,30 @@ def test_remove_parent(c):
     s = ok(c.post(u + "/parts", json=dict(op="remove", iid="pg1")))
     q = next(x for x in s["parts"] if x["iid"] == i)
     assert np.allclose(q["place"]["p"], [10, 20, 1500], atol=.01) and np.allclose(q["place"]["z"], [1, 0, 0], atol=1e-6) and q["place"]["on"] == ""
+
+
+def test_free(c):
+    """標準付属品を、同じ形・同じ位置の動かせる部品に置き換える"""
+    u = new(c)
+    s0 = ok(c.get(u))
+    s = ok(c.post(u + "/parts", json=dict(op="free", iid="pg1")))
+    P = lambda s, i: next(q for q in s["parts"] if q["iid"] == i)
+    a, b = P(s0, "pg1"), P(s, s["iid"])
+    assert b["extra"] and b["name"] == a["name"] and b["key"] == a["key"] and np.allclose(a["matrix"], b["matrix"]) and [q["iid"] for q in s["removed"]] == ["pg1"]
+    s = ok(c.post(u + "/parts", json=dict(op="place", iid=b["iid"], place={**b["place"], "p": [1, 2, 3]})))       # 位置だけ変えて、向きと回転は変わらない
+    m = P(s, b["iid"])["matrix"]
+    assert np.allclose(m[:11], a["matrix"][:11], atol=1e-6) and np.allclose(m[12:15], [1, 2, 3])
+    assert c.post(u + "/parts", json=dict(op="free", iid="cyl1")).status_code == 400
+    assert c.post(u + "/parts", json=dict(op="add", type="gauge", values=dict(D=100), src="zzz")).status_code == 400
+
+
+def test_path_text(c):
+    """経路点は報告書で「n 点・延長」と書く。外した部品の結果が残っていても報告書を作れる"""
+    from crwb import report, store
+    u = new(c)
+    s = ok(c.post(u + "/parts", json=dict(op="add", type="tubing", values=dict(path="0,0,0;0,0,300;400,0,300"))))
+    pid = u.split("/")[-1]
+    store.update(pid, lambda p: p["results"].update({"fem:zz:0": dict(stale=True)}))
+    d = report.collect(store.view(store.load(pid)), lambda *a: [])
+    rows = next(b for b in d["blocks"] if b[0] == "table" and b[1] == "部品寸法")[3]
+    assert any(r[2] == "3 点・延長 700 mm" and r[3] == "" for r in rows) and not any("[[" in str(r[2]) for r in rows)

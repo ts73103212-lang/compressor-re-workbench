@@ -23,6 +23,8 @@ def n(x, d=2):
         s = f"{x:,.{d}f}"
         s = s.rstrip("0").rstrip(".") if "." in s else s
         return "0" if s == "-0" else s
+    if isinstance(x, (list, tuple)) and len(x) > 1 and all(isinstance(q, (list, tuple)) for q in x):     # 配管・ケーブルの経路点
+        return f"{len(x)} 点・延長 {np.linalg.norm(np.diff(np.array(x, float), axis=0), axis=1).sum():,.0f} mm"
     return str(x)
 
 
@@ -46,6 +48,7 @@ def collect(s, compare_rows):
         tb("計算結果", ("項目", "値", "単位"), ([("要求圧力で出せる風量(吸込状態)", n(f["q_at_pd"]), "m³/min"), ("運転点の風量(管路抵抗との交点)", n(f["q"]), "m³/min")] if f.get("q_at_pd") else [("吐出風量(吸込状態)", n(f["q"]), "m³/min")]) + [ ("吐出風量(標準状態)", n(f["q_n"], 0), "Nm³/h"), ("質量流量", n(f["m"], 4), "kg/s"), ("軸動力", n(f["P"], 1), "kW"), ("比動力", n(f["sp"], 3), "kW/(m³/min)"), ("効率", n(f["eta"] * 100, 1), "%"), ("吐出温度", n(f["T2"], 1), "℃"), ("所要冷却水量", n(f["cooler"]["water"], 1), "m³/h"), ("所要換気量", n(f["vent"]["q"], 0), "m³/min")], (2, 1, 1))
         tb("判定", ("項目", "計算値", "基準", "単位", "判定"), [(c["name"], n(c["val"]), c["lim"], c["unit"], ST[c["state"]]) for c in f["checks"]], (3, 1.4, 1.6, 1, 1))
         tb("配管・ノズル流速", ("場所", "呼び径", "流速 m/s", "目安 m/s", "判定"), [(v["name"], f"{v['dn']}A", n(v["v"], 1), f"≦ {v['lim']:g}", ST[v["state"]]) for v in f["velocities"]], (2, 1, 1, 1, 1))
+    R = {k: r for k, r in R.items() if ":" not in k or k.split(":")[1] in nm}                           # 外した部品の結果は載せない
     fe = [(k, r) for k, r in R.items() if k.startswith("fem:")]
     if fe:
         h1("応力解析")
@@ -75,7 +78,7 @@ def collect(s, compare_rows):
             tb(f"{nm[k[5:]]} の軽量化案{old(q)}", ("寸法", "現在", "提案"), [(c.get("label", c["key"]), n(c["old"]), n(c["new"])) for c in q["changes"]])
             for x in q["proposals"]:
                 p_(f"【{x['rank']}】{x['text']}")
-    ev = [i for i in s["evidence"] if s["evidence"][i]]
+    ev = [i for i in s["evidence"] if s["evidence"][i] and i in nm]
     rows = []
     for i in ev:
         for c in compare_rows(s, i):
@@ -94,7 +97,7 @@ def collect(s, compare_rows):
             m = s["meta"].get(q["iid"], {}).get(x.key, {})
             src = "linked" if x.key in s["linked"].get(q["iid"], []) else m.get("src", "assumed")
             cnt[src] = cnt.get(src, 0) + 1
-            rows.append((q["name"], x.label, n(s["V"][q["iid"]][x.key]), x.unit if x.unit != "-" and not isinstance(s["V"][q["iid"]][x.key], (str, bool)) else "", SOURCES[src][0], f"±{2 * m['sigma']:.2f}" if m.get("sigma") else ""))
+            rows.append((q["name"], x.label, n(s["V"][q["iid"]][x.key]), x.unit if x.unit != "-" and not isinstance(s["V"][q["iid"]][x.key], (str, bool, list)) else "", SOURCES[src][0], f"±{2 * m['sigma']:.2f}" if m.get("sigma") else ""))
     p_("寸法の根拠の内訳: " + "、".join(f"{SOURCES[k][0]} {v}" for k, v in sorted(cnt.items(), key=lambda t: -t[1])) + "。「仮定」は一般的な比率から置いた値で、製作前に実測または図面で確定が必要です。")
     tb("部品寸法", ("部品", "寸法", "値", "単位", "根拠", "95%幅"), rows, (2, 2, 1, 1, 1, 1))
     h1("前提と限界")

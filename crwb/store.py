@@ -2,7 +2,7 @@
 from __future__ import annotations
 import copy, datetime, hashlib, io, json, os, re, shutil, threading, uuid, zipfile
 from pathlib import Path
-from .core import REGISTRY, key_of
+from .core import REGISTRY, SOURCES, key_of
 from .parts.unit import UNITS, get_unit, make_ref, matrix, resolve
 from .standards import MATERIALS
 
@@ -215,13 +215,46 @@ def rev_diff(pid, a, b=None):
                 out.append(dict(part=nm, iid=i, key=q.key, label=q.label, unit=q.unit, a=x, b=y))
         if material(A, i) != material(B, i):
             out.append(dict(part=nm, iid=i, key="material", label="材質", unit="", a=material(A, i), b=material(B, i)))
+    from .perf.gas import GASES
+    from .report import OPL, OPU
+    g = lambda k, x: GASES[x][0] if k == "gas" and x in GASES else x
     for k in sorted(set(A["op"]) | set(B["op"])):
         if A["op"].get(k) != B["op"].get(k):
-            out.append(dict(part="運転条件", iid="op", key=k, label=k, unit="", a=A["op"].get(k), b=B["op"].get(k)))
+            out.append(dict(part="運転条件", iid="op", key=k, label=OPL.get(k, k), unit=OPU.get(k, ""), a=g(k, A["op"].get(k)), b=g(k, B["op"].get(k))))
     return out
 
 
 # ---- 部品の追加・削除・配置 ----
+def _x0(z):
+    """回転 0 の時の x 軸: 横向きなら上、縦向きなら +X に近い向き"""
+    import numpy as np
+    k = np.array((0.0, 0, 1) if abs(z[2]) < .9 else (1.0, 0, 0))
+    x = k - np.dot(k, z) * z
+    return x / np.linalg.norm(x)
+
+
+def rot_of(z, x):
+    """向き z と x 軸から回転角 [度] を求める（to_place の逆）"""
+    import math
+    import numpy as np
+    z, k = np.array(z, float), _x0(np.array(z, float))
+    return round(math.degrees(math.atan2(np.dot(np.cross(z, k), x), np.dot(k, x))), 6) + 0.0
+
+
+def _new_iid(p, U):
+    """追加部品の番号。外した部品の写真や解析結果と混ざらないよう、使ったことのある番号は避ける"""
+    used = {q[0] for q in U.parts} | {q[0] for q in U.std} | set(p["values"]) | {f.get("iid") for f in p["photos"]} | {k.split(":")[1] for k in p["results"] if ":" in k}
+    return next(f"x{k}" for k in range(1, 9999) if f"x{k}" not in used)
+
+
+def _detach(p, i, pl):
+    """部品 i に付いていた追加部品を、今の位置のまま取付先なしにする"""
+    for q in p["extra"]:
+        if q["place"].get("on") == i:
+            o, z, x = pl[q["iid"]]
+            q["place"] = dict(p=list(o), z=list(z), x=list(x), on="", rot=rot_of(z, x))
+
+
 def to_place(p, b, V=None):
     """画面の指定（ユニット座標の位置 p・向き z・回転 rot[度]・取付先 on）を保存形式にする。
     取付先がある時は親部品の座標で持ち、親が動くと一緒に動く"""
@@ -237,9 +270,7 @@ def to_place(p, b, V=None):
     if np.linalg.norm(z) < 1e-9:
         raise ValueError("向きを指定してください")
     z = z / np.linalg.norm(z)
-    k = np.array((0.0, 0, 1) if abs(z[2]) < .9 else (1.0, 0, 0))          # 回転 0 の基準: 横向きなら上、縦向きなら +X
-    x = k - np.dot(k, z) * z
-    x /= np.linalg.norm(x)
+    x = _x0(z)
     a = math.radians(rot)
     x = math.cos(a) * x + math.sin(a) * np.cross(z, x)
     on = b.get("on") or ""
@@ -264,9 +295,7 @@ def edit_parts(p, b):
             raise ValueError("部品の種類を選んでください")
         if len(p["extra"]) >= 300:
             raise ValueError("追加できる部品は 300 個までです")
-        used = {q[0] for q in U.parts} | {q[0] for q in U.std} | set(p["values"])
-        n = next(k for k in range(1, 9999) if f"x{k}" not in used)
-        i, nm = f"x{n}", (b.get("name") or "").strip()[:60] or f"{REGISTRY[t].name} {n}"
+        i, nm = _new_iid(p, U), (b.get("name") or "").strip()[:60] or f"{REGISTRY[t].name} {sum(q[1] == t for q in U.parts) + 1}"
         C = REGISTRY[t]
         v = b.get("values") or {}
         if any(k not in C.keys() for k in v):
@@ -274,6 +303,8 @@ def edit_parts(p, b):
         p["extra"].append(dict(iid=i, type=t, name=nm, place=to_place(p, b.get("place") or {})))
         p["values"][i] = {q.key: q.coerce(v[q.key]) for q in C.params if q.key in v}
         src = b.get("src", "manual")
+        if src not in SOURCES:
+            raise ValueError("寸法の出所が不明です")
         p["meta"][i] = {k: dict(src=src, sigma=(b.get("sigma") or {}).get(k), detail=str(b.get("detail") or "")[:300]) for k in v}
         return f"{nm} を追加", i
     _, nm = part_type(p, i) if op != "restore" else ("", "")
@@ -283,16 +314,25 @@ def edit_parts(p, b):
         p["off"].remove(i)
         return "外した部品を戻す", i
     e = next((q for q in p["extra"] if q["iid"] == i), None)
+    if op == "free":                                                     # 標準付属品を、同じ形・同じ位置の動かせる追加部品に置き換える
+        if e or i in U.core:
+            raise ValueError("標準の付属品だけが対象です")
+        V = solve(p)[0]
+        pl = U.place(V)
+        o, z, x = pl[i]
+        n = _new_iid(p, U)
+        _detach(p, i, pl)
+        p["extra"].append(dict(iid=n, type=part_type(p, i)[0], name=nm, place=dict(p=list(o), z=list(z), x=list(x), on="", rot=rot_of(z, x))))
+        p["values"][n], p["meta"][n] = copy.deepcopy(V[i]), copy.deepcopy(p["meta"].get(i, {}))
+        if i in p["materials"]:
+            p["materials"][n] = p["materials"][i]
+        p["off"].append(i)
+        return f"{nm} を動かせる部品にする", n
     if op == "remove":
         if not e and i in U.core:
             raise ValueError(f"{nm}は機種の本体部品のため外せません")
         if not e:
-            V = solve(p)[0]
-            pl = U.place(V)
-            for q in p["extra"]:                                         # 付いていた追加部品は今の位置に残す
-                if q["place"].get("on") == i:
-                    o, z, x = pl[q["iid"]]
-                    q["place"] = dict(p=list(o), z=list(z), x=list(x), on="", rot=q["place"].get("rot", 0))
+            _detach(p, i, U.place(solve(p)[0]))
             p["off"].append(i)
         else:
             p["extra"].remove(e)
