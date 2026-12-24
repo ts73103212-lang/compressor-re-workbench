@@ -153,7 +153,7 @@ def opt_strength(progress, **a):
 
 
 def interference(progress, unit, V):
-    from .geom import build_shape, interference as itf, location
+    from .geom import build_shape, location
     U = UNITS[unit]
     pl = U.place(V)
     sh = {}
@@ -161,11 +161,17 @@ def interference(progress, unit, V):
         progress(.4 * k / len(U.parts), nm)
         sh[i] = (nm, build_shape(t, V[i]).moved(location(pl[i])))
     ids = list(sh)
+    bb = {i: s.BoundingBox() for i, (_, s) in sh.items()}
     out, n, tot = [], 0, len(ids) * (len(ids) - 1) // 2
     for a in range(len(ids)):
         for b in range(a + 1, len(ids)):
             n += 1
-            v = itf(sh[ids[a]][1], sh[ids[b]][1])
+            A, B = sh[ids[a]][1], sh[ids[b]][1]
+            p, q = bb[ids[a]], bb[ids[b]]
+            if p.xmax < q.xmin or q.xmax < p.xmin or p.ymax < q.ymin or q.ymax < p.ymin or p.zmax < q.zmin or q.zmax < p.zmin:
+                continue
+            x = A.intersect(B)
+            v = float(x.Volume()) if x else 0.0
             if v > 1000:
                 out.append(dict(a=ids[a], b=ids[b], an=sh[ids[a]][0], bn=sh[ids[b]][0], vol=v / 1000))
         progress(.4 + .6 * n / tot, "部品どうしの重なりを調べています")

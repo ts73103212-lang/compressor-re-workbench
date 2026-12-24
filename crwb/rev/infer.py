@@ -38,7 +38,7 @@ def snap(p, mu, sg, prior=.8):
     return (b, q) if q > .5 else None
 
 
-def fuse(type_, key, ev, use_snap=True):
+def fuse(type_, key, ev, use_snap=True, prefer="real"):
     """ev: [dict(src, value, sigma, note)]。戻り: dict(value, sigma, src, status, detail, snap)
     status: ok / check(要確認: 根拠どうしが矛盾) / none"""
     p = next(q for q in REGISTRY[type_].params if q.key == key)
@@ -62,12 +62,17 @@ def fuse(type_, key, ev, use_snap=True):
             z = abs(a["value"] - b["value"]) / math.hypot(a["sigma"], b["sigma"])
             if z > 3:
                 bad.append(dict(a=a["src"], b=b["src"], z=z, diff=b["value"] - a["value"]))
-    if bad:                                                              # 平均せず、信頼順の高い根拠を仮に採る
-        real.sort(key=lambda e: order.index(e["src"]) if e["src"] in order else 9)
-        t = real[0]
+    if bad:                                                              # 矛盾は平均しない。現物（または図面）側の根拠だけで値を決める
+        phys = [e for e in real if e["src"] in ("manual", "scan", "photo")]
+        if prefer == "real" and phys and len(phys) < len(real):
+            r = fuse(type_, key, phys, use_snap, prefer)
+            t = dict(value=r["value"], sigma=r["sigma"], src=r["src"])
+        else:
+            real.sort(key=lambda e: order.index(e["src"]) if e["src"] in order else 9)
+            t = real[0]
         d = max(bad, key=lambda q: q["z"])
         return dict(value=t["value"], sigma=t["sigma"], src=t["src"], status="check", evidence=ev, conflicts=bad, snap=None,
-                    detail=f"{SOURCES[d['a']][0]}と{SOURCES[d['b']][0]}が {d['diff']:+.2f} {p.unit} 違います（{d['z']:.1f}σ）。現物の改造・摩耗、図面違い、写真の合わせ間違いを確認してください")
+                    detail=f"{SOURCES[d['a']][0]}と{SOURCES[d['b']][0]}が {d['diff']:+.2f} {p.unit} 違います（{d['z']:.1f}σ）。現物の改造・摩耗、図面違い、写真の合わせ間違いを確認してください。いまは{'現物' if t['src'] != 'drawing' else '図面'}側の {t['value']:.2f} を採っています")
     W = sum(1 / e["sigma"] ** 2 for e in real)
     mu, sg = sum(e["value"] / e["sigma"] ** 2 for e in real) / W, W ** -.5
     main = max(real, key=lambda e: 1 / e["sigma"])

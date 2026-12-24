@@ -4,6 +4,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 from ..core import REGISTRY
 from ..geom import feature_edges, fine_mesh, sample_surface
+from ..parts import unit as _parts  # noqa: F401 別プロセスでも部品を登録する
 
 
 def _geo(a):

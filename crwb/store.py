@@ -108,7 +108,7 @@ def mutate(pid, label, fn):
         h = json.loads(f.read_text(encoding="utf-8"))
         n = design(p)
         if n != h["s"][h["i"]]["d"]:
-            h["s"] = h["s"][:h["i"] + 1] + [dict(label=label, d=n)]
+            h["s"] = h["s"][:h["i"] + 1] + [dict(label=label() if callable(label) else label, d=n)]
             h["s"] = h["s"][-80:]
             h["i"] = len(h["s"]) - 1
             _write(f, h)
@@ -278,7 +278,7 @@ def view(p):
         parts.append(dict(iid=i, type=t, name=nm, aux=c.aux, color=c.color, category=c.category, material=material(p, i), key=key_of(t, V[i]), matrix=matrix(pl[i]).T.ravel().tolist()))
     res = {k: dict(v) for k, v in p["results"].items()}
     for k, r in res.items():
-        r["stale"] = r.get("digest") != result_digest(p, V, k)
+        r["stale"] = "digest" in r and r["digest"] != result_digest(p, V, k)
     return dict(p, V=V, linked=linked, kind=U.spec["kind"], unit_name=U.name, desc=U.desc, parts=parts, flow=U.flow(V, pl), hist=hist(p["id"]), results=res)
 
 

@@ -6,7 +6,7 @@ from scipy.spatial import cKDTree
 from ..core import REGISTRY, build_shape
 from ..geom import mesh_of, sample_surface
 from ..standards import MATERIALS, allowable
-from .mesh import tet_mesh, surface
+from .mesh import quality as elem_quality, surface, tet_mesh
 from .solid import Model, mises, principal, shape_t6
 
 QUALITY = {"coarse": 1.45, "normal": 1.0, "fine": .7}
@@ -50,7 +50,7 @@ def analyze(type_, values, op, material, case=0, quality="normal", custom=None, 
     basis = None
     warn, applied = [], []
     face_id = None
-    if custom and custom.get("items"):
+    if custom and (custom.get("items") or modal):
         tess = mesh_of(type_, v)
         p, pn, ti = sample_surface(tess, 120000)
         face_id = tess["f"][ti][cKDTree(p).query(c)[1]]
@@ -58,7 +58,7 @@ def analyze(type_, values, op, material, case=0, quality="normal", custom=None, 
         omega, grav = custom.get("omega", 0) * 2 * math.pi / 60, (0, 0, -9.81) if custom.get("gravity") else (0, 0, 0)
         name, note = "利用者指定", ""
         groups = []
-        for it in custom["items"]:
+        for it in custom.get("items") or []:
             m = np.isin(face_id, it["faces"])
             nm = "面 " + ", ".join(str(i + 1) for i in it["faces"][:6])
             groups.append((it["kind"], nm, m, it.get("value")))
@@ -137,6 +137,12 @@ def analyze(type_, values, op, material, case=0, quality="normal", custom=None, 
         away = cKDTree(X[fx]).query(X, distance_upper_bound=1.6 * h)[0] > 1.5 * h
         if not away.any():
             away[:] = True
+    q, j = elem_quality(X, E)
+    bad = np.zeros(M.n, bool)
+    bad[np.unique(E[(q < .04) | (j < .1)])] = True                       # つぶれた要素に接する節点の応力は最大値の評価に使わない
+    if not (away & ~bad).any():
+        bad[:] = False
+    away &= ~bad
     i_all, i_aw = int(vm.argmax()), int(np.where(away, vm, -1).argmax())
     sy, su = mat["sy"], mat["su"]
     hydro = "耐圧" in name or "115%" in name
@@ -156,7 +162,7 @@ def analyze(type_, values, op, material, case=0, quality="normal", custom=None, 
     out.update(vm=vm[sn].astype("f4"), u=u[sn].astype("f4"), p1=pr[:, 2].astype("f4"), p3=pr[:, 0].astype("f4"))
     gen = p99 <= al
     pk = smax <= sy
-    base.update(kind="static", vmax=smax, vmax_all=float(vm[i_all]), pos=X[i_aw].tolist(), pos_all=X[i_all].tolist(), p99=p99, p1max=p1max, umax=float(d.max()), allow=al, sy=sy, su=su, sf=sf_y, criterion=crit, zz=zz, reaction=rf.tolist(),
+    base.update(kind="static", nbad=int(bad.sum()), vmax=smax, vmax_all=float(vm[i_all]), pos=X[i_aw].tolist(), pos_all=X[i_all].tolist(), p99=p99, p1max=p1max, umax=float(d.max()), allow=al, sy=sy, su=su, sf=sf_y, criterion=crit, zz=zz, reaction=rf.tolist(),
                 balance=float(np.linalg.norm(F.sum(0) + R.sum(0)) / max(np.linalg.norm(F, axis=1).sum(), 1e-9)), fatigue=float(1 / max(smax / 2 / mat["sf"] + smax / 2 / su, 1e-9)),
                 state="ok" if gen and pk else ("warn" if pk else "ng"), time=time.time() - t0)
     if zz > .2:
