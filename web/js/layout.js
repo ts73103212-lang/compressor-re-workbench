@@ -138,10 +138,12 @@ function testTab() {
   q && [h('div.card', null, h('h3', null, q.name, stag(q.state)), q.items.map(x => h('div', { style: { borderTop: '1px solid var(--line2)', padding: '6px 2px' } }, h('div.row', null, stag(x.state), h('b', null, x.name)), h('div.small', null, x.why), x.fix && h('div.note', null, h('b', null, 'どうするか: '), x.fix)))), ch(q)],
   info && h('details.card', null, h('summary', null, '計算に使った値'), table(['区間', '>容積 L', '>運転圧力 MPa(abs)', '>安全弁の設定 MPa(abs)'], info.vol.map(v => [v.name, num(v.V * 1000, 1), num(v.p, 3), v.psv ? num(v.set, 3) : 'なし'])), h('p.small', null, `回転体の慣性 ${num(info.J, 2)} kg·m²　圧力損失 吸込 ${num(info.dp.suc, 2)} kPa、吐出 ${num(info.dp.out, 2)} kPa`), table(['試験の条件', '>値'], info.assume.map(a => [a.name, `${num(a.val)} ${a.unit}`])))];
 }
-const N = D => Object.keys(D.tests);
 function cmp(L, act) {
   const f = (v, d, k = 1) => v == null ? '—' : num(v * k, d);
-  return table(['案', '検証', '>配管 m', '>ノズルの力（目安比）', '>最低の固有振動数 Hz', '>風量の減り %', ...N(D).map(k => D.tests[k]), ''], L.map(q => [h('div', null, h('b', null, q.name), h('div.small.mut', { style: { minWidth: '150px' } }, q.sub)), q.brief ? h('div.row', { style: { gap: '3px' } }, cnt(q.brief.count)) : '未検証', f(q.brief?.length, 2), f(q.brief?.nozzle, 0, 100) + (q.brief?.nozzle != null ? '%' : ''), f(q.brief?.freq, 1), f(q.brief && -q.brief.dm, 1, 100), ...N(D).map(k => { const t = q.tests?.find(t => t.key === k); return t ? stag(t.state) : '—'; }), act(q)]));
+  return L.map(q => { const b = q.brief; return h('div', { 'data-plan': q.name, style: { borderTop: '1px solid var(--line2)', padding: '8px 2px' } }, h('div.row', null, h('b', null, q.name), b ? cnt(b.count) : tag('', '未検証'), h('span.sp'), act(q)), h('div.small', null, q.sub),
+    b && h('div.small', null, `配管 ${f(b.length, 2)} m　ノズルの力は目安の ${f(b.nozzle, 0, 100)}%　最低の固有振動数 ${f(b.freq, 1)} Hz　風量の減り ${f(-b.dm, 1, 100)}%`),
+    b?.worst?.length ? h('div.small', { style: { color: 'var(--ng)' } }, '不適合: ' + b.worst.join('、')) : null,
+    q.tests?.length ? h('details.small', null, h('summary', null, '模擬運転: ' + ['ng', 'warn', 'na', 'ok'].map(k => [k, q.tests.filter(t => t.state === k).length]).filter(x => x[1]).map(([k, n]) => `${STN[k]} ${n}`).join('、')), h('div.row', null, q.tests.map(t => h('span', null, t.name, ' ', stag(t.state))))) : null); });
 }
 const use = (lay, m) => plan(b => { b.mv = lay.mv; b.sp = lay.sp; b.fx = lay.fx || {}; }).then(ok => ok && toast(m, 'ok'));
 function searchTab() {

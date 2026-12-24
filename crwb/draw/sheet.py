@@ -1,11 +1,12 @@
 """図面 1 枚の構成: ビュー配置（第三角法）、尺度の自動選択、寸法・注記の配置、図枠・表題欄。
 座標は紙面 mm。出力は export.py（PDF / DXF / SVG）が受け持つ"""
 from __future__ import annotations
-import datetime, math, unicodedata
+import datetime, math, re, unicodedata
 import numpy as np
 from ..core import REGISTRY, SOURCES, build_shape, key_of
 from ..standards import MATERIALS
 from . import hlr
+from .en import T
 
 PAPER = {"A4": (297, 210), "A3": (420, 297), "A2": (594, 420), "A1": (841, 594), "A0": (1189, 841)}
 SCALES = [(10, 1), (5, 1), (4, 1), (3, 1), (2.5, 1), (2, 1), (1.5, 1), (1, 1), (1, 1.5), (1, 2), (1, 2.5), (1, 3), (1, 4), (1, 5), (1, 6), (1, 8), (1, 10), (1, 15), (1, 20), (1, 25), (1, 30), (1, 40), (1, 50)]
@@ -39,9 +40,9 @@ class Items(list):
     def arc(s, c, r, a0, a1, l):
         s.append(dict(t="arc", c=(float(c[0]), float(c[1])), r=float(r), a0=float(a0), a1=float(a1), l=l, d=s.d))
 
-    def text(s, x, y, txt, h=TH, al="c", rot=0, l="文字", bold=False):
-        """al: l/c/r。y は文字の下端"""
-        s.append(dict(t="text", x=float(x), y=float(y), s=str(txt), h=h, al=al, rot=rot, l=l, bold=bold, d=s.d))
+    def text(s, x, y, txt, h=TH, al="c", rot=0, l="文字", bold=False, raw=False):
+        """al: l/c/r。y は文字の下端。図面の文字は英語にする（raw=True は利用者が入力した文字なのでそのまま）"""
+        s.append(dict(t="text", x=float(x), y=float(y), s=str(txt) if raw else T(txt), h=h, al=al, rot=rot, l=l, bold=bold, d=s.d))
 
     def fill(s, p, l):
         s.append(dict(t="fill", p=[(float(x), float(y)) for x, y in p], l=l, d=s.d))
@@ -140,7 +141,7 @@ class ViewLayout:
 
     def _layer(s, key):
         src = (s.meta.get(key) or {}).get("src")
-        return ("推定寸法", "＊") if src in UNSURE else ("寸法", "")
+        return ("推定寸法", "*") if src in UNSURE else ("寸法", "")
 
     def _dims(s):
         k, x0, y0, x1, y1 = s.k, *s.bb
@@ -158,8 +159,8 @@ class ViewLayout:
                 val = abs(q[0] - p[0]) if side in ("top", "bottom") else abs(q[1] - p[1])
             if val < 1e-6:
                 continue
-            txt = d.get("text") or pre + fmt(val)
-            tol = (" " + d["tol"]) if d["tol"] else ""
+            txt = T(d.get("text") or "") or pre + fmt(val)
+            tol = (" " + T(d["tol"])) if d["tol"] else ""
             i = 0 if side in ("top", "bottom") else 1
             a, b = (p, q) if p[i] <= q[i] else (q, p)
             pa, pb = (a[0] * k, a[1] * k), (b[0] * k, b[1] * k)
@@ -171,7 +172,7 @@ class ViewLayout:
                 ext = (lo - (5 if arr_out else 0), hi + (5 if arr_out else 0))
             else:                                                         # 入らない時は端の外側に文字を出す
                 ext = (lo - 5, hi + 4 + w)
-            todo.append(dict(side=side, pa=pa, pb=pb, lo=lo, hi=hi, ext=ext, L=L, txt=txt, tol=tol, mk=mk, ly=ly, inside=inside, out=arr_out or not inside, lv=d["level"], ref=None if ref is None else ref * k, i=i, val=val, raw=d.get("text"), pre=pre, key=d["key"], w=w))
+            todo.append(dict(side=side, pa=pa, pb=pb, lo=lo, hi=hi, ext=ext, L=L, txt=txt, tol=tol, mk=mk, ly=ly, inside=inside, out=arr_out or not inside, lv=d["level"], ref=None if ref is None else ref * k, i=i, val=val, raw=T(d.get("text") or ""), pre=pre, key=d["key"], w=w))
         todo.sort(key=lambda t: (t["lv"], t["L"]))
         for t in todo:
             R, r = rows[t["side"]], 0
@@ -250,7 +251,7 @@ class ViewLayout:
                 txt, tgt = "R" + fmt(d["r"]), (p[0] + 14 * math.cos(a), p[1] + 14 * math.sin(a))
             elif d["k"] == "note":
                 p = (d["p"][0] * k, d["p"][1] * k)
-                txt = d["text"]
+                txt = T(d["text"])
                 tgt = (d["at"][0] * k, d["at"][1] * k) if d["at"] else None
             else:
                 continue
@@ -450,7 +451,7 @@ def part_sheet(type_, values, meta=None, info=None, paper="A3", scale=None, mark
     _notes_block(sh, m, cls.notes(v), marks and any((x or {}).get("src") in UNSURE for x in (meta or {}).values()))
     if marks:
         _source_table(sh, m, cls, v, meta or {})
-    sh.scale, sh.fit, sh.sc, sh.title = k, fit, scale_text(sc), info.get("name", cls.name)
+    sh.scale, sh.fit, sh.sc, sh.title = k, fit, scale_text(sc), T(info.get("name", cls.name))
     return sh
 
 
@@ -502,15 +503,16 @@ def _frame(sh, m, info):
     R(x0, y0, x0 + w, y0 + STRIP, "図枠")
     lab = lambda x, y, s: it.text(x + 1.2, y, s, h=2.1, al="l")
 
-    def cell(x, y, w, h, t, s, hh=3.5):
+    def cell(x, y, w, h, t, s, hh=3.5, raw=False):
         R(x, y, x + w, y + h)
         lab(x, y + h - 2.9, t)
         s = str(s if s is not None else "")
+        s = s if raw else T(s)
         while s and tw(s, hh) > w - 2.4 and hh > 1.9:
             hh -= .15
-        it.text(x + w / 2, y + max(1.4, (h - 2.6 - hh) / 2), s, h=hh)
+        it.text(x + w / 2, y + max(1.4, (h - 2.6 - hh) / 2), s, h=hh, raw=True)
     cell(x0, y0 + 34, 110, 16, "品名", info.get("name", ""), 5.5)
-    cell(x0 + 110, y0 + 34, 60, 16, "図番", info.get("no", ""), 4.6)
+    cell(x0 + 110, y0 + 34, 60, 16, "図番", info.get("no", ""), 4.6, True)
     cell(x0, y0 + 24, 55, 10, "材質", info.get("material", ""))
     ms = info.get("mass")
     cell(x0 + 55, y0 + 24, 27, 10, "質量 kg", "" if ms is None else (f"{ms:,.1f}" if ms < 1000 else f"{ms:,.0f}"))
@@ -524,11 +526,11 @@ def _frame(sh, m, info):
     it.poly([(cx + 6, cy - 1.4), (cx + 13, cy - 2.6), (cx + 13, cy + 2.6), (cx + 6, cy + 1.4)], "外形線", True)
     it.line((cx - 4, cy), (cx + 15, cy), "中心線")
     it.line((cx, cy - 3.6), (cx, cy + 3.6), "中心線")
-    cell(x0, y0 + 14, 82, 10, "ユニット / 案件", info.get("project", ""))
-    cell(x0 + 82, y0 + 14, 28, 10, "版", info.get("rev", ""))
+    cell(x0, y0 + 14, 82, 10, "ユニット / 案件", info.get("project", ""), raw=True)
+    cell(x0 + 82, y0 + 14, 28, 10, "版", info.get("rev", ""), raw=True)
     cell(x0 + 110, y0 + 14, 60, 10, "作成日", info.get("date") or datetime.date.today().isoformat())
     for i, t in enumerate(("製図", "照査", "承認")):
-        cell(x0 + i * 27, y0, 27, 14, t, info.get({"製図": "drawn", "照査": "checked", "承認": "approved"}[t], ""), 3)
+        cell(x0 + i * 27, y0, 27, 14, t, info.get({"製図": "drawn", "照査": "checked", "承認": "approved"}[t], ""), 3, True)
     cell(x0 + 81, y0, 89, 14, "区分", info.get("status", "参考図（CRWB 自動作図・要照査）"), 3.2)
 
 
@@ -540,23 +542,25 @@ def _notes_block(sh, m, lines, star):
         L.append("＊印の寸法は推定値。製作前に現物を確認すること")
     y -= 5
     wmax = 72 if sh.w > 300 else 60
-    n = 1
-    for s in L:
-        for j, q in enumerate(_wrap(s, wmax, 2.5)):
-            if y < m + 1.5:
-                return
-            it.text(x + (0 if j == 0 else 3.4), y, (f"{n}. " if j == 0 else "") + q, h=2.5, al="l")
-            y -= 3.9
-        n += 1
+    for h in (2.5, 2.3, 2.1, 1.9, 1.7):                                   # 欄に収まる大きさまで文字を縮める
+        W = [_wrap(f"{n}. {T(q)}", wmax, h) for n, q in enumerate(L, 1)]
+        if sum(map(len, W)) * h * 1.56 <= y - m - 1.5 + h * 1.56:
+            break
+    for w in W:
+        for j, q in enumerate(w):
+            it.text(x + (0 if j == 0 else 3), y, q, h=h, al="l", raw=True)
+            y -= h * 1.56
 
 
 def _wrap(s, w, h):
+    """幅 w で折り返す。英語は単語の間、日本語はどこでも切れる"""
     out, c = [], ""
-    for ch in s:
-        if tw(c + ch, h) > w:
+    for q in re.findall(r"[\u3000-\u9fff\uff00-\uffef]|\s*[^\s\u3000-\u9fff\uff00-\uffef]+", s):
+        if c and tw(c + q, h) > w:
             out.append(c)
-            c = ""
-        c += ch
+            c = q.lstrip()
+        else:
+            c += q
     return out + [c]
 
 
@@ -577,11 +581,12 @@ def _source_table(sh, m, cls, v, meta):
         val = v[p.key]
         est = q.get("src") in UNSURE
         l = "推定寸法" if est else "文字"
-        lb = p.label
-        while tw(lb, 2.3) > 25:
-            lb = lb[:-1]
-        it.text(x, y, lb, h=2.3, al="l", l=l)
-        it.text(x + 37, y, fmt(val) if isinstance(val, (int, float)) else val, h=2.3, al="r", l=l)
+        lb, lh = T(p.label), 2.3
+        while tw(lb, lh) > 26 and lh > 1.5:
+            lh -= .1
+        it.text(x, y, lb, h=lh, al="l", l=l)
+        vs = fmt(val) if isinstance(val, (int, float)) else T(val)
+        it.text(x + 37, y, vs, h=min(2.3, max(1.3, 2.3 * 20 / max(tw(vs, 2.3) + max(0, tw(lb, lh) - 17), 1e-6))) if tw(vs, 2.3) > 36 - tw(lb, lh) else 2.3, al="r", l=l)
         sg = q.get("sigma")
         if sg is None and isinstance(val, (int, float)) and p.kind == "float":
             sg = SOURCES[q.get("src", "assumed")][1] * abs(val)
@@ -634,7 +639,7 @@ def spec_text(type_, v):
         o.append(f"0〜{fmt(v['range'])} MPa")
     if "path" in C.keys():
         P = np.array(v["path"], float)
-        o.append(f"L≒{np.linalg.norm(np.diff(P, axis=0), axis=1).sum():.0f}")
+        o.append(f"L={np.linalg.norm(np.diff(P, axis=0), axis=1).sum():.0f}")
     return " ".join(o)
 
 
@@ -746,15 +751,15 @@ def unit_sheet(unit_type, V, info=None, paper="A2", scale=None, masses=None, mat
     X, Y = sh.w - m - TW, sh.h - m
     n = len(rows) + 1
     rh = min(6.2, (sh.h - 2 * m - STRIP - 4) / n)
-    T = [("番号", "品名", "仕様", "材質", "数", "質量 kg") if acc else ("番号", "品名", "材質", "数", "質量 kg")]
+    B = [("番号", "部品名", "仕様", "材質", "数", "質量 kg") if acc else ("番号", "部品名", "材質", "数", "質量 kg")]
     for r in rows:
         ms = "" if r["mass"] is None else f"{r['mass']:,.1f}"
-        T.append((r["no"], r["name"], r["spec"], r["mat"], r["n"], ms) if acc else (r["no"], r["name"], r["mat"], r["n"], ms))
-    for r, row in enumerate(T):
+        B.append((r["no"], r["name"], r["spec"], r["mat"], r["n"], ms) if acc else (r["no"], r["name"], r["mat"], r["n"], ms))
+    for r, row in enumerate(B):
         x, y = X, Y - rh * (r + 1)
         for q, w in zip(row, cw):
             it.poly([(x, y), (x + w, y), (x + w, y + rh), (x, y + rh)], "罫線", True)
-            q = str(q)
+            q = T(q)
             h = min(2.7, rh * .62)
             while tw(q, h) > w - 1.6 and h > 1.5:
                 h -= .1
@@ -765,5 +770,5 @@ def unit_sheet(unit_type, V, info=None, paper="A2", scale=None, masses=None, mat
     N = [f"外形 {hi[0] - lo[0]:.0f}×{hi[1] - lo[1]:.0f}×{hi[2] - lo[2]:.0f} mm（{np.prod(hi - lo) / 1e9:.1f} m³）"]
     N += ["ガスケット・ボルトは仕様ごとにまとめ、代表の 1 か所に照合番号を付けた", "主要機器の照合番号は全体図による"] if acc else ["照合番号のない部品はケーシング内部にある", "配管・弁・計装の照合番号は配管計装図による"]
     _notes_block(sh, m, N, False)
-    sh.scale, sh.fit, sh.sc, sh.title = k, fit, scale_text(sc), info.get("name", U.name)
+    sh.scale, sh.fit, sh.sc, sh.title = k, fit, scale_text(sc), T(info.get("name", U.name))
     return sh

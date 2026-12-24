@@ -443,7 +443,7 @@ def _gap(B, U, V, pl, changed, clash, ref, prog, old=None):
     """動いた物どうし・動いた物と他の部品の重なり"""
     nm, ty = B.names, {q[0]: q[1] for q in U.parts}
     if not changed:
-        B.add("干渉・すきま", "na", "部品どうしの重なり", "元の配置から動かした物がないため、ここでは調べていません", fix="全部品の重なりは「部品・組立」の干渉の確認で調べられます")
+        B.add("干渉・すきま", "na", "部品どうしの重なり", "元の配置から動かした物がないため、ここでは調べていません", fix="全部品の重なりは「モデル」の画面の「干渉を調べる」で調べられます")
         return
     from ..tasks import _bbox
     from ..parts.unit import matrix
@@ -556,6 +556,7 @@ def _cog(B, U, V, pl, materials, changed):
         elif z0 > zt + 8 or z0 < zt - 8 and ov.max() <= 5:
             B.add("重心・架台", "warn", f"{B.names[i]} の据付面", f"架台の上面から {z0 - zt:+.0f} mm の高さにあります", i, _r(z0 - zt, 0), 0, "mm", "高さに合わせた台か脚を用意してください" if z0 > zt else "架台に食い込んでいます。上へ動かしてください", f.mean(0))
     B.add("重心・架台", "na", "地震・風・輸送時の荷重", "設置場所の条件が決まらないため計算していません", fix="設置場所の設計震度をもとに、基礎ボルトの計算をしてください")
+    return dict(m=float(m), p=[float(q) for q in c])
 
 
 def U_t(U, i):

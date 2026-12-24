@@ -97,7 +97,7 @@ def pdf(sheets, path=None) -> bytes:
     buf = io.BytesIO()
     mm = 72 / 25.4
     c = canvas.Canvas(buf, pageCompression=1)
-    c.setTitle(sheets[0].title or "図面")
+    c.setTitle(sheets[0].title or "Drawing")
     for sh in sheets:
         c.setPageSize((sh.w * mm, sh.h * mm))
         c.scale(mm, mm)
@@ -166,11 +166,12 @@ def dxf(sh: Sheet, path):
     st = doc.styles.add("MEIRYO_UI", font="meiryo.ttc")
     st.set_extended_font_data("Meiryo UI")
     aci = {"外形線": 7, "細線": 8, "かくれ線": 8, "中心線": 30, "寸法": 5, "推定寸法": 1, "ハッチング": 9, "図枠": 7, "罫線": 8, "文字": 7, "切断線": 6}
-    doc.linetypes.add("CRWB_HIDDEN", pattern=[3.9, 2.6, -1.3], description="かくれ線")
-    doc.linetypes.add("CRWB_CENTER", pattern=[11.8, 8, -1.4, 1, -1.4], description="中心線")
+    doc.linetypes.add("CRWB_HIDDEN", pattern=[3.9, 2.6, -1.3], description="Hidden")
+    doc.linetypes.add("CRWB_CENTER", pattern=[11.8, 8, -1.4, 1, -1.4], description="Center")
+    EN = {"外形線": "OUTLINE", "細線": "THIN", "かくれ線": "HIDDEN", "中心線": "CENTER", "寸法": "DIM", "推定寸法": "DIM_ESTIMATED", "ハッチング": "HATCH", "図枠": "FRAME", "罫線": "TABLE", "文字": "TEXT", "切断線": "CUTTING"}
     for l, (w, dash, _) in LAYERS.items():
         lw = min((13, 18, 25, 35, 50, 60 if False else 50), key=lambda q: abs(q - w * 100))
-        doc.layers.add(l, color=aci[l], lineweight=lw, linetype="CRWB_HIDDEN" if l == "かくれ線" else ("CRWB_CENTER" if dash else "CONTINUOUS"))
+        doc.layers.add(EN[l], color=aci[l], lineweight=lw, linetype="CRWB_HIDDEN" if l == "かくれ線" else ("CRWB_CENTER" if dash else "CONTINUOUS"))
     ds = doc.dimstyles.duplicate_entry("Standard", "CRWB")
     for k, x in dict(dimtxsty="MEIRYO_UI", dimtxt=TH, dimasz=2.6, dimexo=1, dimexe=1.6, dimgap=.8, dimscale=f, dimdec=2, dimzin=8, dimtad=1, dimtih=0, dimtoh=0, dimdsep=ord(".")).items():
         ds.set_dxf_attrib(k, x)
@@ -179,7 +180,7 @@ def dxf(sh: Sheet, path):
     for i in sh.it:
         if i["d"] is not None:
             continue
-        a = dict(layer=i["l"])
+        a = dict(layer=EN[i["l"]])
         t = i["t"]
         if t == "line":
             m.add_line(S(i["a"]), S(i["b"]), a)
@@ -196,10 +197,10 @@ def dxf(sh: Sheet, path):
         else:
             m.add_text(i["s"], height=i["h"] * f, rotation=i["rot"], dxfattribs={**a, "style": "MEIRYO_UI"}).set_placement(S((i["x"], i["y"])), align={"l": A.LEFT, "c": A.CENTER, "r": A.RIGHT}[i["al"]])
     if sh.hatches:
-        h = m.add_hatch(dxfattribs=dict(layer="ハッチング", hatch_style=0))
+        h = m.add_hatch(dxfattribs=dict(layer="HATCH", hatch_style=0))
         h.set_pattern_fill("ANSI31", scale=2.6 / 3.175 * f)
         for q in sh.hatches:
             h.paths.add_polyline_path([S(p) for p in q], is_closed=True, flags=0)
     for d in sh.dims:
-        m.add_linear_dim(base=S(d["base"]), p1=S(d["p1"]), p2=S(d["p2"]), angle=d["ang"], text=d["text"], dimstyle="CRWB", dxfattribs=dict(layer=d["l"])).render()
+        m.add_linear_dim(base=S(d["base"]), p1=S(d["p1"]), p2=S(d["p2"]), angle=d["ang"], text=d["text"], dimstyle="CRWB", dxfattribs=dict(layer=EN[d["l"]])).render()
     doc.saveas(path)
