@@ -59,6 +59,8 @@ class Props:
                     z = s.zt if abs(c[0]) <= s.L / 2 and abs(c[1]) <= s.W / 2 else 0.0
                     if not 60 <= c[2] - z <= 4000:
                         continue
+                    if abs(max(abs(c[0]) - s.L / 2, abs(c[1]) - s.W / 2)) < 90:
+                        continue                                          # 座板が架台の縁に掛かる
                     col = np.array([(c[0], c[1], q) for q in np.arange(z + 20, c[2] - r - 10, 40)] or [(c[0], c[1], z + 20)])
                     w = max(60, min(110, dn * .7))
                     if s.tree is not None and s.tree.query(col)[0].min() < w:
@@ -470,14 +472,16 @@ def _gap(B, U, V, pl, changed, clash, ref, prog, old=None):
         lo, hi = np.maximum(bb[a][0], bb[b][0]), np.minimum(bb[a][1], bb[b][1])
         e = hi - lo
         soft = ty[a] in SMALL or ty[b] in SMALL
+        act = None
         if soft:
             fx = "計器の導圧管と電線は、据付の時に現物に合わせて通し直せます"
         else:
-            m = a if a in U.mv or b not in U.mv and a in changed else b
-            q = _part(ty, V, pl, m, b if m == a else a, U.mv) if nq < 8 and clash == "exact" else None
+            m = next((x for x in (a, b) if x in U.mv), None) or next((x for x in (a, b) if x in U.base.movable), None) or (a if a in changed else b)
+            q = _part(ty, V, pl, m, b if m == a else a, U.mv) if nq < (8 if clash == "exact" else 3) else None
+            act = {"mv": [m, *(q[1] if k == q[0] else 0 for k in range(3))]} if q and m in U.base.movable else None
             nq += 1
             fx = f"「{nm[m]}」を {'XYZ'[q[0]]} 方向へ {q[1]:+.0f} mm ずらすと離れます" if q else f"「{nm[m]}」か「{nm[b if m == a else a]}」の位置を変えてください"
-        B.add("干渉・すきま", "warn" if soft else "ng", f"{nm[a]} と {nm[b]} の重なり", ("約 " if est else "") + f"{v:.0f} cm³ 重なっています", a if a in changed else b, _r(v), 1 if frozenset((a, b)) not in jn else 60, "cm³", fx, (lo + hi) / 2, also=[b if a in changed else a])
+        B.add("干渉・すきま", "warn" if soft else "ng", f"{nm[a]} と {nm[b]} の重なり", ("約 " if est else "") + f"{v:.0f} cm³ 重なっています", a if a in changed else b, _r(v), 1 if frozenset((a, b)) not in jn else 60, "cm³", fx, (lo + hi) / 2, also=[b if a in changed else a], act=act)
     if not hit:
         B.add("干渉・すきま", "ok", "部品どうしの重なり", f"動いた部品 {len([i for i in changed if big(i)])} 点を含む {len(c)} 組を調べ、重なりはありません" + (f"。位置の関係が元と同じ {n0 - len(c)} 組は省きました" if n0 > len(c) else ""))
     # 機器どうしの通路

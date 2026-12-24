@@ -471,7 +471,7 @@ def _lay_state(pid, p, heavy=True):
     U = get_unit(p["unit"])
     dg = store.lay_digest(p, d["lay"])
     out = dict(lay=dict(mv={}, rt={}, sp=[], fx={}) | d["lay"], log=d.get("log", []), adopted=p["layout"], same=store.lay_digest(p, p["layout"]) == dg, view={k: v[k] for k in ("parts", "V", "ref", "kind", "flow", "id")},
-               movable=[dict(iid=i, name=nm, **{"with": _with(p, d["lay"], i)}) for i, _, nm, _ in U.parts if i in U.base.movable], saved=[{k: x for k, x in s.items() if k != "lay"} for s in p.get("layouts", [])], lines=[i for i, t, *_ in store.unit_of(q).parts if t == "line" or i in sum(U.base.swap.values(), ())])
+               movable=[dict(iid=i, name=nm, turn=t != "bottle", **{"with": _with(p, d["lay"], i)}) for i, t, nm, _ in U.parts if i in U.base.movable], saved=[{k: x for k, x in s.items() if k != "lay"} for s in p.get("layouts", [])], lines=[i for i, t, *_ in store.unit_of(q).parts if t == "line" or i in sum(U.base.swap.values(), ())])
     if heavy:
         for k in ("check", "test", "search"):
             r = _lay_file(pid, k)

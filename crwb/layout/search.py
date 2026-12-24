@@ -52,8 +52,8 @@ def trial(p, lay, clash):
         r = check(p, L, clash)
     except (ValueError, KeyError, ArithmeticError):
         return None
-    act = [q["act"]["sp"] for q in r["items"] if q["act"] and q["act"].get("sp") and q["state"] in ("ng", "warn")]
-    return dict(lay=L, score=score(r, L), brief=brief(r), act=act)
+    act = [q["act"] for q in r["items"] if q["act"] and q["state"] in ("ng", "warn")]
+    return dict(lay=L, score=score(r, L), brief=brief(r), act=[a["sp"] for a in act if a.get("sp")], push=[a["mv"] for a in act if a.get("mv")])
 
 
 def tests(p, lay, names=None, assume=None):
@@ -66,11 +66,13 @@ def _key(lay):
 
 
 def run(progress, pool, p, lay, move=None, reach=300, turn=True, keep=4):
-    """今の案から始めて、機器の位置を 1 つずつ → 組合せ → 支持の追加 の順に試す"""
+    """今の案から始めて、機器の位置を 1 つずつ → 組合せ → 重なりをほどく・支持の追加 の順に試す。
+    制御盤は性能や応力に影響しないので、重なった時にだけずらす"""
     base = {"mv": {}, "sp": [], "fx": {}} | copy.deepcopy({k: v for k, v in (lay or {}).items() if k != "rt"})
     U = get_unit(p["unit"])
-    names = {q[0]: q[2] for q in U.parts}
-    move = [i for i in (move or [i for i in U.base.movable if i != "panel"]) if i in U.base.movable]
+    names, ty = {q[0]: q[2] for q in U.parts}, {q[0]: q[1] for q in U.parts}     # 立形の容器は回しても変わらない
+    move = [i for i in (move or [i for i in U.base.movable]) if i in U.base.movable]
+    push, move = move, [i for i in move if i != "panel"] or move
     done, n = {}, [0, 1]
 
     def go(L, clash, a, b, msg):
@@ -94,9 +96,9 @@ def run(progress, pool, p, lay, move=None, reach=300, turn=True, keep=4):
     first = go([base], "fast", 0, .03, "今の案を調べています")
     if not first:
         raise ValueError("今の案の配管が引けません。機器を少し戻してから探してください")
-    d = [(x * s * reach, y * s * reach, 0) for s in (1 / 3, 2 / 3, 1) for x, y in ((1, 0), (-1, 0), (0, 1), (0, -1))]
+    d = [(x * s * reach, y * s * reach, 0) for s in ((1 / 3, 2 / 3, 1) if len(move) < 3 else (.5, 1)) for x, y in ((1, 0), (-1, 0), (0, 1), (0, -1))]
     d = [tuple(round(k / 10) * 10 for k in q[:2]) + (0,) for q in d] + ([(0, 0, 90), (0, 0, 180), (0, 0, 270)] if turn else [])
-    R1 = go([put(base, i, q) for i in move for q in d], False, .03, .3, "機器を 1 つずつ動かしています")
+    R1 = go([put(base, i, q) for i in move for q in d if not q[2] or ty[i] != "bottle"], False, .03, .3, "機器を 1 つずつ動かしています")
     b0 = go([base], False, .3, .31, "比べる元の案を調べています")
     best = {}
     for r in R1:                                                         # 機器ごとに良かった動かし方
@@ -122,14 +124,17 @@ def run(progress, pool, p, lay, move=None, reach=300, turn=True, keep=4):
         L = []
         for r in sorted(F, key=lambda r: r["score"])[:keep]:
             q = copy.deepcopy(r["src"])
+            for a in r["push"][:2]:
+                if a[0] in push:
+                    q = put(q, a[0], (a[1], a[2], 0))
             for a in r["act"]:
                 if not any(x[0] == a[0] and abs(x[1] - a[1]) < .08 for x in q["sp"]):
                     q["sp"].append(a)
-            if len(q["sp"]) > len(r["src"]["sp"]):
+            if _key(q) != _key(r["src"]):
                 L.append(q)
         if not L:
             break
-        F += go(L, "fast", .7 + .08 * step, .78 + .08 * step, "支持を足して調べ直しています")
+        F += go(L, "fast", .7 + .08 * step, .78 + .08 * step, "重なりをほどき、支持を足して調べ直しています")
     out, seen = [], []
     for r in sorted(F, key=lambda r: r["score"]):
         f = lambda q: {i: tuple(q["mv"].get(i, (0, 0, 0, 0))) for i in move}

@@ -76,6 +76,10 @@ class Fit:
                 r -= l
             u = (b - a) / max(l, 1e-9)
             c = a + u * min(r, l)
+            edge = lambda q: (m := max(abs(q[0]) - W["L"] / 2, abs(q[1]) - W["W"] / 2)) > -90 and m < 90    # 座板が架台の縁に掛かる
+            if edge(c):                                                  # 縁を避けて、配管に沿って少しずらす
+                q = [a + u * t for t in sorted(np.arange(40, l - 40, 10), key=lambda t: abs(t - r)) if abs(t - r) <= 260]
+                c = next((x for x in q if not edge(x)), c)
             z = zt if abs(c[0]) <= W["L"] / 2 and abs(c[1]) <= W["W"] / 2 else 0.0
             if abs(u[2]) > .1 or not 60 <= c[2] - z <= 4000:
                 continue
