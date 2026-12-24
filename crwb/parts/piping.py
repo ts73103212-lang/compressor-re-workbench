@@ -286,7 +286,7 @@ class BoltSet(_Acc):
         a = math.pi / n
         R = pcd / 2 + AF[d]
         return [View("front", "正面図", (0, 0, 1), (1, 0, 0), hidden=False, circles=[pcd], dims=[note((pcd / 2 * math.cos(a), pcd / 2 * math.sin(a)), f"{n}×M{d}×{L}", at=(R * 1.2, R * .8)), lin((-pcd / 2, 0), (pcd / 2, 0), None, side="bottom", ref=-R, text=f"PCD {pcd:g}")], axis=[((-R, 0), (R, 0)), ((0, -R), (0, R))]),
-                View("side", "右側面図", (1, 0, 0), (0, 1, 0), hidden=False, dims=[lin((R, z0), (R, z0 + grip), None, side="right"), lin((R, z0), (R, z0 + L), None, side="right", level=2)], axis=[((0, z0 - 20), (0, z0 + L + 10))])]
+                View("side", "右側面図", (1, 0, 0), (0, 0, -1), hidden=False, dims=[lin((-z0 - grip, 0), (-z0, 0), None, side="bottom", ref=-R), lin((-z0 - L, 0), (-z0, 0), None, side="bottom", ref=-R, level=2)], axis=[((-z0 - L - 10, 0), (-z0 + 20, 0))])]
 
 
 FF = {"仕切弁": {50: 178, 65: 190, 80: 203, 100: 229, 125: 254, 150: 267, 200: 292, 250: 330, 300: 356}, "玉形弁": {15: 108, 20: 117, 25: 127, 32: 140, 40: 165, 50: 203, 65: 216, 80: 241, 100: 292, 125: 356, 150: 406, 200: 495},
@@ -370,10 +370,10 @@ class Valve(_Acc):
         fo = flange(v["dn"], v["cls"])[0]
         bb = build_shape(cls.type, v).BoundingBox()
         H = bb.xmax
-        return [View("front", "正面図", (0, -1, 0), (0, 0, 1), hidden=False, dims=[lin((0, 0), (F, 0), "ff", side="bottom", ref=bb.xmin, text=f"{F:g}"), lin((bb.zmax, 0), (bb.zmax, H), None, side="right"),
+        return [View("front", "正面図", (0, 1, 0), (0, 0, 1), hidden=False, dims=[lin((0, 0), (F, 0), "ff", side="bottom", ref=bb.xmin, text=f"{F:g}"), lin((bb.zmax, 0), (bb.zmax, H), None, side="right"),
                      note((F / 2, H * .3), f"{v['form']} {v['dn']}A {v['cls']}", at=(-F * .3, H * 1.1), key="form")], axis=[((-15, 0), (F + 15, 0)), ((F / 2, bb.xmin - 10), (F / 2, H + 10))]),
-                View("top", "平面図", (1, 0, 0), (0, 0, 1), hidden=False, dims=[lin((0, bb.ymin), (0, bb.ymax), None, side="left")], axis=[((-15, 0), (F + 15, 0))]),
-                View("side", "右側面図", (0, 0, 1), (0, 1, 0), hidden=False, dims=[lin((-fo / 2, 0), (fo / 2, 0), None, side="bottom", ref=bb.xmin, text=f"φ{fo:g}")] if v["form"] != "バタフライ弁" else [], axis=[((-fo / 2 - 8, 0), (fo / 2 + 8, 0)), ((0, bb.xmin - 10), (0, H + 10))])]
+                View("top", "平面図", (1, 0, 0), (0, 0, 1), hidden=False, dims=[lin((0, -bb.ymax), (0, -bb.ymin), None, side="left")], axis=[((-15, 0), (F + 15, 0))]),
+                View("side", "右側面図", (0, 0, 1), (0, -1, 0), hidden=False, dims=[lin((-fo / 2, 0), (fo / 2, 0), None, side="bottom", ref=bb.xmin, text=f"φ{fo:g}")] if v["form"] != "バタフライ弁" else [], axis=[((-fo / 2 - 8, 0), (fo / 2 + 8, 0)), ((0, bb.xmin - 10), (0, H + 10))])]
 
 
 @register
@@ -546,8 +546,8 @@ class Bundle(_Acc):
         d = [lin((0, 0), (L, 0), "L", side="bottom", ref=-R, level=2)]
         if v["nb"]:
             d.append(lin((0, 0), (p, 0), "nb", side="bottom", ref=-R, text=f"{p:.0f}×{v['nb'] + 1}"))
-        return [View("front", "正面図", (1, 0, 0), (0, 0, 1), hidden=False, dims=d, axis=[((-10, 0), (L + 10, 0))]),
-                View("side", "右側面図（管配列）", (0, 0, 1), (0, 1, 0), hidden=False, dims=[lin((-R, 0), (R, 0), None, side="bottom", ref=-R, text=f"φ{2 * R:g}"), note((R * .5, R * .6), f"{v['nt']}×φ{v['do']:g}", at=(R * 1.2, R * 1.1), key="nt")], axis=[((-R - 8, 0), (R + 8, 0)), ((0, -R - 8), (0, R + 8))]),
+        return [View("front", "正面図", (-1, 0, 0), (0, 0, 1), hidden=False, dims=d, axis=[((-10, 0), (L + 10, 0))]),
+                View("side", "右側面図（管配列）", (0, 0, 1), (1, 0, 0), hidden=False, dims=[lin((-R, 0), (R, 0), None, side="bottom", ref=-R, text=f"φ{2 * R:g}"), note((R * .5, R * .6), f"{v['nt']}×φ{v['do']:g}", at=(R * 1.2, R * 1.1), key="nt")], axis=[((-R - 8, 0), (R + 8, 0)), ((0, -R - 8), (0, R + 8))]),
                 View("top", "平面図", (0, 1, 0), (0, 0, 1), hidden=False, axis=[((-10, 0), (L + 10, 0))])]
 
 
@@ -578,7 +578,7 @@ class Studs(_Acc):
         z0, z1 = (-1.1 * v["d"] if v["two"] == "両側" else 0), v["grip"] + 1.1 * v["d"]
         a = 2 * math.pi * v["ph"] / v["n"]
         return [View("front", "正面図", (0, 0, 1), (1, 0, 0), hidden=False, circles=[v["pcd"]], dims=[note((v["pcd"] / 2 * math.cos(a), v["pcd"] / 2 * math.sin(a)), f"{v['n']}×M{v['d']}", at=(R * 1.2, R * .8), key="n"), lin((-v["pcd"] / 2, 0), (v["pcd"] / 2, 0), "pcd", side="bottom", ref=-R)], axis=[((-R, 0), (R, 0)), ((0, -R), (0, R))]),
-                View("side", "右側面図", (1, 0, 0), (0, 1, 0), hidden=False, dims=[lin((R, 0), (R, v["grip"]), "grip", side="right"), lin((R, z0), (R, z1), None, side="right", level=2)], axis=[((0, z0 - 8), (0, z1 + 8))])]
+                View("side", "右側面図", (1, 0, 0), (0, 0, -1), hidden=False, dims=[lin((-v["grip"], 0), (0, 0), "grip", side="bottom", ref=-R), lin((-z1, 0), (-z0, 0), None, side="bottom", ref=-R, level=2)], axis=[((-z1 - 8, 0), (-z0 + 8, 0))])]
 
 
 @register
@@ -609,9 +609,9 @@ class Tee(_Acc):
     @classmethod
     def views(cls, v):
         L, h, r = v["L"], v["h"], flange(v["dn"], v["cls"])[0] / 2
-        return [View("front", "正面図", (0, -1, 0), (0, 0, 1), hidden=False, dims=[lin((0, -r), (L, -r), "L", side="bottom"), lin((0, 0), (L / 2, 0), None, side="bottom", ref=-r, level=2), lin((L, 0), (L, h), "h", side="right"), note((L * .2, 0), f"{v['dn']}A {v['cls']}", at=(-L * .4, h * .8), key="dn"), note((L / 2, h - 5), f"{v['dn2']}A {v['cls2']}", at=(L * .9, h * 1.35), key="dn2")], axis=[((-10, 0), (L + 10, 0)), ((L / 2, -r - 8), (L / 2, h + 10))]),
+        return [View("front", "正面図", (0, 1, 0), (0, 0, 1), hidden=False, dims=[lin((0, -r), (L, -r), "L", side="bottom"), lin((0, 0), (L / 2, 0), None, side="bottom", ref=-r, level=2), lin((L, 0), (L, h), "h", side="right"), note((L * .2, 0), f"{v['dn']}A {v['cls']}", at=(-L * .4, h * .8), key="dn"), note((L / 2, h - 5), f"{v['dn2']}A {v['cls2']}", at=(L * .9, h * 1.35), key="dn2")], axis=[((-10, 0), (L + 10, 0)), ((L / 2, -r - 8), (L / 2, h + 10))]),
                 View("top", "平面図", (1, 0, 0), (0, 0, 1), hidden=False, axis=[((-10, 0), (L + 10, 0))]),
-                View("side", "右側面図", (0, 0, 1), (0, 1, 0), hidden=False, circles=[flange(v["dn"], v["cls"])[1]], axis=[((-r - 8, 0), (r + 8, 0)), ((0, -r - 8), (0, h + 10))])]
+                View("side", "右側面図", (0, 0, 1), (0, -1, 0), hidden=False, circles=[flange(v["dn"], v["cls"])[1]], axis=[((-r - 8, 0), (r + 8, 0)), ((0, -r - 8), (0, h + 10))])]
 
 
 @register

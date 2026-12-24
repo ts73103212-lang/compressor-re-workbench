@@ -257,7 +257,7 @@ class Crankshaft(Part):
         return [View("front", "正面図", (0, -1, 0), (0, 0, 1), hidden=False, dims=[lin((-v["le"], 0), (0, 0), "le", side="bottom", ref=-R), lin((0, 0), (lm, 0), "lm", side="bottom", ref=-R), lin((lm, 0), (lm + tw, 0), "tw", side="bottom", ref=-R),
                      lin((lm + tw, 0), (lm + tw + lp, 0), "lp", side="bottom", ref=-R), lin((-v["le"], 0), (Lz, 0), None, side="bottom", ref=-R, level=2), dia(-v["le"], v["de"], "de", tol="h6", side="left"), dia(Lz, v["dm"], "dm", tol="h6", side="right"),
                      note((lm + tw + lp / 2, -e - v["dp"] / 2), f"ピン φ{v['dp']:g} h6", at=(lm + tw + lp * 2.2, -R * 1.02), key="dp")], axis=[((-v["le"] - 8, 0), (Lz + 8, 0))]),
-                View("side", "側面図", (0, 0, 1), (1, 0, 0), hidden=False, dims=[lin((0, 0), (e, 0), None, side="bottom", ref=-R, text=f"{e:g} (S/2)")], axis=[((-R - 8, 0), (R + 8, 0)), ((0, -R - 8), (0, R + 8))])]
+                View("side", "側面図", (0, 0, 1), (0, 1, 0), hidden=False, dims=[lin((0, -e), (0, 0), None, side="right", ref=R, text=f"{e:g} (S/2)")], axis=[((-R - 8, 0), (R + 8, 0)), ((0, -R - 8), (0, R + 8))])]
 
     @classmethod
     def load_cases(cls, v, op):
