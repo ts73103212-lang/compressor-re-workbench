@@ -566,7 +566,7 @@ def _source_table(sh, m, cls, v, meta):
         sg = q.get("sigma")
         if sg is None and isinstance(val, (int, float)) and p.kind == "float":
             sg = SOURCES[q.get("src", "assumed")][1] * abs(val)
-        it.text(x + 38.5, y, f"±{2 * sg:.2g}" if sg else "-", h=2.3, al="l", l=l)
+        it.text(x + 38.5, y, f"±{2 * sg:.0f}" if sg and 2 * sg >= 10 else f"±{2 * sg:.2g}" if sg else "-", h=2.3, al="l", l=l)
         it.text(x + 50, y, SOURCES[q.get("src", "assumed")][0], h=2.3, al="l", l=l)
         it.line((x, y - .9), (x + cw - 3, y - .9), "罫線")
 
