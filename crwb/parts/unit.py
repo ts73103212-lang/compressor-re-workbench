@@ -57,7 +57,7 @@ def _pipe_flow(name, V, pl, iid, st):
 class ScrewUnit(Unit):
     type, name = "unit_screw", "スクリュ圧縮機ユニット"
     desc = "油冷式スクリュ。電動機直結、油分離器・油クーラ・制御盤を共通架台に搭載"
-    spec = dict(kind="screw", gas="Air", ps=0.1013, pd=0.80, ts=30.0, q_req=14.5, rpm=2960, power_rated=110, oil=True, r_load=0.55)
+    spec = dict(kind="screw", gas="Air", ps=0.1013, pd=0.80, ts=30.0, q_req=14.5, rpm=2960, power_rated=110, oil=True)
     parts = [
         ("base", "base", "共通架台", dict(L=2900, W=1500)),
         ("male", "screw_male", "雄ロータ", {}), ("female", "screw_female", "雌ロータ", {}),
@@ -245,7 +245,7 @@ TurboUnit.parts = [q for q in TurboUnit.parts if q[0] != "p_1"]
 class RecipUnit(Unit):
     type, name = "unit_recip", "レシプロ圧縮機ユニット"
     desc = "水平対向 2 段複動・無給油レシプロ。脈動防止容器と中間冷却器付き"
-    spec = dict(kind="recip", gas="Hydrogen", ps=0.60, pd=3.6, ts=35.0, q_req=5.6, rpm=590, power_rated=185, r_load=0.3, t_cool=40.0)
+    spec = dict(kind="recip", gas="Hydrogen", ps=0.60, pd=3.6, ts=35.0, q_req=5.6, rpm=590, power_rated=185, t_cool=40.0)
     parts = [
         ("base", "base", "共通架台", dict(L=2700, W=2200, sec="H200x200", nc=5)),
         ("frame", "crankcase", "クランクケース", dict(W=820)), ("crank", "crankshaft", "クランク軸", {}),

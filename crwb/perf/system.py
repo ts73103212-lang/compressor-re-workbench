@@ -85,7 +85,8 @@ def run(kind, V, op):
     elif kind == "turbo":
         ck += [check("サージ余裕", r["surge"] * 100, "≧ 15", "%", r["surge"] >= .15, "運転点からサージ推定点までの流量余裕。推定値のため試運転で確認する", r["surge"] < .2), check("チョーク余裕", r["choke"] * 100, "≧ 3", "%", r["choke"] >= .03),
                check("羽根車周速(最大)", r["u"], "≦ 450", "m/s", r["u"] <= 450, "材料と遠心応力で決まる。応力解析で確認する", r["u"] > 400), check("段吐出温度(最大)", r["T2_max"], "≦ 180", "℃", r["T2_max"] <= 180),
-               check("相対マッハ数(最大)", max(s["M1rel"] for s in r["stages"]), "≦ 0.95", "-", max(s["M1rel"] for s in r["stages"]) <= .95)]
+               check("相対マッハ数(最大)", max(s["M1rel"] for s in r["stages"]), "≦ 0.95", "-", max(s["M1rel"] for s in r["stages"]) <= .95),
+               check("羽根車内の減速比 W2/W1(最小)", min(s["W2W1"] for s in r["stages"]), "≧ 0.55", "-", min(s["W2W1"] for s in r["stages"]) >= .55, "減速が強すぎると羽根車内の流れがはく離しやすい。後退角を小さくしすぎた時に下がる（目安）", min(s["W2W1"] for s in r["stages"]) < .6)]
     else:
         h2 = op["gas"] in ("Hydrogen", "Helium")
         tl = 135 if h2 else 150

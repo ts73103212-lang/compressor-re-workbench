@@ -61,6 +61,7 @@ async function open(pid, st, sel) {
   el.vload = h('div.vl', { hidden: true }); el.vt = h('div.vt'); el.vb = h('div.vb'); el.lg = h('div'); el.photo = h('div', { hidden: true, style: { position: 'absolute', inset: 0, zIndex: 4 } });
   try { V = new View3D(el.view); } catch { V = null; el.view.append(h('p.empty', null, '3D を表示できません。ブラウザの設定で WebGL（ハードウェア アクセラレーション）を有効にしてください。')); }
   el.view.append(el.vload, el.vt, el.vb, el.lg, el.photo);
+  if (V) V.idle = () => { el.vload.hidden = true; };
   S.view = V; if (location.search.includes('dev')) window.__V = V;
   select(sel && p.parts.some(q => q.iid === sel) ? sel : (p.kind === 'recip' ? 'cyl1' : p.kind === 'turbo' ? 'imp1' : 'casing'), true);
   go(S.step);

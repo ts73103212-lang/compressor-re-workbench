@@ -150,7 +150,7 @@ def types(mask, candidates, progress=None):
     return r
 
 
-def auto_pose(img, f, mask, type_, values, tries=16):
+def auto_pose(img, f, mask, type_, values, tries=16, fs=.02):
     """シルエット候補を粗く合わせて絞り込み、上位だけを精密に合わせる"""
     from .fit import Photo, match_rate, _solve, _apply_pose
     from ..geom import feature_edges, fine_mesh, mesh_of
@@ -187,6 +187,23 @@ def auto_pose(img, f, mask, type_, values, tries=16):
             best = dict(rate=m, silhouette=sc, **p.pose_full())
         if m > .85:
             break
+    if best is not None and fs > .03:                                    # 焦点距離が不明: 仮の値を振り、向きと一緒に合わせ直す
+        b0 = best
+        for k in (.72, .85, 1.0, 1.2, 1.45, 1.75):
+            p = copy.copy(base)
+            p.r, p.t = np.array(b0["rvec"], float), np.array(b0["tvec"], float) * [1, 1, k]
+            p.f, p.fs = p.f * k, .12
+            f0 = [p.f]
+            try:
+                for w, n in ((22, 3), (14, 3), (9, 3), (6, 3)):
+                    for _ in range(n):
+                        d, *_ = _solve([p], G, [], [], [], [], None, w, 1.0, False, f0)
+                        _apply_pose(p, d[:7])
+                m = match_rate(p, *G, w=5, tol=2)
+            except Exception:
+                continue
+            if m > best["rate"]:
+                best = dict(rate=m, silhouette=b0["silhouette"], **p.pose_full())
     if best is None:
         raise ValueError("自動の姿勢合わせに失敗しました。対応点を選ぶ方法を使ってください")
     return best

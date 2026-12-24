@@ -201,9 +201,10 @@ def deviation(P, type_, values, R, t):
     q = (P - np.asarray(t)) @ np.asarray(R)
     _, i = cKDTree(S).query(q)
     r = ((q - S[i]) * N[i]).sum(1)
-    d, j = cKDTree(q).query(m["v"].astype(float), k=4)
+    d, j = cKDTree(q).query(m["v"].astype(float), k=16)                        # 測定ノイズをならす
     lim = np.median(cKDTree(q).query(q[:3000], k=2)[0][:, 1]) * 8 + 1
-    vv = np.median(r[j], 1)
+    w = d <= np.maximum(d[:, :1] * 2.5, lim)                                               # 離れた面の点は混ぜない
+    vv = (r[j] * w).sum(1) / np.maximum(w.sum(1), 1)
     vv[d[:, 0] > lim] = np.nan
     a = np.abs(r)
     far = a > max(8 * 1.4826 * np.median(a), np.linalg.norm(np.ptp(m["v"], axis=0)) * .03)      # モデルに属さない点（背景・治具）

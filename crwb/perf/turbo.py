@@ -89,7 +89,9 @@ def stage(v, dif, op, m, rpm):
         Av = math.pi * (dif["dv"] / 2000) ** 2
         c5 = m / (rho2 * 1.12 * Av)
         l_vo = .5 * cm3 ** 2 / 2 + .35 * max(cu3 - c5 * dif["dv"] / dif["dv"], 0) ** 2 / 2 + .15 * c5 ** 2 / 2 + (.5 * (c5 - cu3) ** 2 / 2 if c5 > cu3 else 0)
-        dhe = dh - (l_inc + l_bl + l_sf + l_cl + l_vd + l_vo)
+        wk = min(.15 + .35 * max(Df - .3, 0), .45)                      # 出口の後流が占める割合。減速が強いほど大きい
+        l_mx = (wk / (1 - wk)) ** 2 / (1 + math.tan(al2) ** 2) * c2 ** 2 / 2 + .5 * wk ** 2 * c2 ** 2 / 2   # 混合損失（Johnston-Dean 型 + 周方向成分の一部）
+        dhe = dh - (l_inc + l_bl + l_sf + l_cl + l_vd + l_vo + l_mx)
         dht = dh + l_df + l_rc + l_seal
         en = max(dhe / dht, .05)
         dhi = max(dh - l_inc - l_bl - l_sf - l_cl, .05 * dh)
@@ -104,7 +106,7 @@ def stage(v, dif, op, m, rpm):
     np_ = (k - 1) / k * math.log(pr) / math.log(T0 / T1) if pr > 1.001 else 0
     return dict(pr=pr, p2=p1 * pr, T2=T0, eta=eta, eta_p=np_, P=m * dht / 1000, U2=U2, Mu=U2 / math.sqrt(k * Rg * T1), M1rel=M1rel, inc=math.degrees(inc), Df=Df, W2W1=W2 / W1s, alpha2=math.degrees(al2), c2=c2,
                 phi=m / (r0 * math.pi * r2 ** 2 * U2), psi=dht / U2 ** 2, choke=m / m_ch, Ns=w * math.sqrt(m / r0) / max(dhe, 1) ** .75,
-                loss=dict(入射=l_inc / dht, 翼負荷=l_bl / dht, 摩擦=l_sf / dht, 先端すきま=l_cl / dht, ディフューザ=l_vd / dht, 渦室=l_vo / dht, 円板摩擦等=(l_df + l_rc + l_seal) / dht), src=a["src"])
+                loss=dict(入射=l_inc / dht, 翼負荷=l_bl / dht, 摩擦=l_sf / dht, 先端すきま=l_cl / dht, ディフューザ=l_vd / dht, 渦室=l_vo / dht, 混合=l_mx / dht, 円板摩擦等=(l_df + l_rc + l_seal) / dht), src=a["src"])
 
 
 def machine(V, op, m, rpm):

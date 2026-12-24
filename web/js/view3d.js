@@ -23,6 +23,7 @@ export function cmap(name, t) {
 }
 export const cssMap = (n, bands) => { const o = [], N = bands || 24; for (let i = 0; i < N; i++) { const c = cmap(n, bands ? (i + .5) / N : i / (N - 1)).map(q => Math.round(q * 255)); if (bands) o.push(`rgb(${c}) ${i / N * 100}% ${(i + 1) / N * 100}%`); else o.push(`rgb(${c})`); } return `linear-gradient(to top,${o.join(',')})`; };
 
+let dt; const dotTex = () => { if (!dt) { const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.beginPath(); g.arc(16, 16, 14, 0, 7); g.fill(); dt = new THREE.CanvasTexture(c); } return dt; };
 export class View3D {
   constructor(el) {
     this.el = el;
@@ -36,7 +37,7 @@ export class View3D {
     this.cam.up.set(0, 0, 1);
     this.ctl = new OrbitControls(this.cam, this.r.domElement);
     this.ctl.enableDamping = false; this.ctl.zoomToCursor = true;
-    this.ctl.addEventListener('change', () => this.draw());
+    this.ctl.addEventListener('change', () => this.draw()); this.ctl.addEventListener('start', () => { this.touched = true; });
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a94a0, 1.6));
     this.key = new THREE.DirectionalLight(0xffffff, 1.9); this.cam.add(this.key); this.key.position.set(.5, .8, 1); this.scene.add(this.cam);
     this.root = new THREE.Group(); this.scene.add(this.root);
@@ -72,26 +73,26 @@ export class View3D {
   /* ユニット全体。形状が変わった部品だけ読み直す */
   async unit(p, on) {
     const t = ++this.token, first = this.mode !== 'unit';
-    if (first) { this.clear(); this.mode = 'unit'; }
+    if (first) { this.clear(); this.mode = 'unit'; this.touched = false; }
     const ids = new Set(p.parts.map(q => q.iid));
     for (const [i, x] of this.items) if (!ids.has(i)) { this.root.remove(x.g); this.items.delete(i); }
     let n = 0, err = 0; on?.(0, p.parts.length);
     await Promise.all(p.parts.map(async q => {
       const old = this.items.get(q.iid);
       if (!old || old.key !== q.key) {
-        let m; try { m = await getMesh(q.type, p.V[q.iid], q.key); } catch { err++; on?.(++n, p.parts.length); return; }
+        let m; try { m = await getMesh(q.type, p.V[q.iid], q.key); } catch { err++; if (t === this.token) on?.(++n, p.parts.length); return; }
         if (t !== this.token) return;
         const o2 = this.items.get(q.iid); if (o2) this.root.remove(o2.g);
         this.add(q.iid, m, q.color, q.matrix); this.items.get(q.iid).key = q.key;
-        if (first && n === 0) this.fit('iso');
+        if (first && !this.touched) this.fit('iso');
       } else { old.g.matrix.fromArray(q.matrix); old.g.userData.M = old.g.matrix.clone(); }
       on?.(++n, p.parts.length); this.style(); this.draw();
     }));
     if (t !== this.token) return;
-    if (first) this.fit('iso'); this.style(); on?.(-1, err);
+    if (first && !this.touched) this.fit('iso'); this.style(); on?.(-1, err);
   }
   async part(q, V, keep) {
-    const t = ++this.token, m = await getMesh(q.type, V, q.key); if (t !== this.token) return;
+    this.idle?.(); const t = ++this.token, m = await getMesh(q.type, V, q.key); if (t !== this.token) return;
     const was = this.mode === 'part:' + q.iid; this.clear(); this.mode = 'part:' + q.iid; this.add(q.iid, m, q.color, null); this.style(); if (!was && !keep) this.fit('iso'); this.draw(); return m;
   }
   style() {
@@ -155,7 +156,7 @@ export class View3D {
   showFem(d, o) {
     const nw = !this.fem || this.fem.d !== d;
     if (nw) {
-      this.token++; this.clear(); this.mode = 'fem';
+      this.idle?.(); this.token++; this.clear(); this.mode = 'fem';
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(d.X.slice(), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(d.X.length), 3)); g.setIndex(new THREE.BufferAttribute(new Uint32Array(d.T), 1)); g.computeVertexNormals();
       const mat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0, roughness: .8, side: THREE.DoubleSide, clippingPlanes: this.clip ? [this.plane] : [] }), mesh = new THREE.Mesh(g, mat);
       this.root.add(mesh); this.fem = { d, mesh, mat, g }; g.computeBoundingBox(); this.items.set('fem', { g: mesh, a: mesh, e: { visible: 0, material: {} }, m: { g } });
@@ -174,7 +175,7 @@ export class View3D {
   deform(s) { const { d, o, g } = this.fem, P = g.attributes.position.array, n = P.length, U = o.field === 'mode' ? d.modes : d.u, b = o.field === 'mode' ? o.mode * n : 0, k = (o.scale || 0) * s; for (let i = 0; i < n; i++) P[i] = d.X[i] + (U ? U[b + i] * k : 0); g.attributes.position.needsUpdate = true; if (k) g.computeVertexNormals(); this.draw(); }
   /* 点群の偏差 */
   showCloud(d, o) {
-    this.token++; this.clear(); this.mode = 'cloud'; const lim = o.lim;
+    this.idle?.(); this.token++; this.clear(); this.mode = 'cloud'; const lim = o.lim;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(d.v, 3)); g.setAttribute('normal', new THREE.BufferAttribute(d.n, 3)); g.setIndex(new THREE.BufferAttribute(new Uint32Array(d.t), 1)); const C = new Float32Array(d.v.length), col = new THREE.Color();
     for (let i = 0; i < d.dev.length; i++) { const q = d.dev[i] > 1e8 ? [.62, .64, .67] : cmap('div', d.dev[i] / lim / 2 + .5); col.setRGB(...q, THREE.SRGBColorSpace); C.set([col.r, col.g, col.b], i * 3); }
     g.setAttribute('color', new THREE.BufferAttribute(C, 3)); g.computeBoundingBox(); const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, side: THREE.DoubleSide, clippingPlanes: this.clip ? [this.plane] : [] })); m.visible = o.surf; this.root.add(m); this.items.set('c', { g: m, a: m, e: { visible: 0, material: {} }, m: { g } });
@@ -186,9 +187,9 @@ export class View3D {
   play(p, r) {
     this.stop(); this.fx.clear(); if (this.mode !== 'unit') return;
     const CL = { s: 0x2f7fe0, d: 0xe5532d, c: 0x12a386, x: 0xe0a020 }, paths = p.flow.map(f => { const v = f[1].map(q => new THREE.Vector3(...q)), L = [0]; for (let i = 1; i < v.length; i++) L.push(L[i - 1] + v[i].distanceTo(v[i - 1])); return { v, L, c: CL[f[2]] || 0x2f7fe0, tot: L.at(-1) }; }).filter(q => q.tot > 1);
-    const N = paths.map(q => Math.max(4, Math.round(q.tot / 55))), n = N.reduce((a, b) => a + b, 0), g = new THREE.BufferGeometry(), P = new Float32Array(n * 3), C = new Float32Array(n * 3), col = new THREE.Color(); let k = 0;
+    const N = paths.map(q => Math.max(4, Math.round(q.tot / 95))), n = N.reduce((a, b) => a + b, 0), g = new THREE.BufferGeometry(), P = new Float32Array(n * 3), C = new Float32Array(n * 3), col = new THREE.Color(); let k = 0;
     paths.forEach((q, i) => { col.set(q.c); for (let j = 0; j < N[i]; j++) C.set([col.r, col.g, col.b], 3 * k++); }); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 3));
-    const pt = new THREE.Points(g, new THREE.PointsMaterial({ size: 9, sizeAttenuation: false, vertexColors: true, depthTest: false, transparent: true, opacity: .9 })); pt.renderOrder = 9; pt.frustumCulled = false; this.fx.add(pt);
+    const pt = new THREE.Points(g, new THREE.PointsMaterial({ map: dotTex(), alphaTest: .4, size: 11, sizeAttenuation: false, vertexColors: true, depthTest: false, transparent: true, opacity: .9 })); pt.renderOrder = 9; pt.frustumCulled = false; this.fx.add(pt);
     for (const q of paths) { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(q.v), new THREE.LineBasicMaterial({ color: q.c, depthTest: false, transparent: true, opacity: .4 })); l.renderOrder = 8; this.fx.add(l); }
     const t0 = performance.now(), spin = (i, w) => { const x = this.items.get(i); if (!x) return; x.g.matrix.copy(x.g.userData.M).multiply(new THREE.Matrix4().makeRotationZ(w)); };
     const f = () => {

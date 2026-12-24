@@ -712,7 +712,7 @@ def autopose(pid: str, fid: str):
             ph_of(p, fid)["pose"] = dict(rvec=r["rvec"], tvec=r["tvec"], f=r["f"], rate=r["rate"], how="自動")
         store.update(pid, fn)
         return r
-    return mgr.submit("autopose", "自動姿勢合わせ", pid, done, img=str(fpath(pid, q["file"])), mask=str(fpath(pid, fid + "_m.png")), f=q["f"], type=t, values=V_of(p)[q["iid"]])
+    return mgr.submit("autopose", "自動姿勢合わせ", pid, done, img=str(fpath(pid, q["file"])), mask=str(fpath(pid, fid + "_m.png")), f=q["f"], type=t, values=V_of(p)[q["iid"]], fs=.02 if q["f_known"] else .2)
 
 
 @app.get("/api/p/{pid}/photo/{fid}/overlay")

@@ -205,10 +205,10 @@ def identify(progress, img, rect, candidates, mask_out):
     return clean(dict(types=r[:6], box=[xs.min(), ys.min(), xs.max(), ys.max()], cover=float(m.mean())))
 
 
-def autopose(progress, img, mask, f, type, values):
+def autopose(progress, img, mask, f, type, values, fs=.02):
     from .rev import identify as I
     progress(.1, "向きの候補を調べています")
-    return clean(I.auto_pose(_img(img), f, (_img(mask)[..., 0] > 127).astype("u1"), type, values))
+    return clean(I.auto_pose(_img(img), f, (_img(mask)[..., 0] > 127).astype("u1"), type, values, fs=fs))
 
 
 def photo_fit(progress, type, values, photos, keys, ints, prior, fix_f=False):

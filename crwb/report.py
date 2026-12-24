@@ -8,7 +8,7 @@ from .perf.gas import GASES
 
 FONT = "Meiryo UI"
 ST = {"ok": "適合", "warn": "注意", "ng": "不適合", "none": "—"}
-OPL = dict(gas="ガス", ps="吸込圧力", pd="吐出圧力", ts="吸込温度", q_req="要求風量", rpm="回転数", power_rated="電動機定格", oil="油冷", r_load="部分負荷率", t_cool="中間冷却後温度", vi="内部容積比", cal_q="風量の補正係数", cal_p="動力の補正係数", dt_room="室温上昇の許容", rod_allow="許容ロッド荷重")
+OPL = dict(gas="ガス", ps="吸込圧力", pd="吐出圧力", ts="吸込温度", q_req="要求風量", rpm="回転数", power_rated="電動機定格", oil="油冷", r_load="昇圧に占める管路抵抗の割合", t_cool="中間冷却後温度", vi="内部容積比", cal_q="風量の補正係数", cal_p="動力の補正係数", dt_room="室温上昇の許容", rod_allow="許容ロッド荷重")
 OPU = dict(ps="MPa(abs)", pd="MPa(abs)", ts="℃", q_req="m³/min", rpm="rpm", power_rated="kW", t_cool="℃", dt_room="℃", rod_allow="kN")
 
 
@@ -21,7 +21,8 @@ def n(x, d=2):
         return f"{x:,}"
     if isinstance(x, float):
         s = f"{x:,.{d}f}"
-        return s.rstrip("0").rstrip(".") if "." in s else s
+        s = s.rstrip("0").rstrip(".") if "." in s else s
+        return "0" if s == "-0" else s
     return str(x)
 
 
@@ -31,25 +32,25 @@ def collect(s, compare_rows):
     nm = {p["iid"]: p["name"] for p in s["parts"]}
     R = s["results"]
     B = []
-    h1, p_ = lambda t: B.append(("h1", t)), lambda t: B.append(("p", t))
+    h1, p_ = lambda t: B.append(("h1", f"{sum(b[0] == 'h1' for b in B) + 1}. {t}")), lambda t: B.append(("p", t))
     tb = lambda ti, hd, rows, w=None: B.append(("table", ti, hd, rows, w))
     old = lambda r: "（注意: この結果の後に設計が変更されています）" if r.get("stale") else ""
-    h1("1. 概要")
+    h1("概要")
     tb("対象", ("項目", "内容"), [("機種", U.name), ("構成", U.desc), ("版", s["rev"] if s["rev"] != "0" else "未発行（作業中）"), ("図番", s["info"].get("no") or "—"), ("客先", s["info"].get("customer") or "—")], (1, 3))
-    tb("運転条件", ("項目", "値", "単位"), [(OPL.get(k, k), GASES[v][0] if k == "gas" else n(v, 4), OPU.get(k, "")) for k, v in s["op"].items()], (2, 2, 1))
+    tb("運転条件", ("項目", "値", "単位"), [(OPL.get(k, k), GASES[v][0] if k == "gas" else n(v, 4), OPU.get(k, "")) for k, v in s["op"].items() if k != "r_load" or U.spec["kind"] == "turbo"], (2, 2, 1))
     B.append(("scene", s["unit"], s["V"]))
     f = R.get("perf")
     if f:
-        h1("2. 運転風量と性能")
+        h1("運転風量と性能")
         p_(f"計算上の吐出風量は {f.get('q_at_pd', f['q']):.2f} m³/min（吸込状態）で、要求 {f['q_req']:g} m³/min に対する余裕は {f['margin'] * 100:.1f}% です。軸動力は {f['P']:.1f} kW です。{old(f)}")
-        tb("計算結果", ("項目", "値", "単位"), [("吐出風量(吸込状態)", n(f["q"]), "m³/min"), ("吐出風量(標準状態)", n(f["q_n"], 0), "Nm³/h"), ("質量流量", n(f["m"], 4), "kg/s"), ("軸動力", n(f["P"], 1), "kW"), ("比動力", n(f["sp"], 3), "kW/(m³/min)"), ("効率", n(f["eta"] * 100, 1), "%"), ("吐出温度", n(f["T2"], 1), "℃"), ("所要冷却水量", n(f["cooler"]["water"], 1), "m³/h"), ("所要換気量", n(f["vent"]["q"], 0), "m³/min")], (2, 1, 1))
+        tb("計算結果", ("項目", "値", "単位"), ([("要求圧力で出せる風量(吸込状態)", n(f["q_at_pd"]), "m³/min"), ("運転点の風量(管路抵抗との交点)", n(f["q"]), "m³/min")] if f.get("q_at_pd") else [("吐出風量(吸込状態)", n(f["q"]), "m³/min")]) + [ ("吐出風量(標準状態)", n(f["q_n"], 0), "Nm³/h"), ("質量流量", n(f["m"], 4), "kg/s"), ("軸動力", n(f["P"], 1), "kW"), ("比動力", n(f["sp"], 3), "kW/(m³/min)"), ("効率", n(f["eta"] * 100, 1), "%"), ("吐出温度", n(f["T2"], 1), "℃"), ("所要冷却水量", n(f["cooler"]["water"], 1), "m³/h"), ("所要換気量", n(f["vent"]["q"], 0), "m³/min")], (2, 1, 1))
         tb("判定", ("項目", "計算値", "基準", "単位", "判定"), [(c["name"], n(c["val"]), c["lim"], c["unit"], ST[c["state"]]) for c in f["checks"]], (3, 1.4, 1.6, 1, 1))
         tb("配管・ノズル流速", ("場所", "呼び径", "流速 m/s", "目安 m/s", "判定"), [(v["name"], f"{v['dn']}A", n(v["v"], 1), f"≦ {v['lim']:g}", ST[v["state"]]) for v in f["velocities"]], (2, 1, 1, 1, 1))
     fe = [(k, r) for k, r in R.items() if k.startswith("fem:")]
     if fe:
-        h1("3. 応力解析")
+        h1("応力解析")
         p_("二次四面体要素による線形弾性解析です。一般部は許容応力、局所の最大値は降伏応力と比べています。固定面のごく近くの応力は特異性があるため評価から除いています。")
-        tb("結果", ("部品", "条件", "材質", "一般部 MPa", "許容 MPa", "最大 MPa", "降伏 MPa", "変位 mm", "誤差指標", "判定"), [(nm[k.split(":")[1]] + ("*" if r.get("stale") else ""), r["case"], r["material"], n(r["p99"], 0), n(r["allow"], 0), n(r["vmax"], 0), n(r["sy"], 0), n(r["umax"], 3), f"{r['zz'] * 100:.0f}%", ST[r["state"]]) for k, r in fe], (2.2, 2.4, 2, 1.1, 1, 1, 1, 1, 1, 1))
+        tb("結果（応力 MPa、変位 mm）", ("部品", "条件", "材質", "一般部", "許容", "最大", "降伏点", "変位", "誤差指標", "判定"), [(nm[k.split(":")[1]] + ("*" if r.get("stale") else ""), r["case"], r["material"], n(r["p99"], 0), n(r["allow"], 0), n(r["vmax"], 0), n(r["sy"], 0), n(r["umax"], 3), f"{r['zz'] * 100:.0f}%", ST[r["state"]]) for k, r in fe], (2.2, 2.4, 2, 1.1, 1, 1, 1, 1, 1, 1))
         if any(r.get("stale") for _, r in fe):
             p_("* の部品は、解析の後に設計が変更されています。再解析してください。")
     mo = [(k, r) for k, r in R.items() if k.startswith("modal:")]
@@ -57,12 +58,12 @@ def collect(s, compare_rows):
         tb("固有値", ("部品", "支持", "1次 Hz", "2次 Hz", "3次 Hz", "回転周波数(1〜4倍)との近接"), [(nm[k.split(":")[1]], "自由" if r["free"] else "固定", *[n(x, 1) for x in (r["freqs"] + [None] * 3)[:3]], "、".join(f"{q['mode']}次≒{q['order']}N" for q in r["near"]) or "なし") for k, r in mo], (2, 1, 1, 1, 1, 2))
     r = R.get("rotor")
     if r:
-        h1("4. ロータ危険速度")
+        h1("ロータ危険速度")
         p_(f"運転回転数 {r['rpm']:,.0f} rpm に対し、最も近い危険速度までの離れは {r['sep'] * 100:.0f}% です（目安 20% 以上、判定: {ST[r['state']]}）。軸受剛性は仮定値です。{old(r)}")
         tb("危険速度", ("次数", "rpm", "運転回転数比"), [(f"{i + 1}次", n(c, 0), n(c / r["rpm"])) for i, c in enumerate(r["criticals"])])
     o = R.get("opt")
     if o:
-        h1("5. 最適化の提案")
+        h1("最適化の提案")
         for q in o["proposals"]:
             p_(f"【{q['rank']}】{q['text']}")
         tb("変更案", ("部品", "寸法", "現在", "提案", "単位", "変化"), [(c["part"], c["label"], n(c["old"]), n(c["new"]), c["unit"], f"{(c['new'] / c['old'] - 1) * 100:+.1f}%") for c in o["changes"] if c["old"]], (2, 2, 1, 1, 1, 1))
@@ -77,10 +78,10 @@ def collect(s, compare_rows):
         for c in compare_rows(s, i):
             rows.append((nm[i], c["label"], n(c["drawing"]), n(c["photo"]) + (f" ±{2 * c['sigma']:.2f}" if c["photo"] is not None and c["sigma"] else ""), c["by"] or "—", n(c["diff"]), c["text"]))
     if rows:
-        h1("6. 現物と図面の照合")
+        h1("現物と図面の照合")
         p_("現物側は実測・点群・写真の値で、± は 95% 相当の幅です。")
         tb("照合結果", ("部品", "寸法", "図面", "現物", "現物の根拠", "差", "判定"), rows, (2, 2, 1, 1.6, 1.2, 1, 3))
-    h1("7. 寸法一覧")
+    h1("寸法一覧")
     rows = []
     cnt = {}
     for q in s["parts"]:
@@ -90,10 +91,10 @@ def collect(s, compare_rows):
             m = s["meta"].get(q["iid"], {}).get(x.key, {})
             src = "linked" if x.key in s["linked"].get(q["iid"], []) else m.get("src", "assumed")
             cnt[src] = cnt.get(src, 0) + 1
-            rows.append((q["name"], x.label, n(s["V"][q["iid"]][x.key]), x.unit if x.unit != "-" else "", SOURCES[src][0], f"±{2 * m['sigma']:.2f}" if m.get("sigma") else ""))
+            rows.append((q["name"], x.label, n(s["V"][q["iid"]][x.key]), x.unit if x.unit != "-" and not isinstance(s["V"][q["iid"]][x.key], (str, bool)) else "", SOURCES[src][0], f"±{2 * m['sigma']:.2f}" if m.get("sigma") else ""))
     p_("寸法の根拠の内訳: " + "、".join(f"{SOURCES[k][0]} {v}" for k, v in sorted(cnt.items(), key=lambda t: -t[1])) + "。「仮定」は一般的な比率から置いた値で、製作前に実測または図面で確定が必要です。")
     tb("部品寸法", ("部品", "寸法", "値", "単位", "根拠", "95%幅"), rows, (2, 2, 1, 1, 1, 1))
-    h1("8. 前提と限界")
+    h1("前提と限界")
     for t in ("性能は幾何形状と一般的な損失係数から求めた推定値です。実機の試験値で風量・動力の補正係数を合わせてから、絶対値の判断に使ってください。", "応力解析は線形弾性です。塑性、接触、熱応力、疲労き裂、溶接部の詳細は含みません。", "規格に基づく許容値・フランジ寸法は代表値です。適用版の規格原本で確認してください。法規の申請・検査に用いる強度計算書の代わりにはなりません。", "補機（電動機・増速機・制御盤など）は配置確認用の簡略形状です。"):
         p_("・" + t)
     return dict(title=s["name"], sub=f"{U.name}  技術報告書", rev=s["rev"], date=s["modified"], info=s["info"], blocks=B, filename=f"{s['name']}_報告書".replace("/", "_"))
@@ -118,8 +119,26 @@ def scene_png(unit, V, w=1500, h=900):
     X = np.vstack(VV).astype(float)
     ce, d = (X.min(0) + X.max(0)) / 2, np.linalg.norm(np.ptp(X, axis=0))
     R, t = look_at(ce + np.array([.75, -1.15, .7]) * d, ce)
-    im, _ = raster(X, np.vstack(TT), np.vstack(CC), intrinsics(w * 1.25, w, h), R, t, w, h, np.full((h, w, 3), 255, "f4"), spec=.1)
+    Y = X @ np.asarray(R).T + np.asarray(t).ravel()                          # 画面いっぱいに収める
+    uv = Y[:, :2] / Y[:, 2:]
+    a, z = uv.min(0), uv.max(0)
+    K = np.array(intrinsics(min(w / (z[0] - a[0]), h / (z[1] - a[1])) * .94, w, h), float)
+    K[0, 2], K[1, 2] = w / 2 - K[0, 0] * (a[0] + z[0]) / 2, h / 2 - K[1, 1] * (a[1] + z[1]) / 2
+    im, _ = raster(X, np.vstack(TT), np.vstack(CC), K, R, t, w, h, np.full((h, w, 3), 255, "f4"), spec=.1)
     return cv2.imencode(".png", np.clip(im, 0, 255).astype("u1"))[1].tobytes()
+
+
+def _num(x):
+    return str(x).split(" ±")[0].replace(",", "").replace(".", "").lstrip("+-±").rstrip("%").isdigit()
+
+
+def _numcol(rows, j):
+    """数値が過半の列か（見出しを右寄せにする）"""
+    return sum(_num(r[j]) for r in rows) * 2 > len(rows)
+
+
+def sign(i):
+    return ("作成", "確認", "承認"), [i.get(k) or "" for k in ("drawn", "checked", "approved")]
 
 
 def _shade(st):
@@ -232,7 +251,17 @@ def docx(progress, d, out):
     q.bold, q.font.size = True, Pt(20)
     D.add_paragraph(f"{d['sub']}　版 {d['rev']}　{d['date']}")
     i = d["info"]
-    D.add_paragraph(f"作成 {i.get('drawn') or '　　　'}　確認 {i.get('checked') or '　　　'}　承認 {i.get('approved') or '　　　'}")
+    T = D.add_table(2, 3)
+    T.style, T.alignment, T.autofit = "Table Grid", 2, False
+    for q in T.columns:
+        q.width = Mm(26)
+    for r_, row in enumerate(sign(i)):
+        for j, x in enumerate(row):
+            c = T.cell(r_, j)
+            c.width = Mm(26)
+            c.paragraphs[0].alignment = AL.CENTER
+            c.paragraphs[0].paragraph_format.space_after = Pt(0)
+            c.paragraphs[0].add_run(x or " ").font.size = Pt(9 if r_ == 0 else 14)
     s.footer.paragraphs[0].alignment = AL.CENTER
     r = s.footer.paragraphs[0].add_run()
     for ty, tx in (("begin", None), (None, "PAGE"), ("end", None)):
@@ -266,6 +295,8 @@ def docx(progress, d, out):
             w = b[4] or [1] * len(hd)
             W = [170 * x / sum(w) for x in w]
             fs = Pt(8 if len(hd) > 6 or len(rows) > 40 else 9)
+            for j in range(len(hd)):
+                T.columns[j].width = Mm(W[j])
             cells = list(T._cells)
             m = len(hd)
             for r_, row in enumerate([hd] + list(rows)):
@@ -280,8 +311,10 @@ def docx(progress, d, out):
                         u.bold = True
                         u.font.color.rgb = RGBColor(255, 255, 255)
                         shade(c, "1F4E79")
+                        if _numcol(rows, j):
+                            p.alignment = AL.RIGHT
                     else:
-                        if str(x).replace(",", "").replace(".", "").lstrip("+-").isdigit():
+                        if _num(x):
                             p.alignment = AL.RIGHT
                         if _shade(x):
                             shade(c, _shade(x))
@@ -298,18 +331,19 @@ def pdf(progress, d, out):
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle as PS
     from reportlab.lib.units import mm
-    from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import CondPageBreak, Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
     from xml.sax.saxutils import escape
     from .draw.export import pdf_fonts
     f0, f1, _ = pdf_fonts()
     P = PS("p", fontName=f0, fontSize=9.5, leading=15, wordWrap="CJK", spaceAfter=3)
-    H1, H2 = PS("h1", parent=P, fontName=f1, fontSize=14, leading=20, textColor="#123B6D", spaceBefore=12, spaceAfter=5, keepWithNext=1), PS("h2", parent=P, fontName=f1, fontSize=10.5, leading=16, spaceBefore=7, keepWithNext=1)
+    H1, H2 = PS("h1", parent=P, fontName=f1, fontSize=14, leading=20, textColor="#123B6D", spaceBefore=12, spaceAfter=5), PS("h2", parent=P, fontName=f1, fontSize=10.5, leading=16, spaceBefore=7)
     i = d["info"]
-    E = [Paragraph(escape(d["title"]), PS("t", parent=P, fontName=f1, fontSize=20, leading=28)), Paragraph(escape(f"{d['sub']}　版 {d['rev']}　{d['date']}"), P), Paragraph(escape(f"作成 {i.get('drawn') or '　　　　'}　確認 {i.get('checked') or '　　　　'}　承認 {i.get('approved') or '　　　　'}"), P)]
+    E = [Paragraph(escape(d["title"]), PS("t", parent=P, fontName=f1, fontSize=20, leading=28)), Paragraph(escape(f"{d['sub']}　版 {d['rev']}　{d['date']}"), P)]
+    E.append(Table([[Paragraph(x, PS("s", parent=P, fontSize=8, leading=11, alignment=1, spaceAfter=0)) for x in q] for q in sign(i)], [26 * mm] * 3, [5.5 * mm, 11 * mm], hAlign="RIGHT", style=TableStyle([("GRID", (0, 0), (-1, -1), .4, colors.HexColor("#8a94a0")), ("VALIGN", (0, 0), (-1, -1), "MIDDLE")])))
     for k, b in enumerate(d["blocks"]):
         progress(.8 * k / len(d["blocks"]), "PDF を作成しています")
         if b[0] == "h1":
-            E.append(Paragraph(escape(b[1]), H1))
+            E += [CondPageBreak(62 * mm), Paragraph(escape(b[1]), H1)]
         elif b[0] == "p":
             E.append(Paragraph(escape(b[1]), P))
         elif b[0] == "scene":
@@ -320,13 +354,13 @@ def pdf(progress, d, out):
             z = 7 if len(hd) > 6 else 8.5
             C, CR, CH = PS("c", parent=P, fontSize=z, leading=z * 1.35, spaceAfter=0), None, PS("ch", parent=P, fontName=f1, fontSize=z, leading=z * 1.35, textColor="#ffffff", spaceAfter=0)
             CR = PS("cr", parent=C, alignment=TA_RIGHT)
-            num = lambda x: str(x).replace(",", "").replace(".", "").lstrip("+-").rstrip("%").isdigit()
             sty = [("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1F4E79")), ("LINEBELOW", (0, 1), (-1, -1), .3, colors.HexColor("#c9d1da")), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5), ("LEFTPADDING", (0, 0), (-1, -1), 3), ("RIGHTPADDING", (0, 0), (-1, -1), 3)]
             for r, row in enumerate(rows):
                 for j, x in enumerate(row):
                     if _shade(x):
                         sty.append(("BACKGROUND", (j, r + 1), (j, r + 1), colors.HexColor("#" + _shade(x))))
-            E += [Paragraph(escape(b[1]), H2), Table([[Paragraph(escape(str(x)), CH) for x in hd]] + [[Paragraph(escape(str(x)), CR if num(x) else C) for x in row] for row in rows], [174 * mm * x / sum(w) for x in w], repeatRows=1, style=TableStyle(sty)), Spacer(1, 4)]
+            CHR = PS("chr", parent=CH, alignment=TA_RIGHT)
+            E += [CondPageBreak(min(38, 16 + 6 * len(rows)) * mm), Paragraph(escape(b[1]), H2), Table([[Paragraph(escape(str(x)), CHR if _numcol(rows, j) else CH) for j, x in enumerate(hd)]] + [[Paragraph(escape(str(x)), CR if _num(x) else C) for x in row] for row in rows], [174 * mm * x / sum(w) for x in w], repeatRows=1, style=TableStyle(sty)), Spacer(1, 4)]
 
     def foot(c, doc):
         c.setFont(f0, 8)

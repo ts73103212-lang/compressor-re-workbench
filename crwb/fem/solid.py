@@ -35,31 +35,42 @@ def shape_t6(r, s):
 
 
 def _solve(K, F):
-    """対称正定値系。MKL PARDISO → 無ければ AMG 前処理 CG → SuperLU"""
-    if len(K.shape) and K.shape[0] == 0:
+    """対称正定値系。MKL PARDISO（直接法）。空きメモリが足りない時と MKL が無い時は、対角前処理の共役勾配法"""
+    if K.shape[0] == 0:
         raise ValueError("自由度がありません")
     try:
+        import psutil
         import pypardiso
         s = pypardiso.PyPardisoSolver(mtype=2)
         U = sp.triu(K, format="csr")
         U.sort_indices()
-        x = s.solve(U, F)
+        F = np.ascontiguousarray(F, float)
+        s.set_phase(11)                                                              # 分解の手順だけを決め、必要なメモリを見積もる
+        s._call_pardiso(U, np.asfortranarray(F))
+        need = max(s.get_iparm(15), s.get_iparm(16) + s.get_iparm(17)) * 1024
+        if need > .85 * psutil.virtual_memory().available:
+            s.free_memory(everything=True)
+            raise ImportError
+        s.set_phase(23)
+        x = np.asarray(s._call_pardiso(U, np.asfortranarray(F)))
         s.free_memory(everything=True)
         return x
     except ImportError:
         pass
-    if K.shape[0] < 60000:
+    if K.shape[0] < 30000:
         from scipy.sparse.linalg import splu
         return splu(K.tocsc()).solve(F)
-    import pyamg
     from scipy.sparse.linalg import cg
-    ml = pyamg.smoothed_aggregation_solver(K, B=np.tile(np.eye(3), (K.shape[0] // 3 + 1, 1))[:K.shape[0]])
+    d = 1 / np.sqrt(K.diagonal())
+    A = K.tocsr(copy=True)
+    A.data *= np.repeat(d, np.diff(A.indptr)) * d[A.indices]                          # 対角を 1 にそろえる
     F2 = F.reshape(K.shape[0], -1)
     out = np.empty_like(F2)
     for i in range(F2.shape[1]):
-        out[:, i], info = cg(K, F2[:, i], rtol=1e-8, maxiter=2000, M=ml.aspreconditioner())
+        x, info = cg(A, F2[:, i] * d, rtol=1e-7, maxiter=12000)
         if info:
-            raise ValueError("連立方程式の反復計算が収束しませんでした")
+            raise ValueError("連立方程式の反復計算が収束しませんでした。メッシュを粗くするか、ほかのソフトを閉じてメモリを空けてください")
+        out[:, i] = x * d
     return out.reshape(F.shape)
 
 

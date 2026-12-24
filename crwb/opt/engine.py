@@ -11,7 +11,7 @@ from ..standards import PLATE_T
 # 性能最適化の設計変数 (iid, key, 下限倍率, 上限倍率)
 PERF_VARS = {
     "screw": [("male", "D", .85, 1.18), ("male", "L", .75, 1.3), ("male", "wrap", .85, 1.15), ("op", "rpm", .7, 1.3), ("op", "vi", .7, 1.35)],
-    "turbo": [("op", "rpm", .85, 1.12), ("imp1", "D2", .88, 1.1), ("imp1", "b2", .7, 1.4), ("imp1", "beta2", .6, 1.5), ("imp1", "D1s", .9, 1.1), ("imp1", "beta1", .85, 1.15), ("imp2", "D2", .88, 1.1), ("imp2", "b2", .7, 1.5), ("imp2", "beta2", .6, 1.5), ("imp2", "D1s", .88, 1.12), ("imp2", "beta1", .85, 1.15), ("vol1", "D3", .95, 1.2), ("vol2", "D3", .95, 1.2)],
+    "turbo": [("op", "rpm", .85, 1.12), ("imp1", "D2", .88, 1.1), ("imp1", "b2", .7, 1.4), ("imp1", "beta2", .75, 1.4), ("imp1", "D1s", .9, 1.1), ("imp1", "beta1", .85, 1.15), ("imp2", "D2", .88, 1.1), ("imp2", "b2", .7, 1.5), ("imp2", "beta2", .75, 1.4), ("imp2", "D1s", .88, 1.12), ("imp2", "beta1", .85, 1.15), ("vol1", "D3", .95, 1.2), ("vol2", "D3", .95, 1.2)],
     "recip": [("cyl1", "B", .85, 1.2), ("cyl2", "B", .8, 1.2), ("crank", "S", .8, 1.25), ("op", "rpm", .7, 1.25)],
 }
 OBJ = {"P": ("軸動力 [kW]", 1), "sp": ("比動力 [kW/(m³/min)]", 1), "eta": ("効率", -1)}
@@ -157,6 +157,7 @@ def perf(unit, vals, op, unlocked, keys=None, objective="sp", progress=None, see
 def propose(kind, a, b, ch, sens, obj):
     """数値から組み立てる提案文"""
     out = []
+    a, b = ({**x, "q": x.get("q_at_pd") or x["q"]} for x in (a, b))
     d = lambda k: (b[k] / a[k] - 1) * 100
     out.append(dict(rank="結論", text=f"軸動力 {a['P']:.1f} → {b['P']:.1f} kW（{d('P'):+.1f}%）、風量 {a['q']:.2f} → {b['q']:.2f} m³/min（{d('q'):+.1f}%）、比動力 {a['sp']:.3f} → {b['sp']:.3f}（{d('sp'):+.1f}%）"))
     if d("sp") > -1:
@@ -164,14 +165,14 @@ def propose(kind, a, b, ch, sens, obj):
     big = sorted([c for c in ch if c["old"]], key=lambda c: -abs(c["new"] / c["old"] - 1))[:3]
     for c in big:
         if abs(c["new"] / c["old"] - 1) > .01:
-            out.append(dict(rank="変更", text=f"{c['part']} {c['label']} を {c['old']:g} → {c['new']:g} {c['unit']}（{(c['new'] / c['old'] - 1) * 100:+.1f}%）" + (f"。探索範囲の{c['at']}に達しているため、範囲を広げると更に改善する可能性があります" if c["at"] else "")))
+            out.append(dict(rank="変更", text=f"{c['part']} {c['label']} を {c['old']:g} → {c['new']:g} {c['unit']}（{(c['new'] / c['old'] - 1) * 100:+.1f}%）" + (f"。探索範囲の{c['at']}に達しているため、範囲を広げると更に改善する可能性があります" if c["at"] and d("sp") <= -1 else "")))
     s = [(x, max(abs((x[k]["obj"] / b[obj] - 1)) if x[k] else 0 for k in ("lo", "hi"))) for x in sens]
     s.sort(key=lambda t: -t[1])
     if s and s[0][1] < .005:
         out.append(dict(rank="感度", text="選んだ寸法を ±3% 変えても目的値の変化は 0.5% 未満です。この運転点では寸法より、制約（要求風量・温度など）や運転条件の見直しが効きます。"))
     elif s:
         x = s[0][0]
-        out.append(dict(rank="感度", text=f"最も効くのは {x['part']} の {x['label']}（±3% で目的値が最大 {s[0][1] * 100:.1f}% 変化）。製作公差の管理を優先してください。"))
+        out.append(dict(rank="感度", text=f"最も効くのは {x['part']} の {x['label']}（±3% で目的値が最大 {s[0][1] * 100:.1f}% 変化）。" + ("回転数の設定と変動幅を先に確認してください。" if x["part"] == "運転条件" else "製作公差の管理を優先してください。")))
     if kind == "turbo" and b["surge"] < .2:
         out.append(dict(rank="注意", text=f"サージ余裕が {b['surge'] * 100:.0f}% です。サージ点は推定値のため、試運転での確認と防サージ弁の設定が必要です。"))
     for c in b["checks"]:
@@ -329,6 +330,6 @@ def strength(type_, values, op, material, keys, ranges, case=0, sf=1.0, umax=Non
         pr.append(dict(rank="未達", text="指定範囲では制約を満たす寸法が見つかりませんでした。範囲を広げる、材料を強くする、荷重を見直す、のいずれかが必要です。"))
     for c in ch:
         if abs(c["new"] - c["old"]) > 1e-6:
-            pr.append(dict(rank="変更", text=f"{c['label']} {c['old']:g} → {c['new']:g} {c['unit']}" + (f"（範囲の{c['at']}）" if c["at"] else "")))
+            pr.append(dict(rank="変更", text=f"{c['label']} {c['old']:g} → {c['new']:g} {c['unit']}" + (f"（範囲の{c['at']}）" if c["at"] and d("sp") <= -1 else "")))
     pr.append(dict(rank="次の作業", text="粗いメッシュでの結果です。採用前に「細かい」で応力解析をやり直し、鋳造・溶接の最小肉厚、腐れ代、剛性、騒音を確認してください。"))
     return system.clean(dict(mode="strength", base=b0, best={**r, "ok": ok(r)}, changes=ch, rows=rows, sens=sens, allow=al, sy=sy, proposals=pr, n_eval=len(good), failed=len(ok_i) + len(tried) - len(good)))

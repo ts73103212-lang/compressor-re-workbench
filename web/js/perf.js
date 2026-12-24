@@ -2,7 +2,7 @@
 import { S, h, fill, btn, edit, num, pct, run, api, P, table, stag, tag } from './ui.js';
 import { line, COL } from './chart.js';
 let sw = null, sk = '', sErr = '', play = true, tab = 'main';
-const F = [['ps', '吸込圧力', 'MPa(abs)'], ['pd', '吐出圧力', 'MPa(abs)'], ['ts', '吸込温度', '℃'], ['q_req', '要求風量', 'm³/min', '吸込状態に換算した値'], ['rpm', '回転数', 'rpm'], ['power_rated', '電動機定格', 'kW'], ['t_cool', '中間冷却後温度', '℃', '', ['turbo', 'recip']], ['vi', '内部容積比', '-', '空欄なら吐出口の形状から計算', ['screw']], ['rod_allow', '許容ロッド荷重', 'kN', '空欄なら 60 kN', ['recip']]];
+const F = [['ps', '吸込圧力', 'MPa(abs)'], ['pd', '吐出圧力', 'MPa(abs)'], ['ts', '吸込温度', '℃'], ['q_req', '要求風量', 'm³/min', '吸込状態に換算した値'], ['rpm', '回転数', 'rpm'], ['power_rated', '電動機定格', 'kW'], ['t_cool', '中間冷却後温度', '℃', '', ['turbo', 'recip']], ['r_load', '管路抵抗の割合', '0〜1', '昇圧のうち、流量の 2 乗で増える管路抵抗の割合。運転点（性能曲線との交点）に効く', ['turbo']], ['vi', '内部容積比', '-', '空欄なら吐出口の形状から計算', ['screw']], ['rod_allow', '許容ロッド荷重', 'kN', '空欄なら 60 kN', ['recip']]];
 const opKey = () => JSON.stringify([S.p.op, S.p.parts.map(q => q.key)]);
 async function sweep(ctx) { const k = opKey(); if (k === sk) return; sk = k; sErr = ''; try { const r = await api(P('/sweep'), { method: 'POST' }); if (k !== opKey()) return; sw = r; } catch (e) { sw = null; sErr = e.message; } if (S.step === 'perf') ctx.render(); }
 async function anim(ctx) { if (!ctx.V) return; ctx.V.xray = true; await ctx.unit(); ctx.tools(aniBtn(ctx)); if (play && S.step === 'perf') ctx.V.play(S.p); }
@@ -35,9 +35,9 @@ export default {
   render(box, ctx) {
     const p = S.p, r = p.results.perf, op = p.op;
     const set = k => async e => { const v = e.target.type === 'checkbox' ? e.target.checked : e.target.value; if (!await edit({ op: { [k]: v } })) { e.target.classList.add('err'); } };
-    const cond = h('div.card', null, h('h3', null, '運転条件'), h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: '7px 14px' } },
+    const cond = h('div.card', null, h('h3', null, '運転条件'), h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(215px,1fr))', gap: '6px 16px' } },
       h('label', { style: { display: 'grid', gridTemplateColumns: '1fr 1.5fr', gap: '6px', alignItems: 'center' } }, 'ガス', h('select', { 'data-k': 'op.gas', onchange: set('gas') }, Object.entries(S.meta.gases).map(([k, n]) => h('option', { value: k, selected: k === op.gas }, n)))),
-      F.filter(f => !f[4] || f[4].includes(p.kind)).map(([k, n, u, t]) => h('label', { title: t || '', style: { display: 'grid', gridTemplateColumns: '1fr 74px 56px', gap: '5px', alignItems: 'center' } }, n, h('input', { 'data-k': 'op.' + k, inputmode: 'decimal', value: op[k] ?? '', onchange: set(k), style: { textAlign: 'right' } }), h('span.small.mut', null, u === '-' ? '' : u))),
+      F.filter(f => !f[4] || f[4].includes(p.kind)).map(([k, n, u, t]) => h('label', { title: t || '', style: { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 84px 62px', gap: '5px', alignItems: 'center' } }, n, h('input', { 'data-k': 'op.' + k, inputmode: 'decimal', value: op[k] ?? '', onchange: set(k), style: { textAlign: 'right' } }), h('span.small.mut', null, u === '-' ? '' : u))),
       p.kind === 'screw' && h('label.chk', null, h('input', { type: 'checkbox', checked: !!op.oil, onchange: set('oil') }), '油冷式')),
       h('details', { open: !!(op.cal_q || op.cal_p), style: { marginTop: '8px' } }, h('summary', null, '実測値で補正する'), h('div.note', null, '試運転や既設機の実測値を入れると、計算を実機に合わせる係数を求めます。同じ機種の別条件の推定に有効です。'), cal(r, op)));
     if (S.perfErr && (!r || r.stale)) { fill(box, h('div.note.ng', null, '計算できません: ' + S.perfErr), cond); return; }

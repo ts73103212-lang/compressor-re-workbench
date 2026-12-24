@@ -268,7 +268,7 @@ class Crankshaft(Part):
         m = Group("主軸受部", lambda c, nn: (np.abs(np.hypot(c[:, 0], c[:, 1]) - v["dm"] / 2) < 1) & (np.abs(nn[:, 2]) < .5) & (c[:, 2] > 0) & (np.mod(c[:, 2], P0) < v["lm"]))
         z0 = v["lm"] + v["tw"]
         p = Group("第1クランクピン", lambda c, nn: (np.abs(np.hypot(c[:, 0] - e, c[:, 1]) - v["dp"] / 2) < 1) & (np.abs(nn[:, 2]) < .5) & (c[:, 2] > z0) & (c[:, 2] < z0 + v["lp"]))
-        return [LoadCase("最大ロッド荷重(第1ピン)", fixed=[(m, "xyz")], force=[(p, (-F * .5, F * .87, 0))], note=f"{F / 1000:.1f} kN、クランク角 60° 相当")]
+        return [LoadCase("最大ロッド荷重(第1ピン)", fixed=[(m, "xyz")], force=[(p, (-F * .5, F * .87, 0))], note=f"{F / 1000:.1f} kN、クランク角 60° 相当。主軸受部は完全固定のため、曲げ応力は低めに出る。両端支持とした値は「公式による照合」で確認")]
 
 
 @register
