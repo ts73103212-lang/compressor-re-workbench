@@ -9,7 +9,7 @@ from ..standards import PIPE, flange
 from . import recip, screw, static, turbo
 from .piping import BOLT, Bundle, SafetyValve, Valve
 from .inst import JBox, Thermo, Transmitter, Gauge
-from .unit import X, Y, Z, base_top, gap, mX, mY, mZ, world
+from .unit import X, Y, Z, ScrewUnit, base_top, gap, mX, mY, mZ, pipe_points, world
 
 A = np.array
 U0 = ((0, 0, 0), Z, X)
@@ -28,8 +28,61 @@ def ax(d):
 class Fit:
     """items: (iid, 種別, 名称, 初期値, 連動値, 配置)"""
 
-    def __init__(s, V, pl):
+    def __init__(s, V, pl, lay=None):
         s.V, s.pl, s.items, s.flows, s.on = V, pl, [], [], []
+        s.lay = lay or {"mv": {}, "rt": {}, "sp": []}
+        s.face = []                                                      # 相手のある口 (点, 向き)。配管の端の向きを決めるのに使う
+        s.path = {}                                                      # 配管の折れ線（ユニット座標）
+        s.sup = 0
+
+    def moved(s, iid):
+        """配置案の移動量 [dx, dy, dz, 回転]。動かしていなければ None"""
+        m = s.lay["mv"].get(iid)
+        return (list(m) + [0] * 4)[:4] if m and any(m) else None
+
+    def snap(s, line, c, d=None):
+        """取付位置 c を、引き直した配管 line の直線部に移す。引き直していなければそのまま"""
+        c = np.asarray(c, float)
+        if line not in s.lay["rt"] and not (line in ("p_dis", "p_out") and s.moved("sep")):
+            return c
+        P, best = [A(p, float) for p in s.path[line]], None
+        dn = next((q[4]["dn"] for q in s.items if q[0] == line), None) or s.V[line]["dn"]
+        for k, (a, b) in enumerate(zip(P, P[1:])):
+            L = np.linalg.norm(b - a)
+            if L < 1:
+                continue
+            u = (b - a) / L
+            m = 1.5 * dn + 70                                            # エルボ・フランジを避ける
+            bad = d is not None and abs(np.dot(u, d)) > .1
+            t = np.clip(np.dot(c - a, u), min(m, L / 2), max(L - m, L / 2))
+            q = a + u * t
+            e = (bad, L < 2 * m, float(np.linalg.norm(q - c)))
+            if best is None or e < best[0]:
+                best = (e, q)
+        return best[1]
+
+    def supports(s, L, zt):
+        """配置案で追加する支持。L: [[配管, 位置 0〜1], ...]。水平部にだけ付く"""
+        W = s.V["base"]
+        for k, (i, t) in enumerate(L):
+            if i not in s.path:
+                continue
+            P = [A(p, float) for p in s.path[i]]
+            ln = [np.linalg.norm(b - a) for a, b in zip(P, P[1:])]
+            r = min(max(float(t), 0), 1) * sum(ln)
+            for a, b, l in zip(P, P[1:], ln):
+                if r <= l or b is P[-1]:
+                    break
+                r -= l
+            u = (b - a) / max(l, 1e-9)
+            c = a + u * min(r, l)
+            z = zt if abs(c[0]) <= W["L"] / 2 and abs(c[1]) <= W["W"] / 2 else 0.0
+            if abs(u[2]) > .1 or not 60 <= c[2] - z <= 4000:
+                continue
+            dn = next((q[4]["dn"] for q in s.items if q[0] == i), None) or s.V[i]["dn"]
+            nm = next((q[2] for q in s.items if q[0] == i), None) or {"p_suc": "吸込配管", "p_dis": "吐出配管", "p_out": "送出配管"}.get(i, i)
+            s.sup += 1
+            s.add(f"sp_{k + 1}_{i}", "support", f"追加サポート {k + 1}（{nm}）", (tp(c), Z, tp(u)), {}, on=(i,), dn=dn, H=round(float(c[2] - z), 1))
 
     def add(s, iid, type_, name, place, init=None, on=(), **links):
         o, z, x = (np.asarray(k, float) for k in place)
@@ -52,6 +105,7 @@ class Fit:
         """フランジ継手。p, d: 手前側のフランジ面と向き。戻り: 相手側フランジ面"""
         p, d = np.asarray(p, float), np.asarray(d, float)
         t = s.val("g_" + k, "gasket")["t"]
+        s.face += [(p + d * t, d), (p, -d)]
         x = FACE.get(ax(d), Z)                                      # ボルト穴の位相を決める軸
         s.add("g_" + k, "gasket", f"ガスケット（{label}）", (tp(p), tp(d), x), dict(form=form), dn=dn, cls=c1 if not second else c2 or c1)
         if not second:
@@ -59,7 +113,10 @@ class Fit:
         return p + d * t
 
     def line(s, k, name, pts, dn, e1="10K", e2="10K", st=None, **init):
+        if k in s.lay["rt"]:                                             # 引き直した経路（両端は機器の口に追従する）
+            pts = [pts[0], *s.lay["rt"][k], pts[-1]]
         P = [list(tp(q)) for q in pts]
+        s.path[k] = P
         s.add(k, "line", name, U0, init, dn=dn, e1=e1, e2=e2, path=P)
         if st:
             s.flows.append((name, P, st))
@@ -92,11 +149,13 @@ class Fit:
         return np.asarray(c, float) + np.asarray(d, float) * (PIPE[dn][0] / 2 + boss)
 
     def gauge(s, k, name, c, d, face, dn, rng, on):
+        c = s.snap(on[0], c, d)
         b = s.val(k, "gauge")["boss"]
         s.add(k, "gauge", name, (tp(s.tap(c, d, dn, b)), d, face), {}, on=on, range=rng)
 
     def thermo(s, k, name, c, d, port, dn, on):
         """port: 端子箱の電線口の向き（d に直交）。戻り: 電線口の位置"""
+        c = s.snap(on[0], c, d)
         v = s.val(k, "thermo")
         x = ax(np.cross(port, d))                                        # y = z × x = port
         p = s.tap(c, d, dn, v["boss"])
@@ -139,8 +198,8 @@ def _hyd(p):
     return 100
 
 
-def fit_recip(V, pl):
-    f = Fit(V, pl)
+def fit_recip(V, pl, lay=None):
+    f = Fit(V, pl, lay)
     b, co = V["base"], V["cooler"]
     zt = base_top(b)
     # --- シリンダのボルト ---
@@ -153,22 +212,24 @@ def fit_recip(V, pl):
     cp = lambda k: f.port("cooler", *static.HeatExchanger.port(co, k))
     nz = lambda i, s_: f.port("cyl" + i, (0, s_ * V["cyl" + i]["hn"], V["cyl" + i]["H"] / 2), (0, s_, 0))
     up, dn_, r = A(Z, float), A(mZ, float), rise
-    xr = b["L"] / 2 + 20
+    xr = max(b["L"] / 2 + 20, max(cp(k)[0][0] for k in ("T1", "T2")) + r(co["dn2"], "10K") + 5)
     # --- 1 段吸込: 入口弁 → 配管 → 脈動防止容器 → シリンダ ---
     c1, c2 = V["cyl1"], V["cyl2"]
     p, _ = nz("1", 1)
     q = f.joint("s1", "1段吸込口", p, Z, c1["dns"], "10K")
     ib = dict(Di=300, t=9, TL=520, cls="10K", proj=110)
     vb = f.val("bot1", "bottle", ib)
-    f.add("bot1", "bottle", "1段吸込 脈動防止容器", (tp(q), Z, X), ib, dn1=c1["dns"], dn2=c1["dns"])
-    q = q + up * 2 * (vb["proj"] + vb["Di"] / 2 + vb["t"]) + A([vb["x2"], 0, 0])
+    q, xb = _bottle_spool(f, "bot1", "1段吸込", q, c1["dns"])
+    f.add("bot1", "bottle", "1段吸込 脈動防止容器", (tp(q), Z, xb), ib, dn1=c1["dns"], dn2=c1["dns"])
+    q = q + up * 2 * (vb["proj"] + vb["Di"] / 2 + vb["t"]) + vb["x2"] * A(xb)
     q = f.joint("s2", "1段吸込容器 入口", q, Z, c1["dns"], "10K")
     zs, xs = q[2] + r(c1["dns"], "10K", 40), min(q[0] - 900, -300)
     L = f.line("l_s1", "1段吸込配管", [(xs, q[1], zs), (q[0], q[1], zs), q], c1["dns"], st="s")
     e = f.joint("s3", "入口弁 出口側", (xs, q[1], zs), mX, c1["dns"], "10K")
     ff = Valve.ff(f.val("v_in", "valve", dict(form="仕切弁")))
     f.valve("v_in", "入口弁", e - A([ff, 0, 0]), X, Z, c1["dns"], "10K", "仕切弁")
-    f.add("sp1", "support", "吸込配管サポート", ((xs + 260, q[1], zs), Z, X), {}, on=("l_s1",), dn=c1["dns"], H=zs - zt)
+    if "l_s1" not in f.lay["rt"]:
+        f.add("sp1", "support", "吸込配管サポート", ((xs + 260, q[1], zs), Z, X), {}, on=("l_s1",), dn=c1["dns"], H=zs - zt)
     f.gauge("pg1", "圧力計 PI-1（1段吸込）", (xs + 480, q[1], zs), Z, mY, c1["dns"], 1.0, ("l_s1",))
     # --- 1 段吐出: 安全弁 → 冷却器 ---
     p, _ = nz("1", -1)
@@ -191,8 +252,9 @@ def fit_recip(V, pl):
     q = f.joint("s4", "2段吸込口", p, Z, c2["dns"], "10K")
     ib = dict(Di=260, t=9, TL=460, cls="10K", proj=110)
     vb = f.val("bot2", "bottle", ib)
-    f.add("bot2", "bottle", "2段吸込 脈動防止容器", (tp(q), Z, X), ib, dn1=c2["dns"], dn2=co["dn1"])
-    q = q + up * 2 * (vb["proj"] + vb["Di"] / 2 + vb["t"]) + A([vb["x2"], 0, 0])
+    q, xb = _bottle_spool(f, "bot2", "2段吸込", q, c2["dns"])
+    f.add("bot2", "bottle", "2段吸込 脈動防止容器", (tp(q), Z, xb), ib, dn1=c2["dns"], dn2=co["dn1"])
+    q = q + up * 2 * (vb["proj"] + vb["Di"] / 2 + vb["t"]) + vb["x2"] * A(xb)
     q = f.joint("s5", "2段吸込容器 入口", q, Z, co["dn1"], "10K")
     s2, _ = cp("S2")
     s2 = f.joint("c2", "冷却器 ガス出口", s2, Z, co["dn1"], "10K")
@@ -235,7 +297,7 @@ def fit_recip(V, pl):
     a = A((p[0] + 60, yq, z4 + PIPE[D][0] / 2))
     m = p + A(d, float) * 47
     f.tube("im1", "導圧管（PT-1）", [a, (a[0], a[1], p[2]), (p[0], a[1], p[2]), p] if abs(a[1] - p[1]) > 20 else [a, (a[0], a[1], p[2] - 60), (p[0], m[1], p[2] - 60), m, p], ("pt1", "l_out"))
-    x0, x1 = xpn + 70, pl["cooler"][0][0] + 70
+    x0, x1 = xpn + 70, world(pl["cooler"], (0, 0, co["L"] / 2))[0] + 70
     f.add("tray", "tray", "ケーブルラック", (((x0 + x1) / 2, ytr, zt + hs), Z, X), dict(W=150, hs=hs), L=x1 - x0)
     g = f.jbox("jb", "中継端子箱 JB-1", (x0 + 560, yh - 60, zt), mX, 600, 5)
     ends = [("TE-1", te1, mZ, "te1"), ("TE-2", te2, X, "te2"), ("TE-3", te3, mZ, "te3"), ("PT-1", el, ed, "pt1")]
@@ -250,6 +312,23 @@ def fit_recip(V, pl):
     f.cable("cb5", "計装ケーブル（JB-1〜制御盤）", [G, (G[0], G[1], zc), (G[0], ytr + 45, zc), (xpn, ytr + 45, zc)], ("jb", "panel", "tray"), "計装 CVVS 2sq-10C", 17.0)
     _power(f, V, pl, zt, (xpn, ytr - 30), side=X, swing=210)
     return f
+
+
+def _bottle_spool(f, k, label, q, dn):
+    """容器を動かした時に、シリンダと容器の間へ入れる短管。戻り: 容器の下側フランジ面と、容器の軸の向き"""
+    m = f.moved(k)
+    if not m:
+        return q, X
+    a = math.radians(m[3])
+    xb = tp((math.cos(a), math.sin(a), 0))
+    if not any(m[:3]):
+        return q, xb
+    e = q + A(m[:3], float)
+    zm = (q[2] + e[2]) / 2
+    i = "l_" + k
+    f.face.append((e, -A(Z, float)))
+    f.line(i, f"{label} 容器〜シリンダ短管", [q, e] if math.hypot(m[0], m[1]) < 1 else [q, (q[0], q[1], zm), (e[0], e[1], zm), e], dn, st="s" if k == "bot1" else "c")
+    return f.joint(k, f"{label}容器 出口", e, Z, dn, "10K"), xb
 
 
 def _psv(f, k, name, kt, nt, e, d, dn, dnb):
@@ -279,15 +358,16 @@ def _power(f, V, pl, zt, target, side, swing=0, diag=False):
     f.cable("cb_p", "動力ケーブル（制御盤〜主電動機）", P, ("motor", "panel", "tray"), "電力 CV 3C", 38.0)
 
 
-def fit_screw(V, pl):
-    f = Fit(V, pl)
+def fit_screw(V, pl, lay=None):
+    f = Fit(V, pl, lay)
     b, c, s, co = V["base"], V["casing"], V["sep"], V["cooler"]
     zt, r = base_top(b), rise
     f.cooler("cooler", "油クーラ")
     cp = lambda k: f.port("cooler", *static.HeatExchanger.port(co, k))
     sp = lambda k: f.port("sep", *static.Vessel.port(s, k))
     # --- 本体配管の継手 ---
-    P = {k: [world(pl[k], q) for q in static.Pipe.points(V[k])] for k in ("p_suc", "p_dis", "p_out")}
+    P = {k: [world(pl[k], q) for q in pipe_points(V[k])] for k in ("p_suc", "p_dis", "p_out")}
+    f.path.update({k: [list(tp(q)) for q in L] for k, L in P.items()})
     f.joint("suc", "吸込口", P["p_suc"][0] - A((0, 0, gap(V, "suc"))), Z, c["dns"], "10K")
     f.joint("dis", "吐出口", P["p_dis"][0] + A((0, 0, gap(V, "dis"))), mZ, c["dnd"], "20K")
     n1, d1 = sp("N1")
@@ -308,10 +388,11 @@ def fit_screw(V, pl):
     f.add("lg", "levelgauge", "液面計 LG-1", (tp(q), Z, tp(d)), {}, C=s["c5"], cls=s["cls"])
     # --- 油配管: 分離器 N3 → 弁 → 油クーラ → ケーシング ---
     D = s["dn3"]
-    q, _ = sp("N3")
-    q = f.joint("o1", "分離器 油出口 N3", q, Y, D, s["cls"], "20K")
-    q = f.valve("v_oil", "油止め弁", q, Y, Z, D, "20K", "ボール弁")
-    q = f.joint("o2", "油止め弁 出口", q, Y, D, "20K")
+    q, dq = sp("N3")
+    dq = ax(dq)
+    q = f.joint("o1", "分離器 油出口 N3", q, dq, D, s["cls"], "20K")
+    q = f.valve("v_oil", "油止め弁", q, dq, Z, D, "20K", "ボール弁")
+    q = f.joint("o2", "油止め弁 出口", q, dq, D, "20K")
     s2, _ = cp("S2")
     s2 = f.joint("o3", "油クーラ 入口", s2, Z, co["dn1"], "10K")
     yb, zo = max(q[1] + r(D, "20K"), s2[1] + 3 * D + 6), s2[2] + r(D, "10K", 110)
@@ -325,7 +406,7 @@ def fit_screw(V, pl):
     f.line("l_o2", "油配管 B（クーラ〜ケーシング給油口）", [s1, (s1[0], s1[1], zo), (xo, s1[1], zo), (xo, ym, zo), (xo, ym, zs), (xo, ye, zs)], D, "10K", "溶接", st="c")
     f.on.append(("l_o2", "casing"))
     # --- 冷却水 ---
-    yo = b["W"] / 2 + 100
+    yo = max(b["W"] / 2 + 100, max(cp(k)[0][1] for k in ("T1", "T2")) + r(co["dn2"], "10K") + 5)
     for k, nm, i in (("T1", "入口", "1"), ("T2", "出口", "2")):
         q, d = cp(k)
         d = ax(d)
@@ -337,13 +418,14 @@ def fit_screw(V, pl):
             f.valve("v_w", "冷却水入口弁", e, Y, Z, co["dn2"], "10K", "ボール弁")
     # --- 計装 ---
     Q = P["p_out"]
-    f.gauge("pg1", "圧力計 PI-1（送出）", Q[1] * .45 + Q[2] * .55, Z, mY, s["dn2"], 1.6, ("p_out",))
+    f.gauge("pg1", "圧力計 PI-1（送出）", Q[-2] * .45 + Q[-1] * .55, Z, mY, s["dn2"], 1.6, ("p_out",))
     R = P["p_dis"]
-    te1 = f.thermo("te1", "温度計 TE-1（吐出）", R[2] * .45 + R[3] * .55, mY, mZ, c["dnd"], ("p_dis",))
+    xr = R[0][0] + ScrewUnit.links(V)["p_dis"]["l2"]                     # 標準の配置で吐出配管が立ち上がる位置
+    te1 = f.thermo("te1", "温度計 TE-1（吐出）", R[2] * .45 + R[3] * .55 if len(R) == 5 and not f.moved("sep") else (xr, R[0][1], (R[0][2] + R[-1][2]) / 2), mY, mZ, c["dnd"], ("p_dis",))
     te2 = f.thermo("te2", "温度計 TE-2（給油）", ((s1[0] + xo) / 2, s1[1], zo), Z, mY, D, ("l_o2",))
     yh = -b["W"] / 2
-    p, d, el, ed = f.pt("pt1", "圧力伝送器 PT-1（送出）", (Q[2][0] * .3 + Q[1][0] * .7 - 260, yh + 110, zt), X)
-    a = A((p[0], Q[2][1] - PIPE[s["dn2"]][0] / 2, Q[2][2]))
+    p, d, el, ed = f.pt("pt1", "圧力伝送器 PT-1（送出）", (Q[-1][0] * .3 + Q[-2][0] * .7 - 260, yh + 110, zt), X)
+    a = A((p[0], Q[-1][1] - PIPE[s["dn2"]][0] / 2, Q[-1][2]))
     f.tube("im1", "導圧管（PT-1）", [a, (p[0], p[1] - 47, a[2]), p + A(d, float) * 47, p], ("pt1", "p_out"))
     ytr, hs = (world(pl["motor"], static.Motor.tbox(V["motor"]))[1] + pl["cooler"][0][1] - co["Di"] / 2 - 60) / 2, 120
     zc = zt + hs + 26
@@ -351,9 +433,9 @@ def fit_screw(V, pl):
     xp, yp = pl["panel"][0][0] + pn["W"] / 2, pl["panel"][0][1]
     xa, xb = xp + 60, pl["sep"][0][0] - s["Di"] / 2 - 190
     f.add("tray", "tray", "ケーブルラック", (((xa + xb) / 2, ytr, zt + hs), Z, X), dict(W=150, hs=hs), L=xb - xa)
-    xj = R[2][0] - 330
+    xj = xr - 330
     g = f.jbox("jb", "中継端子箱 JB-1", (xj, yh + 130, zt), X, 600, 4)
-    xc = R[2][0] + c["dnd"] * 1.5
+    xc = xr + c["dnd"] * 1.5
     for i, (nm, q, d, k) in enumerate((("TE-1", te1, mZ, "te1"), ("TE-2", te2, mY, "te2"), ("PT-1", el, ed, "pt1"))):
         q, G = A(q, float), g[i]
         yj, zc = G[1] + 26 + 16 * i, zt + hs + 26 + 14 * i
@@ -372,8 +454,8 @@ def fit_screw(V, pl):
     return f
 
 
-def fit_turbo(V, pl):
-    f = Fit(V, pl)
+def fit_turbo(V, pl, lay=None):
+    f = Fit(V, pl, lay)
     b, co = V["base"], V["cooler"]
     zt, r = base_top(b), rise
     f.cooler("cooler", "中間冷却器")
@@ -420,7 +502,7 @@ def fit_turbo(V, pl):
     e = f.joint("d5", "ティー 出口", e, mY, D2, "20K")
     f.line("l_out", "送出配管", [e, (e[0], e[1] - 420, z2)], D2, "20K", "20K", st="d")
     # --- 冷却水 ---
-    yo = b["W"] / 2 + 80
+    yo = max(b["W"] / 2 + 80, max(cp(k)[0][1] for k in ("T1", "T2")) + r(co["dn2"], "10K") + 5)
     for k, nm, i in (("T1", "入口", "1"), ("T2", "出口", "2")):
         q, d = cp(k)
         d = ax(d)
@@ -442,10 +524,12 @@ def fit_turbo(V, pl):
     yh = -b["W"] / 2
     ytr, hs = yh + 85, 120
     zc = zt + hs + 26
-    p, d, el, ed = f.pt("pt1", "圧力伝送器 PT-1（1段吐出）", (xa + (xe - xa) * .8, yh + 265, zt), X)
-    a = A((p[0], yq - PIPE[dn][0] / 2, z1))
+    ct = f.snap("l_d1", (xa + (xe - xa) * .8, yq, z1), mY)
+    p, d, el, ed = f.pt("pt1", "圧力伝送器 PT-1（1段吐出）", (ct[0], yh + 265, zt), X)
+    a = A((p[0], ct[1] - PIPE[dn][0] / 2, ct[2]))
     f.tube("im1", "導圧管（PT-1）", [a, (p[0], p[1] - 47, a[2]), p + A(d, float) * 47, p], ("pt1", "l_d1"))
-    xk = pl["cooler"][0][0] - 2 * co["tt"] - co["Lc"] - 100             # 冷却器の左を通って渡る位置
+    ce = [world(pl["cooler"], (0, 0, q))[0] for q in (-2 * co["tt"] - co["Lc"], co["L"] + 2 * co["tt"] + co["Lc"])]
+    xk = min(ce) - 100 - (0 if abs(pl["cooler"][1][0]) > .5 else co["Di"] / 2 + 40)      # 冷却器の左を通って渡る位置
     x1 = xk + 60
     f.add("tray", "tray", "ケーブルラック", (((x1 + p[0]) / 2, ytr, zt + hs), Z, X), dict(W=150, hs=hs), L=p[0] - x1)
     g = f.jbox("jb", "中継端子箱 JB-1", (xk - 230, b["W"] / 2 - 50, zt), mX, 600, 5)

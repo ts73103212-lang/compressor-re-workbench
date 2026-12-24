@@ -43,6 +43,14 @@ class Unit:
         """{iid: (原点, z軸方向, x軸方向)}"""
         return {}
 
+    movable: tuple = ()       # 配置検討で動かせる機器（iid）
+    swap: dict = {}           # {機器: [配管]} 機器を動かした時に、自由経路の配管へ置き換える本体配管
+
+    @classmethod
+    def reroute(cls, V, pl):
+        """置き換えた本体配管の標準経路 {iid: 点列（ユニット座標）}"""
+        return {}
+
     @classmethod
     def flow(cls, V, pl):
         """流れの可視化用経路 [(名称, 点列, 状態)]。状態 s=吸込 / d=吐出 / c=冷却後"""
@@ -55,14 +63,20 @@ def world(pl, p):
     return o + p[0] * x + p[1] * y + p[2] * z
 
 
+def pipe_points(v):
+    """本体配管の折れ線（部品座標）。配管スプールと自由経路の両方に使える"""
+    return np.array(v["path"], float) if isinstance(v["path"], (list, tuple)) else static.Pipe.points(v)
+
+
 def _pipe_flow(name, V, pl, iid, st):
-    pts = static.Pipe.points(V[iid])
+    pts = pipe_points(V[iid])
     return (name, [world(pl[iid], q).tolist() for q in pts], st)
 
 
 class ScrewUnit(Unit):
     type, name = "unit_screw", "スクリュ圧縮機ユニット"
     desc = "油冷式スクリュ。電動機直結、油分離器・油クーラ・制御盤を共通架台に搭載"
+    movable, swap = ("sep", "cooler", "panel"), {"sep": ("p_dis", "p_out")}
     spec = dict(kind="screw", gas="Air", ps=0.1013, pd=0.80, ts=30.0, q_req=14.5, rpm=2960, power_rated=110, oil=True)
     parts = [
         ("base", "base", "共通架台", dict(L=2900, W=1500)),
@@ -99,6 +113,23 @@ class ScrewUnit(Unit):
                           l4=max(x_sep - s["Di"] / 2 - s["t"] - s["proj"] - x_noz - max((x_sep - s["Di"] / 2 - s["t"] - s["proj"] - x_noz) * .5, 260), 140) - gap(V, "n1")),
             "sep": dict(dn1=c["dnd"]),
         }
+
+    @classmethod
+    def reroute(cls, V, pl):
+        s, c, b = V["sep"], V["casing"], V["base"]
+        o = cls.parts[[q[0] for q in cls.parts].index("p_out")][3]
+        sp = V["p_out"]
+        a = np.array(world(pl["sep"], (0, 0, head_top(s) + gap(V, "n2"))))
+        q0 = np.array(pl["p_dis"][0], float)
+        n1, d1 = static.Vessel.port(s, "N1")
+        n = world(pl["sep"], n1)
+        d = world(pl["sep"], np.add(n1, d1)) - n
+        n = n + d * gap(V, "n1")
+        L = cls.links(V)["p_dis"]
+        z, x = q0[2] + L["l1"], q0[0] + L["l2"]
+        q = [q0, (q0[0], q0[1], z), (x, q0[1], z), (x, q0[1], n[2]), (x, n[1], n[2]), n]
+        u = lambda k: sp[k] if isinstance(sp.get("path"), str) else o[k]
+        return dict(p_dis=[np.round(k, 3) for k in q], p_out=[a, a + (0, 0, u("l1")), a + (u("l2"), 0, u("l1"))])
 
     @staticmethod
     def _zd(c):
@@ -157,6 +188,7 @@ class ScrewUnit(Unit):
 class TurboUnit(Unit):
     type, name = "unit_turbo", "ターボ圧縮機ユニット"
     desc = "増速機内蔵型 2 段ターボ。1 本のピニオン軸の両端にインペラ、中間冷却器付き"
+    movable = ("cooler", "panel")
     spec = dict(kind="turbo", gas="Air", ps=0.1013, pd=0.50, ts=25.0, q_req=125.0, rpm=22600, power_rated=630, r_load=0.7, t_cool=40.0)
     parts = [
         ("base", "base", "共通架台", dict(L=3200, W=1650, sec="H250x250", nc=6)),
@@ -256,6 +288,7 @@ class TurboUnit(Unit):
 class RecipUnit(Unit):
     type, name = "unit_recip", "レシプロ圧縮機ユニット"
     desc = "水平対向 2 段複動・無給油レシプロ。脈動防止容器と中間冷却器付き"
+    movable = ("cooler", "bot1", "bot2", "panel")
     spec = dict(kind="recip", gas="Hydrogen", ps=0.60, pd=3.6, ts=35.0, q_req=5.6, rpm=590, power_rated=185, t_cool=40.0)
     parts = [
         ("base", "base", "共通架台", dict(L=2700, W=2200, sec="H200x200", nc=5)),
@@ -372,51 +405,95 @@ def get_unit(ref: str):
     if t not in UNITS:
         raise ValueError("機種が不明です")
     o = {} if c in ("", "core") else json.loads(c)
-    return Assembly(UNITS[t], c == "core", o.get("x", []), o.get("off", []))
+    return Assembly(UNITS[t], c == "core", o.get("x", []), o.get("off", []), o.get("lay"))
 
 
 def core_ref(ref):
     return ref.partition("|")[0] + "|core"
 
 
-def make_ref(unit, extra=(), off=()):
-    if not extra and not off:
+def make_ref(unit, extra=(), off=(), lay=None):
+    lay = {k: v for k, v in (lay or {}).items() if v}
+    if not extra and not off and not lay:
         return unit
-    return unit + "|" + json.dumps(dict(x=[{k: e[k] for k in ("iid", "type", "name", "place")} for e in extra], off=sorted(off)), sort_keys=True, ensure_ascii=False)
+    return unit + "|" + json.dumps(dict(x=[{k: e[k] for k in ("iid", "type", "name", "place")} for e in extra], off=sorted(off), **({"lay": lay} if lay else {})), sort_keys=True, ensure_ascii=False)
+
+
+def shift(pl, m, c=(0, 0, 0)):
+    """配置 pl を m = [dx, dy, dz, 回転角（度、鉛直軸まわり）] だけ動かす。c: 回転の中心（部品座標）"""
+    o, z, x = (np.array(k, float) for k in pl)
+    a = math.radians(m[3] if len(m) > 3 else 0)
+    R = np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]])
+    p = world(pl, c)
+    f = lambda q: tuple(float(round(k, 9)) + 0.0 for k in q)
+    return f(p + R @ (o - p) + np.array(m[:3], float)), f(R @ z), f(R @ x)
+
+
+def pivot(type_, v):
+    """回転の中心（部品座標）"""
+    return (0, 0, v["L"] / 2) if type_ == "hx" else (0, 0, 0)
 
 
 class Assembly:
-    """機種の本体に、標準の付属品（配管・弁・ガスケット・計装）と、利用者が追加した部品を合わせたもの"""
+    """機種の本体に、標準の付属品（配管・弁・ガスケット・計装）と、利用者が追加した部品を合わせたもの。
+    lay: 配置案 {mv: {機器: [dx,dy,dz,回転]}, rt: {配管: 途中の点列}, sp: [[配管, 位置 0〜1], ...]（追加する支持）}"""
 
-    def __init__(s, base, core, extra, off):
+    def __init__(s, base, core, extra, off, lay=None):
+        s.lay = {"mv": {}, "rt": {}, "sp": []} | (lay or {})
+        s.mv = {i: m for i, m in s.lay["mv"].items() if any(m)}
         s.base, s.off = base, frozenset(off)
         s.type, s.name, s.desc, s.spec = base.type, base.name, base.desc, base.spec
         s.core = [q[0] for q in base.parts]
-        s.parts = list(base.parts)
+        s.swapped = [q for i, L in base.swap.items() if i in s.mv for q in L]
+        s.parts = [(i, "line", nm, {k: v for k, v in dict(dn=ov.get("dn", 80), e1=ov.get("ends", "10K"), e2=ov.get("ends", "10K")).items()}) if i in s.swapped else (i, t, nm, ov) for i, t, nm, ov in base.parts]
         s.fit, s.extra = None, {e["iid"]: e for e in extra}
         s.std = []                                                       # 標準付属品 (iid, 種別, 名称)
         if not core:
             from .fitout import FIT
             V, _ = _solve(s, {}, {})                                     # 本体だけで一度解いて、付属品の一覧を得る
             s.fit = FIT[base.type]
-            it = s.fit(V, base.place(V)).items
+            it = s._items(V, s._base(V)).items
             s.std = [q[:3] for q in it]
             s.parts += [q[:4] for q in it if q[0] not in s.off]
         s.parts += [(e["iid"], e["type"], e["name"], {}) for e in extra]
 
+    def _base(s, V):
+        """本体の配置。配置案の移動を反映する"""
+        pl = s.base.place(V)
+        for i, m in s.mv.items():
+            if i in pl:
+                pl[i] = shift(pl[i], m, pivot(next(q[1] for q in s.base.parts if q[0] == i), V[i]))
+        for i in s.swapped:
+            pl[i] = pl[i] if not isinstance(V[i]["path"], (list, tuple)) else ((0.0, 0.0, 0.0), Z, X)
+        return pl
+
+    def _items(s, V, pl):
+        f = s.fit(V, pl, s.lay)
+        f.supports(s.lay["sp"], base_top(V["base"]))
+        return f
+
     def _fit(s, V, pl):
-        f = s.fit(V, pl)
+        f = s._items(V, pl)
         return f, [q for q in f.items if q[0] not in s.off]
 
     def links(s, V):
         L = s.base.links(V)
+        if s.swapped:
+            pl = s.base.place(V)
+            pl.update({i: shift(pl[i], m) for i, m in s.mv.items() if i in pl and i in s.base.swap})
+            P = s.base.reroute(V, pl)
+            for i in s.swapped:
+                q = P[i]
+                if i in s.lay["rt"]:
+                    q = [q[0], *s.lay["rt"][i], q[-1]]
+                L[i] = dict(dn=L[i]["dn"], path=[[float(round(a, 3)) + 0.0 for a in p] for p in q])
         if s.fit:
-            for q in s._fit(V, s.base.place(V))[1]:
+            for q in s._fit(V, s._base(V))[1]:
                 L[q[0]] = q[4]
         return L
 
     def place(s, V):
-        pl = s.base.place(V)
+        pl = s._base(V)
         if s.fit:
             for q in s._fit(V, dict(pl))[1]:
                 pl[q[0]] = q[5]
@@ -436,7 +513,7 @@ class Assembly:
 
     def joined(s, V):
         """ねじ込み・溶接・差込みでつながる組（干渉確認で少しの重なりを許す）"""
-        return {frozenset(q) for q in s._fit(V, s.base.place(V))[0].on} if s.fit else set()
+        return {frozenset(q) for q in s._fit(V, s._base(V))[0].on} if s.fit else set()
 
 
 def _solve(U, values, unlocked):
@@ -447,7 +524,7 @@ def _solve(U, values, unlocked):
         for p in c.params:
             V[iid][p.key] = p.coerce(V[iid][p.key]) if p.kind != "float" else float(V[iid][p.key])
     linked = {}
-    for _ in range(3):
+    for _ in range(5 if U.mv else 3):
         L = U.links(V)
         for iid, d in L.items():
             for k, x in d.items():
