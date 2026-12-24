@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>圧縮機ユニット 3D・図面ビューア</title>
+<meta name="claude:search" content="産業用圧縮機ユニット（スクリュ・ターボ・レシプロなど）の3Dモデルと三面図を見る閲覧専用ページ。機種を切り替え、3Dを回転・断面・分解して部品を選び、寸法と出所、部品図、全体図、配管計装図、性能・応力・最適化の計算結果を確認する。CADビューア、部品カタログ、図面ビューアに近い業務用の画面。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="./viewer.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head>
+<body data-view="3d">
+<header>
+  <h1>圧縮機ユニット 3D・図面ビューア</h1>
+  <div id="units" role="group" aria-label="機種"></div>
+  <label id="unitpick"><span class="vh">機種</span><select id="unit"></select></label>
+  <nav id="tabs" aria-label="表示の種類"></nav>
+  <p id="note"><b>閲覧専用</b><span class="long">寸法の変更・再計算・写真の取込みは本体で行います。</span><b>寸法は仮定値を含みます</b></p>
+</header>
+<main>
+  <section id="list" aria-label="部品一覧">
+    <div class="find"><label class="vh" for="q">部品を絞り込む</label><input id="q" type="search" placeholder="部品名・種類・材質で絞り込む" autocomplete="off"></div>
+    <div id="rows"></div>
+  </section>
+  <section id="stage" aria-label="表示">
+    <div id="view3d"><div id="tip" hidden></div><div id="legend" hidden></div></div>
+    <div id="sheet" hidden></div>
+    <div id="load" role="status"><b>読み込んでいます</b><i><u></u></i><span></span></div>
+    <div id="bar"></div>
+  </section>
+  <section id="info" aria-label="選んだ部品"></section>
+  <section id="page" hidden></section>
+  <div id="sw" role="group" aria-label="下の欄の切替"></div>
+</main>
+<script type="module" src="./viewer.js"></script>
+</body>
+</html>
