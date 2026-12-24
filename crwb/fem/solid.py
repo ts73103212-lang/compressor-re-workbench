@@ -47,7 +47,7 @@ def _solve(K, F):
         F = np.ascontiguousarray(F, float)
         s.set_phase(11)                                                              # 分解の手順だけを決め、必要なメモリを見積もる
         s._call_pardiso(U, np.asfortranarray(F))
-        need = max(s.get_iparm(15), s.get_iparm(16) + s.get_iparm(17)) * 1024
+        need = max(int(s.get_iparm(15)), int(s.get_iparm(16)) + int(s.get_iparm(17))) * 1024
         if need > .85 * psutil.virtual_memory().available:
             s.free_memory(everything=True)
             raise ImportError

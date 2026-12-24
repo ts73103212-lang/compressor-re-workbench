@@ -98,3 +98,14 @@ def test_no_constraint():
     M, E, f = beam()
     with pytest.raises(ValueError):
         M.solve(np.zeros((M.n, 3)), np.zeros_like(f))
+
+
+def test_low_memory(monkeypatch):
+    """空きメモリが足りない時の反復法が、直接法と同じ答えになる"""
+    import psutil
+    M, E, f = beam()
+    F = M.body(g=(0, 0, -9810))
+    a, _ = M.solve(F, f)
+    monkeypatch.setattr(psutil, "virtual_memory", lambda: type("A", (), dict(available=1e5)))
+    b, _ = M.solve(F, f)
+    assert np.abs(a - b).max() < 1e-4 * np.abs(a).max()

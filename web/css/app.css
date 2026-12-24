@@ -39,6 +39,7 @@ label.chk{display:inline-flex;gap:5px;align-items:center;cursor:pointer}
 table.t{border-collapse:collapse;width:100%;font-size:12.5px}
 table.t th{text-align:left;font-weight:600;color:var(--ink2);border-bottom:1px solid var(--line);padding:4px 7px;background:#f7f9fb;position:sticky;top:0;z-index:1}
 table.t td{border-bottom:1px solid var(--line2);padding:4px 7px;vertical-align:middle}
+table.t td.r{white-space:nowrap}
 table.t .r{text-align:right;font-variant-numeric:tabular-nums}
 table.t tr.hit{background:var(--sel)}
 .scrollx{overflow-x:auto}

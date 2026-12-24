@@ -51,7 +51,7 @@ export class View3D {
     this.r.domElement.addEventListener('pointerup', e => { if (d && Math.hypot(e.clientX - d[0], e.clientY - d[1]) < 4 && e.button === 0) this.click(e); d = null; });
     this.r.domElement.addEventListener('dblclick', () => { const q = this.hit; if (q) { this.ctl.target.copy(q.point); this.ctl.update(); this.draw(); } });
   }
-  split(on) { this.sp = on; this.r.domElement.style.marginLeft = on ? '50%' : ''; this.size(); }
+  split(on) { const c = !!this.sp !== !!on; this.sp = on; this.r.domElement.style.marginLeft = on ? '50%' : ''; this.size(); if (c) this.fit('iso'); }
   size() { const w = Math.floor(this.el.clientWidth * (this.sp ? .5 : 1)), h = this.el.clientHeight; if (!w || !h) return; this.r.setSize(w, h); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.draw(); }
   draw() { if (this.q) return; this.q = requestAnimationFrame(() => { this.q = 0; this.r.render(this.scene, this.cam); }); }
   clear() { this.stop(); for (const g of [this.root, this.fx, this.mark]) { g.traverse(o => { if (o.geometry && !o.userData.keep) o.geometry.dispose(); if (o.material) [o.material].flat().forEach(m => m.dispose()); }); g.clear(); } this.items.clear(); this.sel.clear(); this.fem = null; this.mode = null; }
