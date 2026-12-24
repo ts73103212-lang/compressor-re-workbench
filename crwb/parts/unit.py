@@ -7,7 +7,7 @@ import numpy as np
 from ..core import REGISTRY
 from ..standards import HBEAM, flange, PIPE
 from .profile import rotor_profiles
-from . import screw, turbo, recip, static, piping, inst  # noqa: F401 登録
+from . import screw, turbo, recip, static, piping, inst, structure  # noqa: F401 登録
 
 X, Y, Z = (1, 0, 0), (0, 1, 0), (0, 0, 1)
 mX, mY, mZ = (-1, 0, 0), (0, -1, 0), (0, 0, -1)
