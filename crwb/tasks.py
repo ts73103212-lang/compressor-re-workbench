@@ -251,6 +251,45 @@ def _bbox(t, v, M):
     return q.min(0) - .5, q.max(0) + .5
 
 
+# ---- 配置検討 ----
+def slim(p):
+    """配置の計算に要る項目だけ"""
+    return {k: p[k] for k in ("unit", "extra", "off", "values", "unlocked", "materials", "op")}
+
+
+def layout_plan(p, lay):
+    from .layout import route
+    return route.refresh(p, lay)
+
+
+def layout_options(p, lay, iid):
+    from .layout import route
+    return route.options(p, lay, iid)
+
+
+def layout_check(progress, p, lay):
+    from .layout import search
+    return search.check(p, lay, "exact", progress)
+
+
+def layout_test(progress, p, lay, names, assume):
+    from .layout import optest, search
+    from .parts.unit import get_unit as gu
+    progress(.05, "配置から計算の条件を作っています")
+    ref, V = search.solved(p, lay)
+    P = optest.Plant(gu(ref), V, p["op"], p["materials"], assume)
+    out = []
+    for k, n in enumerate(names):
+        progress(.1 + .9 * k / len(names), f"{optest.TESTS[n]}を計算しています")
+        out.append(optest._one(P, n))
+    return dict(tests=out, info=optest.info(P))
+
+
+def layout_search(progress, p, lay, move, reach, turn):
+    from .layout import search
+    return clean(search.run(progress, pool(), p, lay, move, reach, turn))
+
+
 # ---- 写真・点群 ----
 def _img(f):
     import cv2

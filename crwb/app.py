@@ -435,6 +435,153 @@ def interference(pid: str):
     return mgr.submit("interference", "干渉の確認", pid, lambda r: put_result(pid, "itf", r, p), unit=store.uref(p), V=V_of(p))
 
 
+# ---------------- 配置検討 ----------------
+def _draft(p):
+    """検討中の案。無ければ採用済みの配置から始める"""
+    return p.get("draft") or dict(lay=dict(p["layout"]), log=[])
+
+
+def _lay_file(pid, k):
+    f = fpath(pid, f"layout_{k}.json")
+    try:
+        return json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _lay_state(pid, p, heavy=True):
+    """画面へ渡す配置検討の状態: 検討中の案を適用した部品一覧と、保存済みの結果"""
+    d = _draft(p)
+    q = store.with_layout(p, d["lay"])
+    v = store.view(q)
+    U = get_unit(p["unit"])
+    dg = store.lay_digest(p, d["lay"])
+    out = dict(lay=dict(mv={}, rt={}, sp=[], fx={}) | d["lay"], log=d.get("log", []), adopted=p["layout"], same=store.lay_digest(p, p["layout"]) == dg, view={k: v[k] for k in ("parts", "V", "ref", "kind", "flow", "id")},
+               movable=[dict(iid=i, name=nm) for i, _, nm, _ in U.parts if i in U.base.movable], saved=[{k: x for k, x in s.items() if k != "lay"} for s in p.get("layouts", [])], lines=[i for i, t, *_ in store.unit_of(q).parts if t == "line" or i in sum(U.base.swap.values(), ())])
+    if heavy:
+        for k in ("check", "test", "search"):
+            r = _lay_file(pid, k)
+            out[k] = r and dict(r, stale=r["digest"] != (dg if k != "search" else store.lay_digest(p, {})))
+    from .layout import optest
+    out["assume"] = [dict(key=k, name=optest.TEXT[k][0], unit=optest.TEXT[k][1], val=v) for k, v in optest.ASSUME.items() if k in optest.TEXT]
+    out["tests"] = optest.TESTS
+    return out
+
+
+@app.get("/api/p/{pid}/layout")
+def layout_get(pid: str):
+    return _lay_state(pid, store.load(pid))
+
+
+@app.post("/api/p/{pid}/layout/plan")
+async def layout_plan(pid: str, b: dict = Body(...)):
+    """案を変える。機器の移動 mv・支持 sp・決めた経路 fx を受け取り、配管を引き直す"""
+    p = store.load(pid)
+    lay = store.layout_of(p, b)
+    lay, log = await in_geo(tasks.layout_plan, tasks.slim(p), lay)
+    store.solve(store.with_layout(p, lay))
+    store.update(pid, lambda q: q.update(draft=dict(lay=lay, log=log)))
+    return _lay_state(pid, store.load(pid), False)
+
+
+@app.get("/api/p/{pid}/layout/options/{iid}")
+async def layout_options(pid: str, iid: str):
+    p = store.load(pid)
+    return await in_geo(tasks.layout_options, tasks.slim(p), _draft(p)["lay"], iid)
+
+
+def _lay_job(pid, k, fn, label, **kw):
+    p = store.load(pid)
+    lay = _draft(p)["lay"]
+    dg = store.lay_digest(p, lay if k != "search" else {})
+
+    def done(r):
+        store._write(fpath(pid, f"layout_{k}.json"), dict(r, digest=dg, at=store.now()))
+        if k == "check":
+            store.update(pid, lambda q: q["results"].update({"layout": dict(count=r["count"], at=store.now(), ldigest=dg)}))
+        return dict(ok=True)
+    return mgr.submit(fn, label, pid, done, p=tasks.slim(p), lay=lay, **kw)
+
+
+@app.post("/api/p/{pid}/layout/check")
+def layout_check(pid: str):
+    return _lay_job(pid, "check", "layout_check", "配置の検証")
+
+
+@app.post("/api/p/{pid}/layout/test")
+def layout_test(pid: str, b: dict = Body(...)):
+    from .layout import optest
+    n = [k for k in b.get("tests") or optest.TESTS if k in optest.TESTS]
+    a = {}
+    for k, x in (b.get("assume") or {}).items():
+        if k not in optest.TEXT:
+            raise ValueError("条件が不明です")
+        try:
+            a[k] = float(x)
+        except (TypeError, ValueError):
+            raise ValueError(f"{optest.TEXT[k][0]}: 数値を入力してください")
+        lo, hi = optest.RANGE[k]
+        if not lo <= a[k] <= hi:
+            raise ValueError(f"{optest.TEXT[k][0]}は {lo:g}〜{hi:g} の範囲で入力してください")
+    if not n:
+        raise ValueError("試験を 1 つ以上選んでください")
+    return _lay_job(pid, "test", "layout_test", "模擬運転", names=n, assume=a)
+
+
+@app.post("/api/p/{pid}/layout/search")
+def layout_search(pid: str, b: dict = Body(...)):
+    U = get_unit(store.load(pid)["unit"])
+    mv = [i for i in b.get("move") or [] if i in U.base.movable]
+    if not mv:
+        raise ValueError("動かしてよい機器を 1 つ以上選んでください")
+    reach = float(b.get("reach") or 300)
+    if not 50 <= reach <= 1500:
+        raise ValueError("動かす範囲は 50〜1500 mm で指定してください")
+    return _lay_job(pid, "search", "layout_search", "配置案の探索", move=mv, reach=reach, turn=bool(b.get("turn", True)))
+
+
+@app.post("/api/p/{pid}/layout/save")
+def layout_save(pid: str, b: dict = Body(...)):
+    nm = str(b.get("name") or "").strip()[:60]
+    if not nm:
+        raise ValueError("案の名前を入力してください")
+
+    def fn(p):
+        L = p.setdefault("layouts", [])
+        if len(L) >= 40:
+            raise ValueError("保存できる案は 40 個までです。要らない案を消してください")
+        lay = _draft(p)["lay"]
+        dg = store.lay_digest(p, lay)
+        c, t = _lay_file(pid, "check"), _lay_file(pid, "test")
+        from .layout.search import brief
+        L.append(dict(id=uuid.uuid4().hex[:8], name=nm, at=store.now(), lay=lay, digest=dg, brief=brief(c) if c and c["digest"] == dg else None, tests=[dict(key=q["key"], name=q["name"], state=q["state"]) for q in t["tests"]] if t and t["digest"] == dg else []))
+    store.update(pid, fn)
+    return _lay_state(pid, store.load(pid))
+
+
+def _saved(p, i):
+    s = next((x for x in p.get("layouts", []) if x["id"] == i), None)
+    if not s:
+        raise KeyError("保存した案がありません")
+    return s
+
+
+@app.delete("/api/p/{pid}/layout/save/{i}")
+def layout_del(pid: str, i: str):
+    store.update(pid, lambda p: p["layouts"].remove(_saved(p, i)))
+    return _lay_state(pid, store.load(pid))
+
+
+@app.post("/api/p/{pid}/layout/adopt")
+async def layout_adopt(pid: str):
+    """検討中の案を設計に採用する（図面・全体図・計装図に反映される。元に戻せる）"""
+    p = store.load(pid)
+    lay = _draft(p)["lay"]
+    q = store.mutate(pid, "配置案を採用" if lay.get("mv") or lay.get("sp") or lay.get("fx") else "標準の配置に戻す", lambda x: x.update(layout=lay))
+    store.update(pid, lambda x: x.update(draft=None))
+    return store.view(q)
+
+
 @app.post("/api/p/{pid}/pack")
 def pack(pid: str, b: dict = Body(...)):
     p = store.load(pid)

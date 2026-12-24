@@ -37,6 +37,41 @@ def sample(v, t, sp=SP):
     return p[i]
 
 
+def _run(type_, v):
+    """管・線の中心線の点と、長さで重み付けした重心"""
+    if type_ == "line":
+        P = [np.array(q, float) for q in v["path"]]
+        seg = REGISTRY["line"].seg(v)[0]
+        q = np.vstack([np.linspace(s[1], s[2], max(2, int(np.linalg.norm(s[2] - s[1]) / SP) + 2)) if s[0] == "L" else np.array([s[1], s[2], s[3]]) for s in seg])
+    else:
+        P = [np.array(q, float) for q in v["path"]]
+        q = seg_points(P, SP)[0]
+    d = np.linalg.norm(np.diff(q, axis=0), axis=1)
+    return q, ((q[1:] + q[:-1]) / 2 * d[:, None]).sum(0) / max(d.sum(), 1e-9), float(d.sum())
+
+
+@functools.lru_cache(2048)
+def _tube(js):
+    """配管の表面の点。CAD の形状を作らず、中心線の周りに置く（引き直しのたびに形が変わるため）"""
+    from ..standards import PIPE, flange
+    v = json.loads(js)
+    q, _, _ = _run("line", v)
+    r, a = PIPE[int(v["dn"])][0] / 2, np.arange(12) * np.pi / 6
+    u = np.gradient(q, axis=0)
+    u /= np.maximum(np.linalg.norm(u, axis=1), 1e-9)[:, None]
+    k = np.where(np.abs(u[:, 2:3]) < .9, np.array([[0, 0, 1.0]]), np.array([[1.0, 0, 0]]))
+    x = np.cross(k, u)
+    x /= np.linalg.norm(x, axis=1)[:, None]
+    y = np.cross(u, x)
+    ring = np.cos(a)[None, :, None] * x[:, None] + np.sin(a)[None, :, None] * y[:, None]
+    out = [(q[:, None] + r * ring).reshape(-1, 3)]
+    for i, e, sg in ((0, v["e1"], 1), (-1, v["e2"], -1)):
+        if e not in ("なし", "溶接"):
+            fo, tf = flange(v["dn"], e)[0], flange(v["dn"], e)[4]
+            out += [q[i] + sg * h * u[i] + fo / 2 * f * ring[i] for h in (0, tf) for f in (1, .85)]
+    return np.vstack(out)
+
+
 @functools.lru_cache(2048)
 def _cloud(type_, js):
     from ..geom import mesh_of
@@ -46,7 +81,7 @@ def _cloud(type_, js):
 
 def cloud(type_, v):
     """部品座標の表面点"""
-    return _cloud(type_, _js(v))
+    return _tube(_js(v)) if type_ == "line" else _cloud(type_, _js(v))
 
 
 def to_world(pl, p):
@@ -58,6 +93,13 @@ def to_world(pl, p):
 def _inertia(type_, js, mat):
     from ..geom import MASS_FACTOR, mesh_of
     v = json.loads(js)
+    if type_ == "line":                                                  # 寸法の式で求める（CAD との差は試験で確認）
+        from .catalog import body
+        q, c, _ = _run(type_, v)
+        return body(type_, v, mat).mass, tuple(map(float, c)), (*q.min(0).tolist(), *q.max(0).tolist())
+    if type_ == "cable":
+        q, c, L = _run(type_, v)
+        return np.pi / 4 * v["od"] ** 2 * L * v["n"] * MATERIALS[mat]["rho"] * 1e-9 * REGISTRY[type_].mass_factor(REGISTRY[type_].clean(v)), tuple(map(float, c)), (*q.min(0).tolist(), *q.max(0).tolist())
     m = mesh_of(type_, v)
     q = m["v"].astype(float)[m["t"]]
     d = np.einsum("ij,ij->i", q[:, 0], np.cross(q[:, 1], q[:, 2])) / 6
@@ -69,7 +111,7 @@ def _inertia(type_, js, mat):
 
 
 def inertia(type_, v, mat=None):
-    """(質量 kg, 重心（部品座標）, 外接箱)。質量は画面に出る値（CAD の体積から求めた値）と同じ"""
+    """(質量 kg, 重心（部品座標）, 外接箱)。配管とケーブルは寸法の式、ほかは画面に出る値（CAD の体積から求めた値）と同じ"""
     return _inertia(type_, _js(v), mat or REGISTRY[type_].material)
 
 

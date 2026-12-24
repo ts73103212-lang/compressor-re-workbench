@@ -95,8 +95,8 @@ def excite(kind, V, op):
 
 
 # ---- 判定の本体 ----
-def evaluate(ref, V, op, materials=None, ref0=None, V0=None, clash=True, prog=lambda f, s: None):
-    """配置を判定する。ref0, V0: 比べる元の配置（変わった部品を知るため）。戻り: dict(items, count, parts, perf, ...)"""
+def evaluate(ref, V, op, materials=None, ref0=None, V0=None, clash="exact", prog=lambda f, s: None):
+    """配置を判定する。clash: exact=重なりを正確に、fast=概算、False=調べない。ref0, V0: 比べる元の配置（変わった部品を知るため）。戻り: dict(items, count, parts, perf, ...)"""
     materials = materials or {}
     U = get_unit(ref)
     kind = U.spec["kind"]
@@ -119,7 +119,7 @@ def evaluate(ref, V, op, materials=None, ref0=None, V0=None, clash=True, prog=la
     puls = _pulse(B, net, V, st, op, kind, r0)
     perf = _loss(B, net, V, st, op, kind, r0)
     prog(.5, "すきまと保守空間を調べています")
-    _gap(B, U, V, pl, changed, clash, ref, prog)
+    _gap(B, U, V, pl, changed, clash, ref, prog, None if ref0 is None else (get_unit(ref0).place(V0), V0))
     _keep(B, U, V, pl)
     cg = _cog(B, U, V, pl, materials, changed)
     n = {s: sum(q["state"] == s for q in B.items) for s in ("ok", "warn", "ng", "na")}
@@ -348,44 +348,125 @@ def _loss(B, net, V, st, op, kind, r0):
 SMALL = {"cable", "tubing", "gauge", "thermo"}
 
 
+def _within(P, v, t):
+    """点 P のうち、閉じたメッシュの内側にある物（+X 方向の交差回数）"""
+    q = v[t]
+    k = (q[:, :, 0].max(1) > P[:, 0].min()) & np.all(q[:, :, 1:].min(1) <= P[:, 1:].max(0), axis=1) & np.all(q[:, :, 1:].max(1) >= P[:, 1:].min(0), axis=1)
+    q = q[k]
+    if not len(q):
+        return np.zeros(len(P), bool)
+    a, b, c = q[:, 0], q[:, 1], q[:, 2]
+    n = np.zeros(len(P), int)
+    for i in range(0, len(P), 128):
+        y, z = P[i:i + 128, 1][:, None], P[i:i + 128, 2][:, None]
+        f = lambda u, w: (u[:, 1] - y) * (w[:, 2] - z) - (u[:, 2] - z) * (w[:, 1] - y)
+        A, B_, C = f(b, c), f(c, a), f(a, b)
+        S = A + B_ + C
+        h = ((A > 0) & (B_ > 0) & (C > 0)) | ((A < 0) & (B_ < 0) & (C < 0))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            x = (a[:, 0] * A + b[:, 0] * B_ + c[:, 0] * C) / S
+        n[i:i + 128] = (h & (x > P[i:i + 128, 0][:, None])).sum(1)
+    return n % 2 == 1
+
+
+def rough(A, B, n=9):
+    """2 つのメッシュの重なり体積の概算 cm³（重なった箱の中に点を並べて数える）"""
+    lo, hi = np.maximum(A[0].min(0), B[0].min(0)), np.minimum(A[0].max(0), B[0].max(0))
+    if np.any(hi - lo <= 0):
+        return 0.0
+    g = (np.stack(np.meshgrid(*[np.arange(n)] * 3, indexing="ij"), -1).reshape(-1, 3) + .5) / n + 1e-4 * np.array((1, 1.7, 2.3))
+    P = lo + g * (hi - lo)
+    k = _within(P, *A)
+    if not k.any():
+        return 0.0
+    k[k] = _within(P[k], *B)
+    return float(k.mean() * np.prod(hi - lo) / 1000)
+
+
+def pairs(ref, U, V, pl, c, jn, exact=True):
+    """重なりのある組 [(a, b, cm³, 概算か)]。大きな重なりは点で数え、小さい物だけ形状どうしの共通部分を計算する"""
+    from ..geom import mesh_of
+    from ..tasks import _inside, _pairs, _touch
+    ty = {q[0]: q[1] for q in U.parts}
+    M, out, fine = {}, [], []
+
+    def mesh(i):
+        if i not in M:
+            q = mesh_of(ty[i], V[i])
+            M[i] = to_world(pl[i], q["v"]), q["t"]
+        return M[i]
+    for a, b in c:
+        A, D = mesh(a), mesh(b)
+        j = frozenset((a, b)) in jn
+        box = np.maximum(A[0].min(0), D[0].min(0)), np.minimum(A[0].max(0), D[0].max(0))
+        if j and np.prod(np.maximum(box[1] - box[0], 0)) < 6e4:           # 継手どうしの食い込みは 60 cm³ まで正常
+            continue
+        if not _touch(A, D, box) and not _inside(D[0][0], *A) and not _inside(A[0][0], *D):
+            continue
+        v = rough(A, D)
+        if v > (60 if j else 5):
+            out.append((a, b, v, True))
+        elif not j:
+            fine.append((a, b)) if exact else v > 1 and out.append((a, b, v, True))
+    return out + [(a, b, v, False) for a, b, v in (_pairs(ref, V, fine) if fine else []) if v > 1]
+
+
 def _part(ty, V, pl, m, o, mv):
     """部品 m を軸方向にずらして o から離す最小の量 → (軸, mm)。5 mm 以上の余裕を含む"""
     from ..geom import mesh_of
     from ..tasks import _inside, _touch
     A, C = ((to_world(pl[i], q["v"]), q["t"]) for i in (m, o) for q in [mesh_of(ty[i], V[i])])
     best = None
+
+    def free(k, d):
+        W = A[0] + d * np.eye(3)[k]
+        box = np.maximum(W.min(0), C[0].min(0)) - 5, np.minimum(W.max(0), C[0].max(0)) + 5
+        return np.any(box[0] > box[1]) or not _touch((W, A[1]), C, box) and not _inside(C[0][0], W, A[1]) and not _inside(W[0], *C)
     for k in range(2 if m in mv else 3):
         for sg in (1, -1):
-            for d in range(10, 410, 10):
-                if best and d >= abs(best[1]):
+            lo, hi = 0, 20
+            while hi <= 640 and (not best or lo < abs(best[1])) and not free(k, sg * hi):
+                lo, hi = hi, hi * 2
+            if hi > 640 or best and lo >= abs(best[1]):
+                continue
+            while hi - lo > 10:                                          # 2 分して 10 mm 刻みまで詰める
+                c = (lo + hi) // 20 * 10
+                if c in (lo, hi):
                     break
-                W = A[0] + sg * d * np.eye(3)[k]
-                box = np.maximum(W.min(0), C[0].min(0)) - 5, np.minimum(W.max(0), C[0].max(0)) + 5
-                if np.any(box[0] > box[1]) or not _touch((W, A[1]), C, box) and not _inside(C[0][0], W, A[1]) and not _inside(W[0], *C):
-                    best = (k, sg * d)
-                    break
+                lo, hi = (lo, c) if free(k, sg * c) else (c, hi)
+            if not best or hi < abs(best[1]):
+                best = (k, sg * hi)
     return best
 
 
-def _gap(B, U, V, pl, changed, clash, ref, prog):
+def _gap(B, U, V, pl, changed, clash, ref, prog, old=None):
     """動いた物どうし・動いた物と他の部品の重なり"""
     nm, ty = B.names, {q[0]: q[1] for q in U.parts}
     if not changed:
         B.add("干渉・すきま", "na", "部品どうしの重なり", "元の配置から動かした物がないため、ここでは調べていません", fix="全部品の重なりは「部品・組立」の干渉の確認で調べられます")
         return
-    if not clash:
-        return
-    from ..tasks import _bbox, _pairs
+    from ..tasks import _bbox
     from ..parts.unit import matrix
     bb = {i: _bbox(t, V[i], matrix(pl[i])) for i, t, *_ in U.parts}
     ids = [q[0] for q in U.parts]
     jn = U.joined(V)
     big = lambda i: ty[i] not in ("base",)
     c = [(a, b) for k, a in enumerate(ids) for b in ids[k + 1:] if (a in changed or b in changed) and np.all(bb[a][0] <= bb[b][1]) and np.all(bb[b][0] <= bb[a][1])]
+    n0 = len(c)
+    if old:                                                              # 一緒に動いただけの組は、元の配置と同じ関係なので省く
+        p0, v0 = old
+        kin = lambda i: i in p0 and V[i] == v0.get(i)
+        M = {i: matrix(pl[i]) for i, *_ in U.parts}
+        M0 = {i: matrix(q) for i, q in p0.items()}
+        rel = lambda Q, a, b: np.linalg.solve(Q[a], Q[b])
+        c = [(a, b) for a, b in c if not (kin(a) and kin(b) and np.allclose(rel(M, a, b), rel(M0, a, b), atol=.02))]
+    if not clash:                                                        # 探索の途中: 動かした機器と大きな物だけを見る
+        h = ("vessel", "hx", "panel", "motor", "gearbox", "screw_casing", "volute", "cylinder", "crankcase", "frame", "coupling", "bottle", "distpiece", "jbox", "tray", "valve")
+        c = [q for q in c if (q[0] in U.mv or q[1] in U.mv) and ty[q[0]] in h and ty[q[1]] in h]
     prog(.6, f"部品どうしの重なりを調べています（{len(c)} 組）")
-    hit = [(a, b, v) for a, b, v in _pairs(ref, V, c) if v > (60 if frozenset((a, b)) in jn else 1)]
+    hit = pairs(ref, U, V, pl, c, jn, clash == "exact")
     nq = 0
-    for a, b, v in sorted(hit, key=lambda q: -q[2])[:40]:
+    for a, b, v, est in sorted(hit, key=lambda q: -q[2])[:40]:
         lo, hi = np.maximum(bb[a][0], bb[b][0]), np.minimum(bb[a][1], bb[b][1])
         e = hi - lo
         soft = ty[a] in SMALL or ty[b] in SMALL
@@ -393,12 +474,12 @@ def _gap(B, U, V, pl, changed, clash, ref, prog):
             fx = "計器の導圧管と電線は、据付の時に現物に合わせて通し直せます"
         else:
             m = a if a in U.mv or b not in U.mv and a in changed else b
-            q = _part(ty, V, pl, m, b if m == a else a, U.mv) if nq < 10 else None
+            q = _part(ty, V, pl, m, b if m == a else a, U.mv) if nq < 8 and clash == "exact" else None
             nq += 1
             fx = f"「{nm[m]}」を {'XYZ'[q[0]]} 方向へ {q[1]:+.0f} mm ずらすと離れます" if q else f"「{nm[m]}」か「{nm[b if m == a else a]}」の位置を変えてください"
-        B.add("干渉・すきま", "warn" if soft else "ng", f"{nm[a]} と {nm[b]} の重なり", f"{v:.1f} cm³ 重なっています", a if a in changed else b, _r(v), 1 if frozenset((a, b)) not in jn else 60, "cm³", fx, (lo + hi) / 2, also=[b if a in changed else a])
+        B.add("干渉・すきま", "warn" if soft else "ng", f"{nm[a]} と {nm[b]} の重なり", ("約 " if est else "") + f"{v:.0f} cm³ 重なっています", a if a in changed else b, _r(v), 1 if frozenset((a, b)) not in jn else 60, "cm³", fx, (lo + hi) / 2, also=[b if a in changed else a])
     if not hit:
-        B.add("干渉・すきま", "ok", "部品どうしの重なり", f"動いた部品 {len([i for i in changed if big(i)])} 点を含む {len(c)} 組を調べ、重なりはありません")
+        B.add("干渉・すきま", "ok", "部品どうしの重なり", f"動いた部品 {len([i for i in changed if big(i)])} 点を含む {len(c)} 組を調べ、重なりはありません" + (f"。位置の関係が元と同じ {n0 - len(c)} 組は省きました" if n0 > len(c) else ""))
     # 機器どうしの通路
     tr = {}
     solid = [i for i in ids if ty[i] in ("vessel", "hx", "panel", "motor", "gearbox", "screw_casing", "volute", "cylinder", "crankcase", "frame", "stairs", "steelframe", "enclosure")]

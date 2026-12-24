@@ -8,7 +8,7 @@ from .standards import MATERIALS
 
 ROOT = Path(os.environ.get("CRWB_DATA", Path.home() / ".crwb"))
 PROJ = ROOT / "projects"
-DESIGN = ("values", "meta", "unlocked", "op", "materials", "extra", "off")
+DESIGN = ("values", "meta", "unlocked", "op", "materials", "extra", "off", "layout")
 _lock = threading.RLock()
 
 
@@ -36,15 +36,16 @@ def load(pid):
 
 
 def _compat(p):
-    """以前の版で保存したデータに無い項目を補う。extra=追加部品、off=外した標準付属品"""
+    """以前の版で保存したデータに無い項目を補う。extra=追加部品、off=外した標準付属品、layout=採用した配置案"""
     p.setdefault("extra", [])
     p.setdefault("off", [])
+    p.setdefault("layout", {})
     return p
 
 
 def uref(p):
     """構成を表す文字列（unit.get_unit に渡す）"""
-    return make_ref(p["unit"], p["extra"], p["off"])
+    return make_ref(p["unit"], p["extra"], p["off"], {k: v for k, v in p["layout"].items() if k != "fx"})
 
 
 def unit_of(p):
@@ -78,7 +79,7 @@ def create(name, unit, info=None):
     d = PROJ / pid
     (d / "files").mkdir(parents=True)
     (d / "revs").mkdir()
-    p = dict(id=pid, name=name, unit=unit, created=now(), modified=now(), rev="0", revs=[], values={}, meta={}, unlocked={}, op={k: v for k, v in U.spec.items() if k != "kind"}, materials={}, extra=[], off=[],
+    p = dict(id=pid, name=name, unit=unit, created=now(), modified=now(), rev="0", revs=[], values={}, meta={}, unlocked={}, op={k: v for k, v in U.spec.items() if k != "kind"}, materials={}, extra=[], off=[], layout={},
              photos=[], evidence={}, drawings={}, clouds={}, results={}, info=dict(no="", customer="", drawn="", checked="", approved="", **(info or {})))
     _write(d / "project.json", p)
     _write(d / "hist.json", dict(i=0, s=[dict(label="作成", d=design(p))]))
@@ -119,6 +120,7 @@ def mutate(pid, label, fn):
         for i, m in p["materials"].items():
             if m not in MATERIALS:
                 raise ValueError("材質が不明です")
+        settle(p)
         solve(p)
         f = pdir(pid) / "hist.json"
         h = json.loads(f.read_text(encoding="utf-8"))
@@ -130,6 +132,67 @@ def mutate(pid, label, fn):
             _write(f, h)
         save(p)
         return p
+
+
+def settle(p):
+    """採用した配置がある時、寸法や部品の変更で配管の経路が成り立たなくなったら引き直す（機器との当たりは「配置検討」で確かめる）"""
+    L = p["layout"]
+    if not L.get("mv") and not L.get("rt"):
+        return
+    from .layout import route
+    from .parts.unit import _solve
+    try:
+        U = unit_of(p)
+        V, _ = _solve(U, p["values"], p["unlocked"])
+        if not any(route.fault(P, dn, e, d) for P, dn, e, d in route.lines_of(U, V).values()):
+            return
+    except (ValueError, KeyError, IndexError):
+        pass
+    p["layout"], _ = route.refresh(p, L, space=False)
+
+
+def layout_of(p, b):
+    """画面から来た配置案を検査して整える"""
+    import math
+    U = get_unit(p["unit"])
+    ids = {q[0]: q[1] for q in unit_of(p).parts}
+
+    def nums(q, n, lim):
+        try:
+            q = [float(x) for x in q]
+        except (TypeError, ValueError):
+            raise ValueError("移動量は数値で入力してください")
+        if len(q) != n or not all(math.isfinite(x) and abs(x) <= lim for x in q):
+            raise ValueError(f"移動量は ±{lim:g} mm 以内の数値で入力してください")
+        return q
+    out = dict(mv={}, rt={}, sp=[], fx={})
+    for i, m in (b.get("mv") or {}).items():
+        if i not in U.base.movable:
+            raise ValueError("この機器は動かせません")
+        m = nums(m, 4, 10000)
+        m[3] = m[3] % 360
+        if m[3] % 90:
+            raise ValueError("回転は 90° 刻みで指定してください")
+        if any(m):
+            out["mv"][i] = [round(x, 1) + 0.0 for x in m]
+    for a in (b.get("sp") or [])[:60]:
+        if not isinstance(a, (list, tuple)) or len(a) != 2 or a[0] not in ids:
+            raise ValueError("支持を付ける配管がありません")
+        out["sp"].append([a[0], round(min(max(nums([a[1]], 1, 1)[0], 0), 1), 4)])
+    for i, P in (b.get("fx") or {}).items():
+        if len(P) > 30:
+            raise ValueError("経路の点が多すぎます")
+        out["fx"][i] = [nums(q, 3, 30000) for q in P]
+    return out
+
+
+def with_layout(p, lay):
+    return dict(p, layout=copy.deepcopy(lay))
+
+
+def lay_digest(p, lay):
+    """検証と模擬運転の結果が、どの配置・設計に対するものかの印"""
+    return digest(lay.get("mv"), lay.get("rt"), lay.get("sp"), p["values"], p["unlocked"], p["op"], p["materials"], p["extra"], p["off"])
 
 
 def update(pid, fn):
@@ -215,6 +278,12 @@ def rev_diff(pid, a, b=None):
                 out.append(dict(part=nm, iid=i, key=q.key, label=q.label, unit=q.unit, a=x, b=y))
         if material(A, i) != material(B, i):
             out.append(dict(part=nm, iid=i, key="material", label="材質", unit="", a=material(A, i), b=material(B, i)))
+    st = {q[0]: q[2] for q in get_unit(p["unit"]).parts}
+    ma, mb = A["layout"].get("mv") or {}, B["layout"].get("mv") or {}
+    say = lambda m: "標準の位置" if not m else f"X {m[0]:+g}、Y {m[1]:+g}、Z {m[2]:+g} mm、{m[3]:g}° 回転"
+    for i in sorted(set(ma) | set(mb)):
+        if ma.get(i) != mb.get(i):
+            out.append(dict(part=st.get(i, i), iid=i, key="layout", label="配置", unit="", a=say(ma.get(i)), b=say(mb.get(i))))
     from .perf.gas import GASES
     from .report import OPL, OPU
     g = lambda k, x: GASES[x][0] if k == "gas" and x in GASES else x

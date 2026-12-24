@@ -444,7 +444,7 @@ class Assembly:
         s.base, s.off = base, frozenset(off)
         s.type, s.name, s.desc, s.spec = base.type, base.name, base.desc, base.spec
         s.core = [q[0] for q in base.parts]
-        s.swapped = [q for i, L in base.swap.items() if i in s.mv for q in L]
+        s.swapped = [q for i, L in base.swap.items() if i in s.mv or any(k in s.lay["rt"] for k in L) for q in L]
         s.parts = [(i, "line", nm, {k: v for k, v in dict(dn=ov.get("dn", 80), e1=ov.get("ends", "10K"), e2=ov.get("ends", "10K")).items()}) if i in s.swapped else (i, t, nm, ov) for i, t, nm, ov in base.parts]
         s.fit, s.extra = None, {e["iid"]: e for e in extra}
         s.std = []                                                       # 標準付属品 (iid, 種別, 名称)
@@ -524,7 +524,7 @@ def _solve(U, values, unlocked):
         for p in c.params:
             V[iid][p.key] = p.coerce(V[iid][p.key]) if p.kind != "float" else float(V[iid][p.key])
     linked = {}
-    for _ in range(5 if U.mv else 3):
+    for _ in range(5 if U.mv or U.swapped else 3):
         L = U.links(V)
         for iid, d in L.items():
             for k, x in d.items():

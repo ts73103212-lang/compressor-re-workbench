@@ -199,14 +199,31 @@ def lines_of(U, V):
     return out
 
 
+def heal(P, d):
+    """両端が動いた後の折れ線を、直角を保ったまま端に合わせる。P: 点列（両端は新しい位置）、d: 両端で配管が出る向き"""
+    P = [np.array(q, float) for q in P]
+    for Q, u in ((P, d[0]), (P[::-1], d[1])):
+        ax = int(np.argmax(np.abs(u)))
+        for k in range(1, len(Q) - 1):
+            dl = Q[k - 1] - Q[k]
+            if k > 1:
+                ax = int(np.argmax(np.abs(old[1] - old[0])))
+            old = Q[k].copy(), Q[k + 1].copy()
+            dl[ax] = 0
+            if np.abs(dl).max() < .05:
+                break
+            Q[k] += dl
+    return P
+
+
 def refresh(p, lay, space=True):
-    """配置案 lay（mv と sp）に対して、引き直す配管の経路 rt を決める。
+    """配置案 lay（mv, sp, fx）に対して、引き直す配管の経路 rt を決める。fx: 利用者が決めた経路 {配管: 途中の点列}（そのまま使う）
     p: プロジェクト（unit, extra, off, values, unlocked）。戻り: (新しい lay, 引き直した配管の一覧)"""
-    lay = {"mv": {i: m for i, m in (lay.get("mv") or {}).items() if any(m)}, "rt": {}, "sp": list(lay.get("sp") or [])}
-    if not lay["mv"]:
+    lay = {"mv": {i: m for i, m in (lay.get("mv") or {}).items() if any(m)}, "rt": {}, "sp": list(lay.get("sp") or []), "fx": dict(lay.get("fx") or {})}
+    if not lay["mv"] and not lay["fx"]:
         return lay, []
     U0 = get_unit(make_ref(p["unit"], p["extra"], p["off"]))
-    U = get_unit(make_ref(p["unit"], p["extra"], p["off"], dict(mv=lay["mv"])))
+    U = get_unit(make_ref(p["unit"], p["extra"], p["off"], dict(mv=lay["mv"], rt=lay["fx"])))
     V0, _ = _solve(U0, p["values"], p["unlocked"])
     V, _ = _solve(U, p["values"], p["unlocked"])
     L0, L = lines_of(U0, V0), lines_of(U, V)
@@ -234,6 +251,25 @@ def refresh(p, lay, space=True):
     nm = {q[0]: q[2] for q in U.parts}
     todo.sort(key=lambda q: -q[2])                                       # 太い配管から決める
     done = {}
+    for i, mid in list(lay["fx"].items()):                               # 利用者が決めた経路
+        if i not in L:
+            lay["fx"].pop(i)
+            continue
+        P, dn, e, d = L[i]
+        Q = tidy(heal(P, d))
+        w = fault(Q, dn, e, d)
+        if w:
+            lay["fx"].pop(i)
+            log.append(dict(iid=i, name=nm[i], why=f"決めた経路が成り立たなくなりました（{w}）", gap=None, ok=False, drop=True))
+            continue
+        todo = [q for q in todo if q[0] != i]
+        sp = sp and sp.without(i)
+        g = sp.clear(Q, dn, tuple(stub(dn, q) * .8 for q in e)) if sp else 1e3
+        lay["rt"][i] = lay["fx"][i] = [[float(round(x, 1)) + 0.0 for x in q] for q in Q[1:-1]]
+        log.append(dict(iid=i, name=nm[i], why="決めた経路を使います", gap=round(float(g), 0), ok=bool(g >= OKGAP), fixed=True))
+        done[i] = 1
+        if sp:
+            sp.add(Q, dn, i)
     while todo:
         i, P, dn, e, d, why = todo.pop(0)
         r = find(P[0], P[-1], *d, dn, e, sp, avoid=keep)
@@ -257,4 +293,33 @@ def refresh(p, lay, space=True):
     return lay, log
 
 
-__all__ = ["refresh", "find", "Space", "fault", "REGISTRY"]
+def options(p, lay, iid, n=6):
+    """配管 iid の別の経路の候補（短い順、互いに 60 mm 以上違うもの）。[dict(mid, L, gap, bends)]"""
+    U = get_unit(make_ref(p["unit"], p["extra"], p["off"], dict(mv=lay.get("mv") or {}, rt=({iid: []} if iid in sum(get_unit(p["unit"]).base.swap.values(), ()) else {}) | (lay.get("rt") or {}))))
+    V, _ = _solve(U, p["values"], p["unlocked"])
+    L = lines_of(U, V)
+    if iid not in L:
+        raise ValueError("この配管の経路は変えられません。機器に直付けの配管か、付属配管ではない部品です")
+    pl = U.place(V)
+    sp = Space(U, V, pl)
+    for i, (P, dn, *_) in L.items():
+        if i != iid:
+            sp.add(P, dn, i)
+    P, dn, e, d = L[iid]
+    a, b = P[0], P[-1]
+    skip = tuple(stub(dn, q) * .8 for q in e)
+    out = []
+    for _, Q in candidates(a, b, *d, dn, e, (np.minimum(a, b), np.maximum(a, b)))[:500]:
+        g = sp.clear(Q, dn, skip)
+        if g < OKGAP:
+            continue
+        q = seg_points(Q, 40)[0]
+        if any(max(cKDTree(q).query(o["q"])[0].max(), cKDTree(o["q"]).query(q)[0].max()) < 60 for o in out):
+            continue
+        out.append(dict(q=q, mid=[[float(round(x, 1)) + 0.0 for x in k] for k in Q[1:-1]], L=float(sum(np.linalg.norm(y - x) for x, y in zip(Q, Q[1:]))), gap=float(g), bends=len(Q) - 2))
+        if len(out) >= n:
+            break
+    return [{k: v for k, v in o.items() if k != "q"} for o in out]
+
+
+__all__ = ["refresh", "find", "options", "heal", "Space", "fault", "REGISTRY"]

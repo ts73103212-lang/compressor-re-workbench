@@ -515,7 +515,7 @@ def fit_turbo(V, pl, lay=None):
     # --- 計装 ---
     dn = co["dn1"]
     xq, yq = L1[1][0], L1[1][1]
-    xa, xe = xq, L1[2][0]
+    xa, xe = xq, L1[min(2, len(L1) - 1)][0]
     te1 = f.thermo("te1", "温度計 TE-1（1段吐出）", (xa + (xe - xa) * .45, yq, z1), Z, mY, dn, ("l_d1",))
     f.gauge("pg1", "圧力計 PI-1（1段吐出）", (xa + (xe - xa) * .62, yq, z1), Z, mY, dn, .4, ("l_d1",))
     f.gauge("pg2", "圧力計 PI-2（送出）", (e[0], e[1] - 150, z2), Z, X, D2, 1.0, ("l_out",))
