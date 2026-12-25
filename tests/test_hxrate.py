@@ -271,3 +271,31 @@ def test_none_for_standard():
     from crwb.parts.unit import get_unit, resolve
     for u in ("unit_screw", "unit_turbo", "unit_recip"):
         assert added.coolers(u, resolve(u, {})[0], {k: x for k, x in get_unit(u).spec.items() if k != "kind"}) == []
+
+
+def test_report():
+    """画面の一覧と報告書に、つないだ熱交換器の能力、つながっていない物の理由、公式の強度（管板・サドル）が載る"""
+    from fastapi.testclient import TestClient
+    from crwb import report, store
+    from crwb.app import app
+    with TestClient(app) as c:
+        pid = c.post("/api/projects", json=dict(name="試験", unit="unit_screw")).json()["id"]
+        for t, nm, v, pl in (("pfhx", "後置冷却器", dict(dn1=80), dict(p=[-500.7, -95.1, 1472.5], rot=180)), ("utube", "予備冷却器", {}, dict(p=[0, 3200, 0]))):
+            assert c.post(f"/api/p/{pid}/parts", json=dict(op="add", type=t, name=nm, values=v, place=pl)).status_code == 200
+        L = {q["name"]: q for q in c.get(f"/api/p/{pid}/hx").json()["items"]}
+    assert L["後置冷却器"]["r"]["T2"] > 32 and L["予備冷却器"]["state"] == "na"
+    B = report.collect(store.view(store.load(pid)), lambda *a: [])["blocks"]
+    T = {b[1]: b[3] for b in B if b[0] == "table"}
+    assert T["熱交換器の能力"][0][0] == "後置冷却器"
+    assert any(b[0] == "p" and "予備冷却器" in b[1] and "判定できません" in b[1] and "つながっていない" in b[1] for b in B)
+    assert {"管板の必要板厚（曲げ）", "サドル支持 端部の円周曲げ"} <= {r[1] for r in T["公式による強度"]}
+    assert {r[0] for r in T["対象外の機器"]} >= {"後置冷却器", "予備冷却器"}
+
+
+def test_loads_extra():
+    """追加した部品の番号 x1・x2 を、1 段・2 段の圧力と取り違えない"""
+    from crwb.perf import system
+    r = dict(P=100, torque=1, rod=50, stages=[dict(p1=.1, p2=.3, rod_max=30, rod_min=-30), dict(p1=.3, p2=.9, rod_max=40, rod_min=-40)])
+    for k in ("turbo", "recip"):
+        assert {system.loads_for(k, r, dict(ps=.1, pd=1.0, rpm=100), i)["pd"] for i in ("x1", "x2", "x3")} == {1.0}
+        assert system.loads_for(k, r, dict(ps=.1, pd=1.0, rpm=100), "vol1")["pd"] == .3
