@@ -73,3 +73,9 @@ def enthalpy_T(gas, T1, p1, p2, dh):
 def normal_flow(gas, m):
     """質量流量[kg/s] → Nm3/h (0℃, 101.325 kPa, 理想気体)"""
     return m / (GASES[gas][1] / 1000) * 22.414e-3 * 3600
+
+
+def dp_gap(op, i):
+    """段間 i（0 から）の圧力損失の割合。dp_cool は全段間で同じ値か、段間ごとの列"""
+    d = op.get("dp_cool", .02)
+    return (d[i] if i < len(d) else .02) if isinstance(d, (list, tuple)) else d

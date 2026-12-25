@@ -93,7 +93,8 @@ def excite(kind, V, op):
     if kind == "screw":
         return [("回転数", n), ("回転数の 2 倍", 2 * n)], [("歯のかみ合い", n * V["male"]["z1"]), ("歯のかみ合いの 2 倍", 2 * n * V["male"]["z1"])]
     if kind == "turbo":
-        return [("電動機の回転数", 49.5), ("圧縮機の回転数", n)], [("翼の通過", n * V["imp1"]["Z"])]
+        im = [a for a, _ in system.turbo_stages(V)]
+        return [("電動機の回転数", 49.5), ("圧縮機の回転数", n), *(("3・4段の軸の回転数", n * r) for r in sorted({a.get("rr", 1.0) for a in im} - {1.0}))], [("翼の通過", n * im[0]["Z"])]
     return [("回転数", n), ("回転数の 2 倍", 2 * n)], [("吐出の脈動（回転数の 2 倍）", 2 * n)]
 
 
@@ -183,7 +184,7 @@ def _nocalc(B, net, st):
         c = REGISTRY[net.types[i]]
         if c.nocalc:
             B.add("応力", "na", f"{B.names[i]} の強度（対象外）", c.nocalc, i, fix="製造者の資料か、専用の計算で確かめてください")
-        if b.role == "cooler" and i != state.MAIN and (i, "S1") in st:
+        if b.role == "cooler" and i not in state.MAIN and (i, "S1") in st:
             B.add("圧力損失", "na", f"{B.names[i]} の冷却能力と水側の圧力損失", "追加した熱交換器の能力は計算していません。ガスの出口温度は運転条件の「冷却後温度」、油は 20 ℃ 下がると仮定し、冷却水量は 0 として扱っています。性能計算と模擬運転の温度には反映されません", i, fix="熱交換器の伝熱計算で、出口温度と水量を確かめてください")
 
 
@@ -295,20 +296,20 @@ def _pulse(B, net, V, st, op, kind, r):
         B.add("脈動", "na", "翼の通過による圧力変動", f"{ex[0][1]:.0f} Hz と高く、配管の長さに沿った 1 次元の計算では求められません", fix="騒音が問題になる場合は、メーカーの計算か実測で確かめてください")
     for n0, a in A.items():
         D = a["duct"]
-        nm = f"{B.names[n0[0]]} の{'吸込' if n0[1] == 'suc' else '吐出'}側"
+        stg, side = state.stage_of(n0)
+        nm = f"{B.names[n0[0]]} の{f'{stg}段 ' if n0[1] != side else ''}{'吸込' if side == 'suc' else '吐出'}側"
         f, _ = D.modes(12)
         rec = dict(iid=n0[0], port=n0[1], name=nm, modes=[round(float(x), 1) for x in f], ids=a["ids"])
         if kind == "recip":
-            stg = int(n0[0][-1])
             src = {}
             for e, k in a["src"].items():
-                src[k] = acoustic.recip_flow(V, op, r, int(e[0][-1]), e[1])[2]
+                src[k] = acoustic.recip_flow(V, op, r, *state.stage_of(e))[2]
             s = st[n0]
             c = G.props(op["gas"], round(s.T + 273.15, 1), round(s.p, 4))["a"]
             dn = net.nodes[n0].port.dn
             pk, cyl = [], []
             for h in range(1, 13):
-                p = np.abs(D.respond(h * n, {k: q[h] * (1 if e[1] == "dis" else -1) for (e, k), q in zip(a["src"].items(), src.values())}))
+                p = np.abs(D.respond(h * n, {k: q[h] * (1 if e[1][:3] == "dis" else -1) for (e, k), q in zip(a["src"].items(), src.values())}))
                 ln = sorted({k for q in D.E if net.types.get(q[6]) in ("line", "pipe") for k in q[:2]}) or range(D.n)
                 x = 2 * float(p[ln].max()) / (s.p * 1e6) * 100
                 pk.append(dict(h=h, f=h * n, pp=x, lim=acoustic.api618_limit(s.p, dn, h * n, c)))
@@ -331,7 +332,7 @@ def _loss(B, net, V, st, op, kind, r0):
     g = flow.legs(D)
     q, dpi = flow.corrected(kind, op, D)
     if dpi and kind != "screw":                                          # 段間: 冷却器の損失に配管の分を足す
-        q["dp_cool"] = op.get("dp_cool", .02) + dpi / r0["stages"][0]["p2"]
+        q["dp_cool"] = flow.gaps(op, D, r0["stages"])
     try:
         r = system.run(kind, V, q)
         dm, dP = r["m"] / r0["m"] - 1, r["P"] / r0["P"] - 1
@@ -344,7 +345,7 @@ def _loss(B, net, V, st, op, kind, r0):
     for (leg, k), o in sorted(g.items()):
         if o["dp"] < 1e-3:
             continue
-        base = {"吸込": op["ps"] * 1000, "吐出": op["pd"] * 1000, "段間": (r0["stages"][0]["p2"] if r0.get("stages") else 1) * 1000, "油": (op["pd"] - op["ps"]) * 1000, "冷却水": state.WATER_P * 1000 - 101.3}[leg]
+        base = {"吸込": op["ps"] * 1000, "吐出": op["pd"] * 1000, "段間": (r0["stages"][min(k, max(len(r0["stages"]) - 1, 1)) - 1]["p2"] if r0.get("stages") else 1) * 1000, "油": (op["pd"] - op["ps"]) * 1000, "冷却水": state.WATER_P * 1000 - 101.3}[leg]
         x = o["dp"] / base * 100
         lim = {"吸込": 1.5, "吐出": 2.0, "段間": 2.0, "油": 25.0, "冷却水": 15.0}[leg]
         w = max((d for d in D if (d["leg"], d["stage"]) == (leg, k)), key=lambda d: d["dp"])

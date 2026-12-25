@@ -164,7 +164,7 @@ const calc = async () => S.calc ||= await get(U('calc.json')).catch(() => ({ per
 const none = (t, w) => [h('h2', null, t), h('p', null, h('b', null, '未計算　'), w)];
 const st = s => h('span.st.' + s, null, { ok: '✓ 適合', warn: '! 注意', ng: '✕ 不適合' }[s] || s);
 const big = L => h('div.big', null, L.filter(Boolean).map(([t, v, u, s]) => h('div', null, h('span', null, t), h('b', null, v, h('small', null, u)), s && h('span', null, s))));
-const OP = [['gas', 'ガス', ''], ['ps', '吸込圧力', 'MPa(abs)'], ['pd', '吐出圧力', 'MPa(abs)'], ['ts', '吸込温度', '℃'], ['q_req', '要求風量', 'm³/min'], ['rpm', '回転数', 'rpm'], ['power_rated', '電動機定格', 'kW'], ['t_cool', '中間冷却後温度', '℃']];
+const OP = [['gas', 'ガス', ''], ['ps', '吸込圧力', 'MPa(abs)'], ['pd', '吐出圧力', 'MPa(abs)'], ['ts', '吸込温度', '℃'], ['q_req', '要求風量', 'm³/min'], ['rpm', '回転数', 'rpm'], ['power_rated', '電動機定格', 'kW'], ['t_cool', '冷却後温度', '℃']];
 function perf(c) {
   const r = c.perf, o = c.op; if (r.none) return none('性能', r.none); const sw = c.sweep, tb = sw?.type === 'turbo', L = (sw?.lines || []).filter(l => l.pts.length), q0 = r.q, pd = r.pd ?? o.pd;
   const ser = (x, y, k = 1) => L.map((l, i) => ({ name: `${Math.round(l.speed * 100)}%`, c: `var(--s${Math.min(i, 3) + 1})`, main: Math.abs(l.speed - 1) < 1e-6, pts: l.pts.map(p => [p[x], p[y] * k]).sort((a, b) => a[0] - b[0]) }));

@@ -89,6 +89,8 @@ def from_unit(kind, V, op, k_brg=None):
     from ..core import build_shape, REGISTRY
     from ..standards import MATERIALS
     st = MATERIALS["SCM440(調質)"]
+    if "comp" in V:
+        raise ValueError("圧縮機本体の軸の寸法が部品に無いため、危険速度は判定できません")
     if kind == "screw":
         from ..parts.profile import rotor_profiles
         m = V["male"]

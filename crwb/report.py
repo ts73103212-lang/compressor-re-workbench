@@ -8,7 +8,7 @@ from .perf.gas import GASES
 
 FONT = "Meiryo UI"
 ST = {"ok": "適合", "warn": "注意", "ng": "不適合", "none": "—"}
-OPL = dict(gas="ガス", ps="吸込圧力", pd="吐出圧力", ts="吸込温度", q_req="要求風量", rpm="回転数", power_rated="電動機定格", oil="油冷", r_load="昇圧に占める管路抵抗の割合", t_cool="中間冷却後温度", vi="内部容積比", cal_q="風量の補正係数", cal_p="動力の補正係数", dt_room="室温上昇の許容", rod_allow="許容ロッド荷重")
+OPL = dict(gas="ガス", ps="吸込圧力", pd="吐出圧力", ts="吸込温度", q_req="要求風量", rpm="回転数", power_rated="電動機定格", oil="油冷", r_load="昇圧に占める管路抵抗の割合", t_cool="冷却後温度", vi="内部容積比", cal_q="風量の補正係数", cal_p="動力の補正係数", dt_room="室温上昇の許容", rod_allow="許容ロッド荷重")
 OPU = dict(ps="MPa(abs)", pd="MPa(abs)", ts="℃", q_req="m³/min", rpm="rpm", power_rated="kW", t_cool="℃", dt_room="℃", rod_allow="kN")
 
 
@@ -48,6 +48,10 @@ def collect(s, compare_rows):
         tb("計算結果", ("項目", "値", "単位"), ([("要求圧力で出せる風量(吸込状態)", n(f["q_at_pd"]), "m³/min"), ("運転点の風量(管路抵抗との交点)", n(f["q"]), "m³/min")] if f.get("q_at_pd") else [("吐出風量(吸込状態)", n(f["q"]), "m³/min")]) + [ ("吐出風量(標準状態)", n(f["q_n"], 0), "Nm³/h"), ("質量流量", n(f["m"], 4), "kg/s"), ("軸動力", n(f["P"], 1), "kW"), ("比動力", n(f["sp"], 3), "kW/(m³/min)"), ("効率", n(f["eta"] * 100, 1), "%"), ("吐出温度", n(f["T2"], 1), "℃"), ("所要冷却水量", n(f["cooler"]["water"], 1), "m³/h"), ("所要換気量", n(f["vent"]["q"], 0), "m³/min")], (2, 1, 1))
         tb("判定", ("項目", "計算値", "基準", "単位", "判定"), [(c["name"], n(c["val"]), c["lim"], c["unit"], ST[c["state"]]) for c in f["checks"]], (3, 1.4, 1.6, 1, 1))
         tb("配管・ノズル流速", ("場所", "呼び径", "流速 m/s", "目安 m/s", "判定"), [(v["name"], f"{v['dn']}A", n(v["v"], 1), f"≦ {v['lim']:g}", ST[v["state"]]) for v in f["velocities"]], (2, 1, 1, 1, 1))
+        if f.get("assumed"):
+            K = [k for k in f["assumed"][0] if k != "段"]
+            tb("性能計算に使った圧縮機の寸法", ("項目", *(f"{a['段']}段" for a in f["assumed"])), [(k + ("" if k == "回転数の比" else " mm"), *(n(a[k], 3 if k == "回転数の比" else 1) for a in f["assumed"])) for k in K])
+            p_("圧縮機本体は外形の型で表しているため、外形に表れない寸法は、部品の「性能」の欄の比率と一般的な代表比率から決めた仮定値です。")
     R = {k: r for k, r in R.items() if ":" not in k or k.split(":")[1] in nm}                           # 外した部品の結果は載せない
     fe = [(k, r) for k, r in R.items() if k.startswith("fem:")]
     if fe:

@@ -508,7 +508,7 @@ def view(p):
     for k, r in res.items():
         r["stale"] = "digest" in r and r["digest"] != result_digest(p, V, k)
     names = {q[0]: q[2] for q in U.std}
-    return dict(p, ref=uref(p), removed=[dict(iid=i, name=names.get(i, i)) for i in p["off"]], V=V, linked=linked, kind=U.spec["kind"], unit_name=U.name, desc=U.desc, parts=parts, flow=U.flow(V, pl), hist=hist(p["id"]), results=res)
+    return dict(p, ref=uref(p), removed=[dict(iid=i, name=names.get(i, i)) for i in p["off"]], V=V, linked=linked, kind=U.spec["kind"], unit_name=U.name, desc=U.desc, parts=parts, flow=U.flow(V, pl), fixed={i: {k: t for (a, k), t in U.fixed.items() if a == i} for i in {a for a, _ in U.fixed}}, rotor_na=U.base.rotor_na, hist=hist(p["id"]), results=res)
 
 
 def result_digest(p, V, key):

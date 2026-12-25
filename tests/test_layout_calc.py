@@ -33,7 +33,8 @@ def alone(P):
 # 外部との取合い・大気開放・溶接端。これ以外の口は、すべて相手とつながる
 OPEN = dict(unit_screw={("v_out", "2"), ("psv", "2"), ("l_o2", "2"), ("l_w2", "2"), ("v_w", "2")},
             unit_turbo={("l_out", "2"), ("psv", "2"), ("l_w2", "2"), ("v_w", "2")},
-            unit_recip={("v_in", "1"), ("l_out", "2"), ("psv1", "2"), ("psv2", "2"), ("l_w2", "2"), ("v_w", "2")})
+            unit_recip={("v_in", "1"), ("l_out", "2"), ("psv1", "2"), ("psv2", "2"), ("l_w2", "2"), ("v_w", "2")},
+            unit_ohturbo={("l_out", "2"), ("psv", "2"), ("l_w2", "2"), ("v_w", "2")})
 
 
 @pytest.mark.parametrize("u", list(UNITS))

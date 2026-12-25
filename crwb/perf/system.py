@@ -1,8 +1,9 @@
 """ユニット全体の運転点計算・判定。部品寸法と仕様から性能・配管流速・冷却・許容値チェックをまとめる"""
 from __future__ import annotations
-import math
+import math, re
 import numpy as np
 from . import gas as G, screw, turbo, recip
+from ..parts.compressor import stage_dims
 from ..standards import PIPE
 
 
@@ -39,12 +40,31 @@ def core(kind, V, op, detail=True):
     if kind == "screw":
         return screw.simulate(V["male"], op, detail)
     if kind == "turbo":
-        return turbo.simulate([(V["imp1"], V["vol1"]), (V["imp2"], V["vol2"])], op)
+        return turbo.simulate(turbo_stages(V), op)
     return recip.simulate(recip_stages(V), op, detail)
 
 
+def turbo_stages(V):
+    """[(羽根車, 渦室)]。段数は機種による。圧縮機本体が 1 個の部品（comp）の機種は、その寸法と比率から求める"""
+    return stage_dims(V["comp"]) if "comp" in V else [(V["imp1"], V["vol1"]), (V["imp2"], V["vol2"])]
+
+
 def recip_stages(V):
-    return [dict(cyl=V["cyl" + i], rod=V["prod" + i], crank=V["crank"], conrod=V["rod" + i]) for i in "12"]
+    return stage_dims(V["comp"]) if "comp" in V else [dict(cyl=V["cyl" + i], rod=V["prod" + i], crank=V["crank"], conrod=V["rod" + i]) for i in "12"]
+
+
+def coolers(V):
+    """ガスの冷却器の iid。k 番目は k 段の後に付く（最後の段の後の物は後部冷却器）"""
+    return [k for k in ("cooler", "cooler2", "cooler3", "cooler4") if k in V]
+
+
+def assumed(kind, V):
+    """外形の部品から性能を計算する機種で、計算に使った寸法。仮定を含むことを画面と報告書に示す"""
+    if "comp" not in V:
+        return []
+    if kind == "turbo":
+        return [{"段": i, "羽根車の外径": a["D2"], "出口幅": a["b2"], "入口シュラウド径": a["D1s"], "入口ハブ径": a["D1h"], "ディフューザ出口径": b["D3"], "渦室出口内径": b["dv"], "回転数の比": a.get("rr", 1.0)} for i, (a, b) in enumerate(turbo_stages(V), 1)]
+    return [{"段": i, "シリンダ内径": q["cyl"]["B"], "行程": q["crank"]["S"], "ピストンロッド径": q["rod"]["d"], "連接棒の長さ": q["conrod"]["L"]} for i, q in enumerate(recip_stages(V), 1)]
 
 
 def cal(r, op):
@@ -95,6 +115,8 @@ def run(kind, V, op):
     # 配管・ノズル流速
     vel = []
     m = r["m"]
+    cs = coolers(V)
+    tag = lambda i: f"（{i}段の後）" if len(cs) > 1 else ""
 
     def add(nm, dn, p, T, lim):
         od, t, _ = PIPE[int(dn)]
@@ -112,37 +134,43 @@ def run(kind, V, op):
         lim = .107 * math.sqrt(max(870 / g["rho"] - 1, 1))
         ck.append(check("分離器 上昇流速", vs, f"≦ {lim:.2f}", "m/s", vs <= lim, "Souders-Brown 式 K=0.107 m/s による油滴の沈降限界"))
     elif kind == "turbo":
-        s1, s2 = r["stages"]
-        add("1段吐出", V["vol1"]["dnd"], s1["p2"], s1["T2"] - 273.15, 40)
-        add("冷却器入口", V["cooler"]["dn1"], s1["p2"], s1["T2"] - 273.15, 40)
-        add("2段吐出", V["vol2"]["dnd"], s2["p2"], s2["T2"] - 273.15, 40)
+        for i, (s, (_, vo)) in enumerate(zip(r["stages"], turbo_stages(V)), 1):
+            add(f"{i}段吐出", vo["dnd"], s["p2"], s["T2"] - 273.15, 40)
+            if i <= len(cs):
+                add("冷却器入口" + tag(i), V[cs[i - 1]]["dn1"], s["p2"], s["T2"] - 273.15, 40)
     else:
-        for i in "12":
-            s = r["stages"][int(i) - 1]
+        for i, (s, q) in enumerate(zip(r["stages"], recip_stages(V)), 1):
             lim = 60 if op["gas"] in ("Hydrogen", "Helium") else 30
-            add(f"{i}段吸込", V["cyl" + i]["dns"], s["p1"], op["ts"] if i == "1" else op.get("t_cool", 40), lim)
-            add(f"{i}段吐出", V["cyl" + i]["dnd"], s["p2"], s["T2"], lim)
+            add(f"{i}段吸込", q["cyl"]["dns"], s["p1"], op["ts"] if i == 1 else op.get("t_cool", 40), lim)
+            add(f"{i}段吐出", q["cyl"]["dnd"], s["p2"], s["T2"], lim)
     # 冷却器
-    c = V["cooler"]
-    Aht = math.pi * c["do"] / 1000 * c["L"] / 1000 * c["nt"] * c["fin"]
-    if kind == "screw":
-        Q = r["P"] * .80 if op.get("oil", True) else 0
-        dT1, dT2, U = r["T2"] - 42, max(r["T2"] - 20 - 32, 3), 300
-    else:
-        s = r["stages"][0]
-        Ti = s["T2"] - 273.15 if kind == "turbo" else s["T2"]
-        tc = op.get("t_cool", 40)
-        cp = G.props(op["gas"], 350, round(s["p2"], 3))["cp"]
-        Q = m * cp * (Ti - tc) / 1000
-        dT1, dT2, U = max(Ti - 42, 5), max(tc - 32, 3), 110 if kind == "turbo" else 260
-    lm = (dT1 - dT2) / math.log(dT1 / dT2) if abs(dT1 - dT2) > .1 else dT1
-    need = Q * 1000 / (U * max(lm, 1))
-    if Q > 0:
-        ck.append(check("冷却器 伝熱面積", Aht, f"≧ {need:.1f}", "m²", Aht >= need, f"必要熱量 {Q:.0f} kW、総括伝熱係数の仮定 {U} W/m²K、冷却水 32→42℃", Aht < need * 1.1))
+    cl = []
+    for i, k in enumerate(cs, 1):
+        c = V[k]
+        Aht = math.pi * c["do"] / 1000 * c["L"] / 1000 * c["nt"] * c["fin"]
+        if kind == "screw":
+            Q = r["P"] * .80 if op.get("oil", True) else 0
+            dT1, dT2, U = r["T2"] - 42, max(r["T2"] - 20 - 32, 3), 300
+        else:
+            s = r["stages"][i - 1]
+            Ti = s["T2"] - 273.15 if kind == "turbo" else s["T2"]
+            tc = op.get("t_cool", 40)
+            cp = G.props(op["gas"], 350, round(s["p2"], 3))["cp"]
+            Q = m * cp * (Ti - tc) / 1000
+            dT1, dT2, U = max(Ti - 42, 5), max(tc - 32, 3), 110 if kind == "turbo" else 260
+        lm = (dT1 - dT2) / math.log(dT1 / dT2) if abs(dT1 - dT2) > .1 else dT1
+        need = Q * 1000 / (U * max(lm, 1))
+        if Q > 0:
+            ck.append(check(f"冷却器{tag(i)} 伝熱面積", Aht, f"≧ {need:.1f}", "m²", Aht >= need, f"必要熱量 {Q:.0f} kW、総括伝熱係数の仮定 {U} W/m²K、冷却水 32→42℃", Aht < need * 1.1))
+        cl.append(dict(iid=k, stage=i, Q=Q, A=Aht, need=need, U=U, lmtd=lm, water=Q / (4.186 * 10) * 3.6))
     # 換気
     heat = r["P"] * (1 / .955 - 1) + r["P"] * .03
     vent = heat / (1.13 * 1.006 * op.get("dt_room", 7)) * 60
-    r.update(checks=ck, velocities=vel, cooler=dict(Q=Q, A=Aht, need=need, U=U, lmtd=lm, water=Q / (4.186 * 10) * 3.6), vent=dict(heat=heat, q=vent, dt=op.get("dt_room", 7)), q_req=qr, margin=q_eff / qr - 1, kind=kind, rho1=a["rho"])
+    r.update(checks=ck, velocities=vel, cooler={k: x for k, x in cl[0].items() if k not in ("iid", "stage")}, vent=dict(heat=heat, q=vent, dt=op.get("dt_room", 7)), q_req=qr, margin=q_eff / qr - 1, kind=kind, rho1=a["rho"])
+    if len(cl) > 1:
+        r["coolers"] = cl
+    if "comp" in V:
+        r["assumed"] = assumed(kind, V)
     return clean(r)
 
 
@@ -150,7 +178,7 @@ def sweep(kind, V, op):
     """性能線図: 横軸 風量、縦軸 圧力・動力"""
     validate(op)
     if kind == "turbo":
-        return clean(dict(type="turbo", lines=turbo.map_([(V["imp1"], V["vol1"]), (V["imp2"], V["vol2"])], op, op["rpm"])))
+        return clean(dict(type="turbo", lines=turbo.map_(turbo_stages(V), op, op["rpm"])))
     out = []
     for f in (.5, .75, 1.0, 1.1):
         pts = []
@@ -168,15 +196,16 @@ def sweep(kind, V, op):
 def loads_for(kind, r, op, iid):
     """応力解析へ渡す運転条件"""
     d = dict(ps=op["ps"], pd=op["pd"], rpm=op["rpm"], power=r["P"], torque=r["torque"])
-    if kind == "turbo" and iid.endswith(("1", "2")):
-        i = int(iid[-1]) - 1
-        d["pd"] = r["stages"][i]["p2"]
-        d["ps"] = op["ps"] if i == 0 else r["stages"][0]["p2"]
+    st = r.get("stages") or []
+    k = int(iid[-1]) if iid[-1:].isdigit() else 0
+    if kind == "turbo" and 1 <= k <= len(st):
+        d["pd"] = st[k - 1]["p2"]
+        d["ps"] = op["ps"] if k == 1 else st[k - 2]["p2"]
     if kind == "recip":
         d["rod_load"] = r["rod"]
-        if iid[-1] in "12":
-            s = r["stages"][int(iid[-1]) - 1]
+        if 1 <= k <= len(st):
+            s = st[k - 1]
             d.update(ps=s["p1"], pd=s["p2"], rod_load=max(abs(s["rod_max"]), abs(s["rod_min"])))
-    if iid == "cooler" and kind != "screw":
-        d["pd"] = r["stages"][0]["p2"]
+    if kind != "screw" and re.fullmatch(r"cooler[2-4]?", iid) and max(k, 1) <= len(st):
+        d["pd"] = st[max(k, 1) - 1]["p2"]
     return d

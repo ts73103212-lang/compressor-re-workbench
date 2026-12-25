@@ -6,6 +6,7 @@ import numpy as np
 from ..core import REGISTRY
 from ..parts.piping import bends, length
 from ..perf import gas as G
+from ..perf.system import recip_stages
 from ..standards import PIPE
 
 
@@ -140,7 +141,7 @@ def build(net, V, st, op):
 def recip_flow(V, op, r, stage, side, n=720):
     """1 シリンダ（複動）の弁を通る体積流量の時間変化 m³/s と、その回転次数成分 {次数: 複素振幅}。
     弁は理想（圧力差なしで開く）とし、すきま容積の膨張・圧縮の間は閉じる"""
-    c, cr, rod, con = V[f"cyl{stage}"], V["crank"], V[f"prod{stage}"], V[f"rod{stage}"]
+    c, rod, cr, con = (recip_stages(V)[stage - 1][k] for k in ("cyl", "rod", "crank", "conrod"))
     A = math.pi / 4 * (c["B"] / 1000) ** 2
     Ar = math.pi / 4 * (rod["d"] / 1000) ** 2
     S, lr, cl, N = cr["S"] / 1000, con["L"] / 1000, op.get("cl", .14), op["rpm"] / 60

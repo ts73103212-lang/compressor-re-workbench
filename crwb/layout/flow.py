@@ -3,7 +3,9 @@ from __future__ import annotations
 import math
 from ..core import REGISTRY
 from ..parts.piping import bends
+from ..perf import gas as G
 from .acoustic import bore, run_length
+from .state import MAIN
 
 ROUGH = 4.5e-5                                                           # 内面の粗さ m（鋼管の一般値）
 KV = {"仕切弁": .15, "玉形弁": 6.0, "ボール弁": .08, "逆止弁": 2.0, "バタフライ弁": .45}      # 全開時の代表値
@@ -69,6 +71,17 @@ def corrected(kind, op, D):
     g = legs(D)
     dp = lambda leg, k=None: sum(o["dp"] for (a, b), o in g.items() if a == leg and (k is None or b == k)) / 1000
     q = dict(op, ps=op["ps"] - dp("吸込"), pd=op["pd"] + dp("吐出"))
+    a = [MAIN.index(x["iid"]) for x in D if x["leg"] == "吐出" and x["iid"] in MAIN]
+    if a:                                                                # 後部冷却器の中の損失
+        q["pd"] /= 1 - G.dp_gap(op, a[0])
     if kind != "screw":
         return q, dp("段間")
     return q, 0.0
+
+
+def gaps(op, D, stages):
+    """段間ごとの圧力損失の割合（冷却器の中の損失に配管の分を足す）。段間が 1 つの時は値、2 つ以上は列、無ければ None"""
+    n, g = len(stages) - 1, legs(D)
+    dp = lambda k: sum(o["dp"] for (a, b), o in g.items() if a == "段間" and (n == 1 or b == k)) / 1000
+    L = [G.dp_gap(op, k - 1) + dp(k) / stages[k - 1]["p2"] for k in range(1, n + 1)]
+    return None if not L else L[0] if n == 1 else L

@@ -110,21 +110,22 @@ def stage(v, dif, op, m, rpm):
 
 
 def machine(V, op, m, rpm):
-    """多段。V: [(インペラ値, 渦室値)], 段間は冷却器で t_cool へ"""
+    """多段（段数は V の長さ）。V: [(インペラ値, 渦室値)], 段間は冷却器で t_cool へ。
+    インペラ値の rr は rpm に対する回転数の比、shaft は軸の番号（無ければ 1 本の軸に全段が付く）"""
     p, T = op["ps"], op["ts"] + 273.15
     st = []
     for i, (im, vo) in enumerate(V):
-        s = stage(im, dict(D3=vo["D3"], b3=vo["b3"], dv=vo["dv"]), dict(gas=op["gas"], p1=p, T1=T, clr=op.get("clr", .35)), m, rpm)
+        s = stage(im, dict(D3=vo["D3"], b3=vo["b3"], dv=vo["dv"]), dict(gas=op["gas"], p1=p, T1=T, clr=op.get("clr", .35)), m, rpm * im.get("rr", 1))
         if s is None:
             return None
         st.append(s)
         p = s["p2"]
         T = s["T2"]
         if i < len(V) - 1:
-            p *= 1 - op.get("dp_cool", .02)
+            p *= 1 - G.dp_gap(op, i)
             T = op.get("t_cool", 40) + 273.15
     P = sum(s["P"] for s in st)
-    pm = P * .03 + 6.0e-9 * rpm ** 2 * 1.0
+    pm = P * .03 + 6.0e-9 * sum((rpm * r) ** 2 for r in {im.get("shaft", 0): im.get("rr", 1) for im, _ in V}.values()) * 1.0      # 軸受・歯車の損失は小歯車軸ごとに加える
     return dict(stages=st, pd=p, T2=T - 273.15, P=P + pm, P_mech=pm, eta=sum(s["eta"] * s["P"] for s in st) / (P + pm))
 
 

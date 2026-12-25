@@ -108,6 +108,9 @@ N3 底部 呼び径=N3 bottom nozzle size|液面計座 位置(左 TL から)=Lev
 端子箱の向きは配線側に合わせる=Terminal box orientation to suit wiring side|基礎ボルト穴は概略位置を示す=Foundation bolt holes are approximate
 ポンプ胴の高さ=Pump body height|ポンプ長さ=Pump length|吸込口〜吐出口の面間=Face-to-face, suction to discharge|電動機 外径=Motor diameter|電動機 長さ=Motor length|電動機 定格出力=Motor rated power|昇圧=Differential pressure
 据付後に軸継手の心出しを行うこと=Align coupling after installation|吸込配管にストレーナを設けること=Provide strainer in suction piping
+
+片持ち 1 軸ターボ圧縮機ユニット=Overhung Turbo Compressor Package|後部冷却器=Aftercooler|高速軸継手=High-speed Coupling|電動機=Motor|増速機=Gearbox|圧縮機=Compressor|冷却器出口配管=Cooler Outlet Piping|冷却器出口=Cooler Outlet
+出口幅 / 外径=Outlet width / OD|入口シュラウド径 / 外径=Inlet shroud dia. / OD|3・4段の軸 / 1・2段の軸の回転数=Speed ratio, stage 3/4 shaft to stage 1/2 shaft|行程 / シリンダの高さ=Stroke / cylinder height|ピストンロッド径 / 案内筒の外径=Piston rod dia. / crosshead guide OD|連接棒の長さ / 行程=Connecting rod length / stroke
 """
 WORDS = dict(q.split("=", 1) for l in _W.strip().splitlines() for q in l.split("|") if q)
 

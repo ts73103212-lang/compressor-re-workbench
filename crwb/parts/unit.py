@@ -43,8 +43,12 @@ class Unit:
         """{iid: (原点, z軸方向, x軸方向)}"""
         return {}
 
+    fixed: dict = {}          # {(iid, key): 理由} この機種では変えられない寸法。連動を解除できない
+    rotor_na = ""             # 危険速度を計算できない理由
     movable: tuple = ()       # 配置検討で動かせる機器（iid）
     swap: dict = {}           # {機器: [配管]} 機器を動かした時に、自由経路の配管へ置き換える本体配管
+
+    fitout = None             # 標準の付属品を作る関数 (V, 配置, 配置案) → fitout.Fit。None の時は fitout.FIT から選ぶ
 
     @classmethod
     def reroute(cls, V, pl):
@@ -443,7 +447,7 @@ class Assembly:
         s.mv = {i: m for i, m in s.lay["mv"].items() if any(m)}
         s.base, s.off = base, frozenset(off)
         s.type, s.name, s.desc, s.spec = base.type, base.name, base.desc, base.spec
-        s.core = [q[0] for q in base.parts]
+        s.core, s.fixed = [q[0] for q in base.parts], base.fixed
         s.swapped = [q for i, L in base.swap.items() if i in s.mv or any(k in s.lay["rt"] for k in L) for q in L]
         s.parts = [(i, "line", nm, {k: v for k, v in dict(dn=ov.get("dn", 80), e1=ov.get("ends", "10K"), e2=ov.get("ends", "10K")).items()}) if i in s.swapped else (i, t, nm, ov) for i, t, nm, ov in base.parts]
         s.fit, s.extra = None, {e["iid"]: e for e in extra}
@@ -451,7 +455,7 @@ class Assembly:
         if not core:
             from .fitout import FIT
             V, _ = _solve(s, {}, {})                                     # 本体だけで一度解いて、付属品の一覧を得る
-            s.fit = FIT[base.type]
+            s.fit = base.fitout or FIT[base.type]
             it = s._items(V, s._base(V)).items
             s.std = [q[:3] for q in it]
             s.parts += [q[:4] for q in it if q[0] not in s.off]
@@ -528,7 +532,7 @@ def _solve(U, values, unlocked):
         L = U.links(V)
         for iid, d in L.items():
             for k, x in d.items():
-                if k in unlocked.get(iid, []):
+                if k in unlocked.get(iid, []) and (iid, k) not in U.fixed:
                     continue
                 V[iid][k] = x
                 linked.setdefault(iid, set()).add(k)
@@ -539,6 +543,9 @@ def resolve(ref: str, values: dict, unlocked: dict | None = None):
     """連動寸法を反映した {iid: values} と、連動している {iid: [key]} を返す。
     unlocked[iid] に含まれるキーは連動させない。連動が連鎖するため 3 回繰り返す"""
     return _solve(get_unit(ref), values, unlocked or {})
+
+
+from . import unit_ext  # noqa: E402,F401 本体を 1 個の部品で表す機種を UNITS に加える
 
 
 def matrix(pl):
