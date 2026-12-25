@@ -7,7 +7,7 @@ const { chromium, devices } = require('playwright'), http = require('http'), fs 
 const SRC = path.resolve(process.argv[2]), OUT = process.argv[3], one = SRC.endsWith('.html');
 const ok = (c, m, x) => { if (!c) throw new Error(m + (x === undefined ? '' : ': ' + JSON.stringify(x))); console.log('  ok', m); };
 const TYPE = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
-const VIEWS = ['3d', 'draw', 'perf', 'fem', 'opt'];
+const VIEWS = ['3d', 'draw', 'perf', 'fem', 'opt', 'lay', 'test'];
 (async () => {
   const srv = one ? null : http.createServer((q, r) => { const f = path.join(SRC, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!f.startsWith(SRC) || !fs.existsSync(f)) { r.writeHead(404); r.end(); return; } r.writeHead(200, { 'content-type': TYPE[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(r); });
   if (srv) await new Promise(r => srv.listen(0, '127.0.0.1', r));
@@ -56,7 +56,10 @@ const VIEWS = ['3d', 'draw', 'perf', 'fem', 'opt'];
         }
         if (dev === 'phone') ok(await q(() => [...document.querySelectorAll('#page .stack td:not(:first-child)')].every(e => e.children.length < 2)), '縦に積んだ表で、値と単位が離れない');
         await open('fem'); await p.waitForFunction(() => __viewer.V.femRoot.visible && !document.getElementById('legend').hidden, null, { timeout: 60000 }); await wait(600); const t = await p.textContent('#info'); ok(/最大応力/.test(t) && !/undefined|NaN/.test(t), '応力'); await shot('fem');
-        const f = await q(() => __viewer.S.calc.fem.s); ok((f.fatigue < 1.3) === t.includes('疲労安全率') && f.warn.every(w => t.includes(w)), '応力の注意を省かない', f.fatigue);
+        const f = await q(() => __viewer.S.calc.fems[0].s); ok((f.fatigue < 1.3) === t.includes('疲労安全率') && f.warn.every(w => t.includes(w)), '応力の注意を省かない', f.fatigue);
+        const L = await q(() => __viewer.S.calc.fems.map(x => x.name)); if (L.length > 1) { await p.selectOption('#fempart', '1'); await p.waitForFunction(n => document.querySelector('#info h2')?.textContent.startsWith(n) && !document.getElementById('legend').hidden, L[1], { timeout: 30000 }); await wait(500); ok(await q(() => __viewer.S.fdk.endsWith(__viewer.S.calc.fems[1].f)), '応力の部品を選べる', L); await shot('fem2'); }
+        for (const [v, t] of [['lay', '適合'], ['test', '模擬運転']]) { await open(v); await p.waitForFunction(t => document.querySelector('#page h2')?.textContent.includes(t), t, { timeout: 30000 }); await wait(300); const x = await p.textContent('#page'); ok(!/未計算|undefined|NaN|null/.test(x), v === 'lay' ? '配置の検証' : '模擬運転', x.slice(0, 80)); await shot(v); }
+        { const n = await p.locator('#page .seg button').count(); for (let i = 0; i < n; i++) { await p.click(`#page .seg button >> nth=${i}`); ok(!/undefined|NaN/.test(await p.textContent('#page')), '試験を選べる', i + 1); } }
         for (const v of VIEWS) { await open(v); const w = await q(() => [document.documentElement.scrollWidth, innerWidth]); ok(w[0] <= w[1], `${v}: 横にはみ出さない`, w); }
         if (dev === 'phone') { await open('3d'); const s = await q(() => [...document.querySelectorAll('button')].filter(e => e.offsetWidth).map(e => [e.textContent, e.offsetHeight]).filter(x => x[1] < 40)); ok(!s.length, 'ボタンが指で押せる高さ', s); }
       }

@@ -11,8 +11,8 @@ function table(head, rows, cls = '') { // 見出しの先頭が > の列は右�
   const H = head.map(t => String(t).replace(/^>/, '')), R = head.map(t => String(t)[0] === '>');
   return h('div.scroll', null, h('table' + cls, null, h('thead', null, h('tr', null, H.map((t, i) => h(R[i] ? 'th.r' : 'th', { scope: 'col' }, t)))), h('tbody', null, rows.map(r => h('tr', null, r.map((c, i) => h(R[i] ? 'td.r' : 'td', { 'data-l': H[i] }, Array.isArray(c) ? h('span', null, c) : c)))))));
 }
-const VIEWS = [['3d', '3Dモデル'], ['draw', '図面'], ['perf', '性能'], ['fem', '応力'], ['opt', '最適化']];
-const S = { ix: null, unit: null, view: '3d', m: null, sel: null, draw: 'unit', show: 'all', off: new Set(), clip: null, ex: 0, slide: null, edges: true, field: 'vm', bend: 1, token: 0 };
+const VIEWS = [['3d', '3Dモデル'], ['draw', '図面'], ['perf', '性能'], ['fem', '応力'], ['opt', '最適化'], ['lay', '配置の検証'], ['test', '模擬運転']];
+const S = { ix: null, unit: null, view: '3d', m: null, sel: null, draw: 'unit', show: 'all', off: new Set(), clip: null, ex: 0, slide: null, edges: true, fi: 0, tk: null, field: 'vm', bend: 1, token: 0 };
 let V = null, noGL = false;
 
 /* ---- 読込み ---- */
@@ -37,9 +37,9 @@ function go(unit, view, o = {}) {
   const k = `#${unit}-${view}`; if (location.hash !== k) try { history.replaceState(null, '', k); } catch { location.hash = k; }
   nu ? loadUnit(unit) : render();
 }
-function fromHash() { const m = /^#(.+)-(3d|draw|perf|fem|opt)$/.exec(location.hash), u = S.ix.units; return [u.some(x => x.slug === m?.[1]) ? m[1] : u[0].slug, m?.[2] || '3d']; }
+function fromHash() { const m = /^#(.+)-(3d|draw|perf|fem|opt|lay|test)$/.exec(location.hash), u = S.ix.units; return [u.some(x => x.slug === m?.[1]) ? m[1] : u[0].slug, m?.[2] || '3d']; }
 async function loadUnit(slug) {
-  const t = ++S.token; Object.assign(S, { unit: slug, m: null, calc: null, dw: null, sel: null, draw: 'unit', show: 'all', clip: null, ex: 0, slide: null }); S.off.clear();
+  const t = ++S.token; Object.assign(S, { unit: slug, m: null, calc: null, fi: 0, tk: null, fdk: null, dw: null, sel: null, draw: 'unit', show: 'all', clip: null, ex: 0, slide: null }); S.off.clear();
   for (const k of [...files.keys()]) if (/mesh-|draw-|fem/.test(k) && !k.includes(`/${slug}/`)) files.delete(k);
   V?.fem(false); V?.clear(); if (V) Object.assign(V, { show: 'all', clip: null, loaded: false, box: null }); units(); fill($('rows')); fill($('info')); busy(0, '');
   try {
@@ -191,21 +191,36 @@ function opt(c) {
       h('div', null, h('h3', null, '現在と提案の比較'), table(['項目', '>現在', '>提案', '>変化'], Q.map(([t, k, n]) => [t, f(k, a[k], n), h('b', null, f(k, b[k], n)), a[k] ? d(k) : '—'])))),
     h('p.mut', null, '提案はモデルに反映していません。採用する時は本体で反映し、強度・干渉・図面を確かめ直してください。')];
 }
+const SL = [['ng', '不適合'], ['warn', '注意'], ['na', '判定できない'], ['ok', '適合']], sta = s => s === 'na' ? h('span.st.na', null, '― 判定できない') : st(s), nmOf = i => part(i)?.n || '', vu = (x, u) => x == null ? '—' : typeof x === 'number' ? `${num(x)} ${u === '-' ? '' : u || ''}` : x;
+const items = (L, w) => table([...(w ? ['部品'] : []), '項目', '>計算値', '>基準', '判定', '理由と対策'], L.map(q => [...(w ? [nmOf(q.iid)] : []), q.name, vu(q.val, q.unit), vu(q.lim, q.unit), sta(q.state), [q.why, q.fix && q.state !== 'ok' && h('div.mut', null, '対策: ' + q.fix)]]), '.stack');
+function lay(c) { // 配置の検証。適合以外を先に、適合は分類ごとに畳む
+  if (c.none) return none('配置の検証', c.none); const n = c.count, G = c.groups, by = s => c.items.filter(q => q.state === s);
+  return [h('h2', null, n.ng ? `不適合 ${n.ng} 件、注意 ${n.warn} 件` : n.warn ? `不適合なし、注意 ${n.warn} 件` : '不適合・注意なし'), big(SL.map(([s, t]) => [t, num(n[s], 0), '件'])),
+    SL.slice(0, 3).map(([s, t]) => by(s).length > 0 && h('div', null, h('h3', null, `${t}（${by(s).length} 件）`), items(by(s), true))),
+    h('h3', null, `適合（${n.ok} 件）`), G.map(g => { const L = by('ok').filter(q => q.group === g); return L.length > 0 && h('details', null, h('summary', null, `${g} ${L.length} 件`), items(L, true)); }),
+    h('p.mut', null, '書き出した時の配置を、本体の「配置検討」の検証で判定した結果です。概算なので、詳細設計では配管応力・脈動の専用解析で確かめてください。')];
+}
+function test(c) { // 模擬運転。試験を選んで見る
+  if (c.none) return none('模擬運転', c.none); const T = c.tests, t = T.find(q => q.key === S.tk) || T.find(q => q.state === 'ng') || T[0], q = t.series, line = (n, y, i) => ({ name: n, c: `var(--s${Math.min(i, 3) + 1})`, main: i === 0, pts: q.t.map((x, k) => [x, y[k]]).filter(p => p[1] != null) }), w = SL.map(([s, x]) => [T.filter(a => a.state === s).length, x]).filter(a => a[0]);
+  return [h('h2', null, `模擬運転 ${T.length} 試験のうち、${w.map(([k, x]) => `${x} ${k}`).join('、')}`), h('div.seg', { role: 'group', 'aria-label': '試験' }, T.map(a => btn(a.name, () => { S.tk = a.key; fill($('page'), test(c)); }, { 'aria-pressed': String(a === t) }))),
+    h('p', null, h('b', null, t.name), '　', sta(t.state)), q && h('div.two', null, h('div', null, h('h3', null, '圧力'), chart({ x: '時間 s', y: '圧力 MPa(abs)', series: q.p.map((p, i) => line(p.name.replace(/（.*$/, ''), p.y, i)), marks: [] }), h('p.mut', null, '線: ' + q.p.map(p => p.name).join('、'))), h('div', null, h('h3', null, '軸動力'), chart({ x: '時間 s', y: '軸動力 kW', series: [line('軸動力', q.P, 0)], marks: [] }))),
+    h('h3', null, '判定'), items(t.items), h('h3', null, '仮定した条件'), table(['条件', '>値'], c.assume.map(a => [a.name, `${num(a.val)} ${a.unit}`])), h('p.mut', null, '弁の動く時間などは一般的な値を仮定した概算です。条件を変えた計算は本体の「配置検討」で行えます。')];
+}
 async function fem() {
-  const c = await calc(); if (S.view !== 'fem') return; const e = $('info'), f = c.fem, t = S.token; $('legend').hidden = true;
+  const c = await calc(); if (S.view !== 'fem') return; const e = $('info'), L = c.fems?.length ? c.fems : [c.fem], f = L[S.fi] || L[0], t = S.token; $('legend').hidden = true;
   if (f.none || !f.s) { V?.fem(false); if (V) V.root.visible = false; V?.draw(); fill(e, none('応力', f.none)); $('bar').hidden = true; busy(null); return; }
   const s = f.s, F = S.field, hi = F === 'u' ? s.umax : Math.max(s.p99 * 1.25, Math.min(s.vmax, s.allow));
-  fill(e, h('div', null, h('h2', null, `${f.name}の応力`), h('p.meta', null, s.case)),
+  fill(e, L.length > 1 && h('label.fsel', null, '部品 ', h('select', { id: 'fempart', 'aria-label': '応力を見る部品', onchange: x => { S.fi = +x.target.value; fem(); } }, L.map((q, i) => h('option', { value: i, selected: q === f }, q.name)))), h('div', null, h('h2', null, `${f.name}の応力`), h('p.meta', null, s.case)),
     h('div.big', { style: { gridTemplateColumns: '1fr 1fr' } }, [['一般部の応力', num(s.p99, 0), 'MPa', `許容 ${num(s.allow, 0)} MPa`], ['最大応力', num(s.vmax, 0), 'MPa', `降伏点 ${num(s.sy, 0)} MPa`], ['最大変位', num(s.umax * 1000, 1), 'μm'], ['判定', st(s.state), '']].map(([a, v, u, w]) => h('div', null, h('span', null, a), h('b', null, v, u && h('small', null, u)), w && h('span', null, w)))),
     V && h('div', null, h('h3', null, '表示'), h('div.acts', null, seg([['vm', '相当応力'], ['u', '変位']], F, k => { S.field = k; fem(); }, '色分け'), seg([[0, '変形なし'], [1, '変形を強調']], S.bend, k => { S.bend = k; fem(); }, '変形'))), V && h('p.mut', null, '3D の面を押すと、その点の値が出ます。'),
     s.fatigue < 1.3 && s.state === 'ok' && h('p.warnbox', null, `! 疲労安全率が ${num(s.fatigue)} です（最大応力が 0 と最大の間を無限回くり返すとみなした値）。起動停止や圧力変動の回数が多い部品では、回数を考えた寿命評価が必要です。`),
     (s.warn || []).map(w => h('p.warnbox', null, '! ' + w)),
     h('div', null, h('h3', null, '拘束と荷重'), table(['条件', '場所', '>値'], s.applied.map(a => [a.kind, a.name, a.val]))),
     s.note && h('p.mut', null, s.note + '。'),
-    h('p.mut', null, `材質 ${s.material}。節点 ${num(s.nodes, 0)}・要素 ${num(s.elems, 0)}（2 次四面体、約 ${num(s.h, 0)} mm）。力の釣合い誤差 ${pct(s.balance, 3)}、離散化誤差の指標 ${pct(s.zz, 0)}。一般部の応力は体積の大部分が収まる値、最大応力は拘束部の近くなどを除いた値で、除かない最大は ${num(s.vmax_all, 0)} MPa です。代表の 1 部品だけを載せています。`));
+    h('p.mut', null, `材質 ${s.material}。節点 ${num(s.nodes, 0)}・要素 ${num(s.elems, 0)}（2 次四面体、約 ${num(s.h, 0)} mm${f.coarse ? '。粗いメッシュなので、本体の標準の細かさとは値が違うことがあります' : ''}）。力の釣合い誤差 ${pct(s.balance, 3)}、離散化誤差の指標 ${pct(s.zz, 0)}。一般部の応力は体積の大部分が収まる値、最大応力は拘束部の近くなどを除いた値で、除かない最大は ${num(s.vmax_all, 0)} MPa です。${L.length > 1 ? `大きさを抑えるため、代表の ${L.length} 部品だけを載せています` : '代表の 1 部品だけを載せています'}。`));
   if (!V) { busy(null); return; }
   try {
-    S.fd = S.fdk === S.unit ? S.fd : null; if (!S.fd) { const r = await get(U(f.f), f.b, q => S.view === 'fem' && busy(q, '')); const d = await decodeFem(r); if (t !== S.token) return; S.fd = d; S.fdk = S.unit; files.delete(U(f.f)); } if (S.view !== 'fem') return; busy(null);
+    const key = S.unit + f.f; S.fd = S.fdk === key ? S.fd : null; if (!S.fd) { const r = await get(U(f.f), f.b, q => S.view === 'fem' && busy(q, '')); const d = await decodeFem(r); if (t !== S.token || f !== (L[S.fi] || L[0])) return; S.fd = d; S.fdk = key; files.delete(U(f.f)); } if (S.view !== 'fem') return; busy(null);
     V.fem(true, S.fd); const b = V.femMesh.geometry.boundingBox, l = Math.max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z), k = S.bend ? l * .035 / Math.max(s.umax, 1e-9) : 0; V.paint(F, hi, k); S.femHi = hi;
     const m = F === 'u' ? 1000 : 1, g = Array.from({ length: 16 }, (_, i) => `rgb(${cmap(i / 15).map(x => Math.round(x * 255))})`);
     $('legend').hidden = false; fill($('legend'), h('b', null, F === 'u' ? '変位 μm' : '相当応力 MPa'), h('div.cb', null, h('i', { style: { background: `linear-gradient(to top,${g})` } }), h('div', null, [1, .75, .5, .25, 0].map(x => h('span', null, num(hi * m * x, hi * m < 10 ? 1 : 0))))), h('span.mut', null, k ? `変形 ${num(k, 0)} 倍` : '変形なし')); bar();
@@ -214,11 +229,12 @@ async function fem() {
 
 /* ---- 描き直し ---- */
 async function render() {
-  document.body.dataset.view = S.view; units(); tabs(); sw(); if (!S.m) return; const v = S.view, pg = v === 'perf' || v === 'opt', t = S.token;
+  document.body.dataset.view = S.view; units(); tabs(); sw(); if (!S.m) return; const v = S.view, pg = !['3d', 'draw', 'fem'].includes(v), t = S.token;
   $('page').hidden = !pg; $('sheet').hidden = v !== 'draw'; $('view3d').hidden = v === 'draw'; $('legend').hidden = true; note3d(null);
   if (v === '3d') { if (!V) { if (noGL) go(S.unit, 'draw'); return; } V.fem(false); V.sel = S.sel; V.style(); busy(S.ready === S.unit ? null : 0, '', V.items.size > 0); list(); info(); bar(); V.size(); }
   else if (v === 'draw') { if (S.sel && S.draw === 'unit' && !S.seen) S.draw = 'unit'; list(); showSheet(); }
   else if (v === 'fem') fem();
+  else if (v === 'lay' || v === 'test') { busy(null); const c = await get(U('lay.json')).catch(() => ({ check: { none: '検証結果は書き出されていません' }, test: { none: '模擬運転の結果は書き出されていません' } })); if (t !== S.token || S.view !== v) return; fill($('page'), v === 'lay' ? lay(c.check) : test(c.test)); $('page').scrollTop = 0; }
   else { busy(null); const c = await calc(); if (t !== S.token || S.view !== v) return; fill($('page'), v === 'perf' ? perf(c) : opt(c)); $('page').scrollTop = 0; }
 }
 async function boot(old) {
