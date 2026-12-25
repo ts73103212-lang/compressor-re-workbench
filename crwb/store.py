@@ -46,7 +46,7 @@ def _compat(p):
 
 def uref(p):
     """構成を表す文字列（unit.get_unit に渡す）"""
-    return make_ref(p["unit"], p["extra"], p["off"], {k: v for k, v in p["layout"].items() if k not in ("fx", "at")})
+    return make_ref(p["unit"], p["extra"], p["off"], {k: v for k, v in p["layout"].items() if k not in ("fx", "at", "cond")})
 
 
 def unit_of(p):
@@ -191,7 +191,9 @@ def layout_of(p, b):
         if len(P) > 30:
             raise ValueError("経路の点が多すぎます")
         out["fx"][i] = [nums(q, 3, 30000) for q in P]
-    return out
+    from .layout.weight import clean
+    c = clean(b.get("cond"))
+    return dict(out, cond=c) if c else out
 
 
 def with_layout(p, lay):
@@ -200,7 +202,7 @@ def with_layout(p, lay):
 
 def lay_digest(p, lay):
     """検証と模擬運転の結果が、どの配置・設計に対するものかの印"""
-    return digest(lay.get("mv"), lay.get("rt"), lay.get("sp"), p["values"], p["unlocked"], p["op"], p["materials"], p["extra"], p["off"], *([lay["fo"]] if lay.get("fo") else []))
+    return digest(lay.get("mv"), lay.get("rt"), lay.get("sp"), p["values"], p["unlocked"], p["op"], p["materials"], p["extra"], p["off"], *([lay["fo"]] if lay.get("fo") else []), *([dict(cond=lay["cond"])] if lay.get("cond") else []))
 
 
 def update(pid, fn):

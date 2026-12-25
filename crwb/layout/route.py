@@ -229,7 +229,7 @@ def refresh(p, lay, space=True, follow=True):
 
 
 def _refresh(p, lay, space):
-    lay = {"mv": {i: m for i, m in (lay.get("mv") or {}).items() if any(m)}, "rt": {}, "sp": list(lay.get("sp") or []), "fx": dict(lay.get("fx") or {})}
+    lay = {"mv": {i: m for i, m in (lay.get("mv") or {}).items() if any(m)}, "rt": {}, "sp": list(lay.get("sp") or []), "fx": dict(lay.get("fx") or {})} | ({"cond": dict(lay["cond"])} if lay.get("cond") else {})
     if not lay["mv"] and not lay["fx"]:
         return lay, []
     U0 = get_unit(make_ref(p["unit"], p["extra"], p["off"]))

@@ -7,7 +7,7 @@ let D = null, pid = null, tab = 'move', C = null, cur = null, hist = [], sending
 
 const V = () => C?.V, vp = i => D?.view.parts.find(q => q.iid === i), nm = i => vp(i)?.name || S.p.parts.find(q => q.iid === i)?.name || i;
 const mvOf = i => D.lay.mv[i] || [0, 0, 0, 0], mvb = i => D?.movable.find(m => m.iid === i), isMv = i => { const m = mvb(i); return !!m && (!m.extra || m.main || i === S.sel); }, isLine = i => !!D?.lines.includes(i);
-const payload = () => structuredClone({ mv: D.lay.mv, sp: D.lay.sp, fx: D.lay.fx });
+const payload = () => structuredClone({ mv: D.lay.mv, sp: D.lay.sp, fx: D.lay.fx, cond: D.lay.cond || {} });
 const sg = v => `${v > 0 ? '+' : ''}${num(v, 1)}`;
 const paint = () => S.step === 'layout' && C?.render();
 
@@ -38,7 +38,7 @@ async function plan(f, o = {}) {
 let rt = 0; function recheck() { clearTimeout(rt); if (auto()) rt = setTimeout(() => S.step === 'layout' && !busy('layout_check') && check(), 700); }
 const auto = () => localStorage.getItem('layauto') === '1';
 const check = () => job(() => api(P('/layout/check'), { method: 'POST' }), async () => { await load(); if (D?.check?.stale && auto()) recheck(); }, '配置の検証');
-const undo = async () => { const b = hist.pop(); if (b) await plan(q => { q.mv = b.mv; q.sp = b.sp; q.fx = b.fx; }, { back: true }); };
+const undo = async () => { const b = hist.pop(); if (b) await plan(q => { q.mv = b.mv; q.sp = b.sp; q.fx = b.fx; q.cond = b.cond; }, { back: true }); };
 function hint() { C?.hint(tab !== 'move' ? '' : grab ? '青い機器は、つかんで動かせます（Shift を押しながらで上下）。配管と追加した付属品は、クリックで選んでからつかみます' : '「つかんで動かす」が切れています'); }
 
 // ---------------- 3D でつかんで動かす ----------------
@@ -118,15 +118,25 @@ function focus(q) {
   if (q.iid) S.sel = q.iid; w?.style(); marks(); paint();
 }
 const item = (q, n) => h('div', { 'data-item': q.id, style: { borderTop: '1px solid var(--line2)', padding: '7px 4px', background: cur === q.id ? 'var(--sel)' : '' } }, h('div.row', null, n && h('span.tag', null, n), stag(q.state), h('button.btn.link', { style: { textAlign: 'left', whiteSpace: 'normal', fontWeight: 600 }, title: '3D でこの場所へ寄ります', onclick: () => focus(q) }, q.name)), h('div.small', null, q.why), q.fix ? h('div.note', null, h('b', null, 'どうするか: '), q.fix, q.act?.sp ? [' ', btn('ここに支持を足す', () => plan(b => { b.sp.push(q.act.sp); }), { cls: 'sm' })] : q.act?.mv ? [' ', btn('この分だけ動かす', () => plan(b => { const m = [...(b.mv[q.act.mv[0]] || [0, 0, 0, 0])]; q.act.mv.slice(1).forEach((x, k) => { m[k] += x; }); b.mv[q.act.mv[0]] = m; }), { cls: 'sm' })] : null) : null);
+// 検証の条件。初めの値のままなら、何も加えない
+function condBox() {
+  const cv = D.lay.cond || {}, set = (k, v) => plan(b => { if (v === '') delete b.cond[k]; else b.cond[k] = +v; }).then(ok => ok || paint()), on = k => +(cv[k] ?? D.cond.find(q => q.key === k).val) === 1;
+  const chk = (k, t) => h('label.chk', null, h('input', { type: 'checkbox', 'data-k': 'cd.' + k, checked: on(k), onchange: e => set(k, e.target.checked ? 1 : '') }), t);
+  const fld = q => h('label.dim.nw', null, h('span', null, q.name), h('input', { 'data-k': 'cd.' + q.key, inputmode: 'decimal', placeholder: String(q.val), value: cv[q.key] ?? '', onchange: e => { const v = e.target.value.trim(); if (v !== '' && !Number.isFinite(+v)) { e.target.classList.add('err'); toast('数値を入力してください', 'ng'); return; } set(q.key, v); } }), h('span.u', null, q.unit));
+  const F = L => h('div.dims', null, D.cond.filter(q => L.includes(q.key)).map(fld));
+  return h('details.card', { open: Object.keys(cv).length > 0, 'data-cond': 1 }, h('summary', null, '検証の条件（重さ）'), h('p.small.mut', null, '初めは保温を入れずに計算します。空欄は薄い字の値（仮定値）を使います。'),
+    chk('ins', '保温の重さを入れる'), on('ins') ? F(['t', 'rho', 'clad', 'tmin']) : null, F(['lvl']));
+}
 function checkTab() {
   const c = D.check, b = busy('layout_check'), run1 = h('div.row', null, btn(b ? '検証しています…' : 'この案を検証', check, { cls: 'pri', disabled: b }), h('label.chk.small', null, h('input', { type: 'checkbox', checked: auto(), onchange: e => { localStorage.setItem('layauto', e.target.checked ? '1' : '0'); if (e.target.checked) recheck(); } }), '動かすたびに自動で検証'));
   const intro = h('p.small.mut', null, '配管のつながり、重なり、保守の空間、支持の間隔、応力、ノズルにかかる力、振動、脈動、圧力損失、重心を調べます。');
-  if (!c) return h('div.card', null, h('h3', null, '検証'), run1, intro);
+  if (!c) return [h('div.card', null, h('h3', null, '検証'), run1, intro), condBox()];
   let n = 0; const no = {}; for (const q of c.items) if (q.state !== 'ok') no[q.id] = ++n; const G = c.groups.map(g => [g, c.items.filter(q => q.group === g)]).filter(g => g[1].length), pf = c.perf, sum = L => ['ng', 'warn', 'na', 'ok'].find(s => L.some(q => q.state === s));
   return [h('div.card', null, h('h3', null, '検証', cnt(c.count)), c.stale && h('div.note.warn', null, '案か設計を変える前の結果です。検証し直してください。'), run1,
-    h('div.kpis', { style: { margin: '10px 0 4px' } }, [['配管の延長', num(c.length, 2), 'm'], ['圧力損失で減る風量', num(-pf.dm * 100, 1), '%'], ['軸動力', num(pf.P, 1), 'kW'], c.cog && ['総質量', num(c.cog.m, 0), 'kg']].filter(Boolean).map(([t, v, u]) => h('div.kpi', null, h('span', null, t), h('b', null, v, h('small', null, u))))),
+    h('div.kpis', { style: { margin: '10px 0 4px' } }, [['配管の延長', num(c.length, 2), 'm'], ['圧力損失で減る風量', num(-pf.dm * 100, 1), '%'], ['軸動力', num(pf.P, 1), 'kW'], c.cog && [c.cog.run ? '質量（空）' : '総質量', num(c.cog.m, 0), 'kg'], c.cog?.run && ['質量（運転時）', num(c.cog.run.m, 0), 'kg']].filter(Boolean).map(([t, v, u]) => h('div.kpi', null, h('span', null, t), h('b', null, v, h('small', null, u))))),
     h('label.chk.small', null, h('input', { type: 'checkbox', checked: !!bend, onchange: e => { bend = e.target.checked; marks(); paint(); } }), '運転中の配管の変形を誇張して表示'), bend?.k ? h('span.small.mut', null, `（最大 ${num(bend.m, 2)} mm を ${num(bend.k, 0)} 倍）`) : null),
-  G.map(([g, L]) => { const bad = L.filter(q => q.state !== 'ok').sort((a, b) => RK[b.state] - RK[a.state]), ok = L.filter(q => q.state === 'ok'); return h('div.card', null, h('h3', null, g, stag(sum(L))), bad.map(q => item(q, no[q.id])), ok.length ? h('details', { open: showOk }, h('summary', { onclick: () => { showOk = !showOk; } }, `適合 ${ok.length} 件の内訳`), ok.map(q => item(q))) : null); }),
+  condBox(), G.map(([g, L]) => { const bad = L.filter(q => q.state !== 'ok').sort((a, b) => RK[b.state] - RK[a.state]), ok = L.filter(q => q.state === 'ok'); return h('div.card', null, h('h3', null, g, stag(sum(L))), bad.map(q => item(q, no[q.id])), ok.length ? h('details', { open: showOk }, h('summary', { onclick: () => { showOk = !showOk; } }, `適合 ${ok.length} 件の内訳`), ok.map(q => item(q))) : null); }),
+  c.cog?.items?.length ? h('details.card', null, h('summary', null, '内容物と保温の質量'), table(['部品', '種類', '>質量 kg', '備考'], c.cog.items.slice(0, 16).map(q => [nm(q.iid), q.what, num(q.m, 1), q.note || '']))) : null,
   pf.drops?.length ? h('details.card', null, h('summary', null, '圧力損失の内訳'), table(['区間', '>段', '>損失 kPa'], pf.legs.map(q => [q.leg, q.stage, num(q.dp, 2)])), table(['部品', '区間', '>流速 m/s', '>損失 kPa'], [...pf.drops].sort((a, b) => b.dp - a.dp).slice(0, 14).map(q => [nm(q.iid) + (q.part ? `（口 ${q.part}）` : ''), q.leg, num(q.v, 1), num(q.dp, 2)]))) : null,
   h('p.small.mut', null, '「判定できない」は、計算に必要な情報が無い項目です。問題がないという意味ではありません。')];
 }
@@ -149,7 +159,7 @@ function cmp(L, act) {
     b?.worst?.length ? h('div.small', { style: { color: 'var(--ng)' } }, '不適合: ' + b.worst.join('、')) : null,
     q.tests?.length ? h('details.small', null, h('summary', null, '模擬運転: ' + ['ng', 'warn', 'na', 'ok'].map(k => [k, q.tests.filter(t => t.state === k).length]).filter(x => x[1]).map(([k, n]) => `${STN[k]} ${n}`).join('、')), h('div.row', null, q.tests.map(t => h('span', null, t.name, ' ', stag(t.state))))) : null); });
 }
-const use = (lay, m) => plan(b => { b.mv = lay.mv; b.sp = lay.sp; b.fx = lay.fx || {}; }).then(ok => ok && toast(m, 'ok'));
+const use = (lay, m) => plan(b => { b.mv = lay.mv; b.sp = lay.sp; b.fx = lay.fx || {}; b.cond = lay.cond || {}; }).then(ok => ok && toast(m, 'ok'));
 function searchTab() {
   const b = busy('layout_search'), R = D.search; const can = D.movable.filter(m => !m.extra || m.main); sMove ||= can.filter(m => !m.extra).map(m => m.iid);
   return [h('div.card', null, h('h3', null, '良い配置を探す'), h('p.small.mut', null, '機器を少しずつ動かした案を数十個作り、同じ検証にかけて比べます。今の案が出発点です。1〜3 分かかります。'), h('div.row', { style: { margin: '7px 0' } }, '動かしてよい機器', can.map(m => h('label.chk', null, h('input', { type: 'checkbox', checked: sMove.includes(m.iid), onchange: e => { sMove = sMove.filter(i => i !== m.iid).concat(e.target.checked ? [m.iid] : []); paint(); } }), m.name + (m.iid === 'panel' ? '（重なった時だけ）' : '')))),

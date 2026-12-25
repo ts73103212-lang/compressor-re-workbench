@@ -489,6 +489,19 @@ def _lay_state(pid, p, heavy=True):
     from .layout import optest
     out["assume"] = [dict(key=k, name=optest.TEXT[k][0], unit=optest.TEXT[k][1], val=v) for k, v in optest.ASSUME.items() if k in optest.TEXT]
     out["tests"] = optest.TESTS
+    from .layout import weight
+    out["cond"] = [dict(key=k, name=q[0], unit=q[1], val=q[2]) for k, q in weight.COND.items()]
+    return out
+
+
+def _lay_report(pid):
+    """報告書に載せる検証と模擬運転の結果。どの配置に対する結果かの印（of）を付ける"""
+    p = store.load(pid)
+    now, dr = store.lay_digest(p, p["layout"]), store.lay_digest(p, _draft(p)["lay"])
+    out = {}
+    for k in ("check", "test"):
+        r = _lay_file(pid, k)
+        out[k] = r and dict(r, of="now" if r["digest"] == now else "draft" if r["digest"] == dr else "old")
     return out
 
 
@@ -617,7 +630,7 @@ async def layout_adopt(pid: str):
     def put(x):
         x.update(layout=lay)
         added.bake(x)                                                    # 追加した部品の分は、部品の位置と経路に書き込む
-    q = store.mutate(pid, "配置案を採用" if lay.get("mv") or lay.get("sp") or lay.get("fx") else "標準の配置に戻す", put)
+    q = store.mutate(pid, "配置案を採用" if lay.get("mv") or lay.get("sp") or lay.get("fx") or lay.get("cond") else "標準の配置に戻す", put)
     store.update(pid, lambda x: x.update(draft=None))
     d1 = store.lay_digest(q, q["layout"])
     if d1 != d0:                                                         # 形は同じで持ち方だけが変わったので、検証と模擬運転の結果は有効のまま
@@ -650,7 +663,7 @@ def report(pid: str, b: dict = Body(...)):
     f = b.get("fmt")
     if f not in ("xlsx", "docx", "pdf"):
         raise ValueError("対応していない形式です")
-    return mgr.submit("report", "報告書", pid, fmt=f, data=R.collect(store.view(store.load(pid)), compare_rows), out=str(fpath(pid, f"report.{f}.bin")))
+    return mgr.submit("report", "報告書", pid, fmt=f, data=R.collect(store.view(store.load(pid)), compare_rows, _lay_report(pid)), out=str(fpath(pid, f"report.{f}.bin")))
 
 
 @app.get("/api/p/{pid}/file/{name}")

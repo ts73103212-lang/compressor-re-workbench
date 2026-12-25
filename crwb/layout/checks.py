@@ -8,7 +8,7 @@ from ..core import REGISTRY
 from ..parts.unit import base_top, get_unit, world
 from ..perf import gas as G, system
 from ..standards import PIPE
-from . import acoustic, flow, mech, network, state
+from . import acoustic, flow, mech, network, state, weight
 from .route import INNER, SOFT, fault, lines_of
 from .shape import cloud, inertia, seg_points, to_world, upkeep
 
@@ -99,8 +99,8 @@ def excite(kind, V, op):
 
 
 # ---- 判定の本体 ----
-def evaluate(ref, V, op, materials=None, ref0=None, V0=None, clash="exact", prog=lambda f, s: None):
-    """配置を判定する。clash: exact=重なりを正確に、fast=概算、False=調べない。ref0, V0: 比べる元の配置（変わった部品を知るため）。戻り: dict(items, count, parts, perf, ...)"""
+def evaluate(ref, V, op, materials=None, ref0=None, V0=None, clash="exact", prog=lambda f, s: None, cond=None):
+    """配置を判定する。cond: 保温・内容物などの条件（weight.COND）。clash: exact=重なりを正確に、fast=概算、False=調べない。ref0, V0: 比べる元の配置（変わった部品を知るため）。戻り: dict(items, count, parts, perf, ...)"""
     materials = materials or {}
     U = get_unit(ref)
     kind = U.spec["kind"]
@@ -117,7 +117,7 @@ def evaluate(ref, V, op, materials=None, ref0=None, V0=None, clash="exact", prog
     _links(B, U, V, net, st)
     _nocalc(B, net, st)
     prog(.15, "配管の応力と固有振動数を計算しています")
-    M = mech.analyze(U, V, pl, net, st, materials)
+    M = mech.analyze(U, V, pl, net, st, materials, cond=cond)
     _mech(B, M, P, kind, V, op, net)
     _span(B, U, V, pl, net, P, st)
     prog(.4, "脈動と圧力損失を計算しています")
@@ -126,7 +126,7 @@ def evaluate(ref, V, op, materials=None, ref0=None, V0=None, clash="exact", prog
     prog(.5, "すきまと保守空間を調べています")
     _gap(B, U, V, pl, changed, clash, ref, prog, None if ref0 is None else (get_unit(ref0).place(V0), V0))
     _keep(B, U, V, pl)
-    cg = _cog(B, U, V, pl, materials, changed)
+    cg = _cog(B, U, V, pl, materials, changed, net, st, op["gas"], weight.cond(cond))
     n = {s: sum(q["state"] == s for q in B.items) for s in ("ok", "warn", "ng", "na")}
     tint = {}
     for q in B.items:
@@ -134,7 +134,7 @@ def evaluate(ref, V, op, materials=None, ref0=None, V0=None, clash="exact", prog
             if i and RANK[q["state"]] > RANK.get(tint.get(i), 0) and q["state"] != "na":
                 tint[i] = q["state"]
     shape = [dict(iid=i, **s) for m in M if m.get("ok") for i, s in m["shape"].items()]
-    return system.clean(dict(items=B.items, count=n, tint=tint, perf=perf, pulse=puls, cog=cg, shape=shape, changed=sorted(changed), groups=GROUPS, length=pipe_length(net, V)))
+    return system.clean(dict(items=B.items, count=n, tint=tint, perf=perf, pulse=puls, cog=cg, shape=shape, cond=weight.cond(cond), changed=sorted(changed), groups=GROUPS, length=pipe_length(net, V)))
 
 
 def pipe_length(net, V):
@@ -552,25 +552,41 @@ def _keep(B, U, V, pl):
         B.add("保守空間", "ok", "保守に使う空間", f"{n} か所（管束の引抜き、扉、エレメント、安全弁の取外し）は空いています")
 
 
-def _cog(B, U, V, pl, materials, changed):
+def _cog(B, U, V, pl, materials, changed, net, st, gas, cd):
     m, c = 0.0, np.zeros(3)
     b = V["base"]
     o = np.array(pl["base"][0], float)
+    away = []
     out = []                                                             # 架台の外の床に置いた、追加の機器（配管などの付属品は架台側に数える）
     for i, t, *_ in U.parts:
         a, g, _ = inertia(t, V[i], materials.get(i))
         w = world(pl[i], g)
         if i in getattr(U, "extra", {}) and not REGISTRY[t].acc and (abs(w - o)[:2] > np.array((b["L"], b["W"])) / 2).any():
             out.append(a)
+            away.append(i)
             continue
         m += a
         c += a * w
+    W = weight.tally(U, V, pl, net, st, gas, cd, away)
+    m, c = m + W["ins"][0], c + W["ins"][1]                              # 保温を入れる時だけ増える
+    run = m + W["con"][0]
+    cr = (c + W["con"][1]) / run
     c = c / m
     x, y = (c - o)[:2]
     r = max(abs(x) / b["L"], abs(y) / b["W"])
     s = "ok" if r <= .1 else "warn" if r <= 1 / 6 else "ng"
     k = 0 if abs(x) / b["L"] > abs(y) / b["W"] else 1
     B.add("重心・架台", s, "全体の重心", f"全体 {m:.0f} kg、重心は架台の中心から X {x:+.0f}、Y {y:+.0f} mm、高さ {c[2]:.0f} mm です" + (f"。架台の外に置いた {len(out)} 台（{sum(out):.0f} kg）は含めていません" if out else ""), "base", _r(r * 100), 10, "%", "" if s == "ok" else f"重い機器を {'XY'[k]} 方向へ寄せて、重心を {(r - .1) * (b['L'], b['W'])[k]:.0f} mm 戻してください（中央の 1/3 を外れると、片側の基礎ボルトに引抜きの力が出ます）", c)
+    lag = f"。保温 {W['ins'][0]:.0f} kg を含みます" if W["ins"][0] else ""
+    B.items[-1]["why"] += lag
+    a, b_ = (cr - o)[:2]
+    r2 = max(abs(a) / b["L"], abs(b_) / b["W"])
+    s = "ok" if r2 <= .1 else "warn" if r2 <= 1 / 6 else "ng"
+    k = 0 if abs(a) / b["L"] > abs(b_) / b["W"] else 1
+    B.add("重心・架台", s, "運転時の重心（内容物を入れた時）", f"全体 {run:.0f} kg（内容物 {W['con'][0]:.0f} kg、うち液 {W['liq']:.0f} kg）、重心は架台の中心から X {a:+.0f}、Y {b_:+.0f} mm、高さ {cr[2]:.0f} mm です{lag}。{weight.SKIP}", "base", _r(r2 * 100), 10, "%", "" if s == "ok" else f"重い機器を {'XY'[k]} 方向へ寄せて、重心を {(r2 - .1) * (b['L'], b['W'])[k]:.0f} mm 戻してください", cr)
+    if W["unknown"] or W["cold"]:
+        q = [*dict.fromkeys(W["unknown"] + W["cold"])]
+        B.add("重心・架台", "na", "内容物の重さが決まらない機器", f"{'、'.join(B.names[i] for i in q[:6])}{' など' if len(q) > 6 else ''}。圧縮機とつながっていないため、中の流体と温度が決まりません。運転時の質量には" + ("、内容物と保温を" if W["cold"] else "、内容物を") + "含めていません", q[0], fix="圧縮機までつなぐか、内容物の重さを別に見込んでください", also=q[1:])
     for i in U.base.movable:
         t = U_t(U, i)
         q = to_world(pl[i], cloud(t, V[i]))
@@ -588,7 +604,7 @@ def _cog(B, U, V, pl, materials, changed):
             B.add("重心・架台", "warn", f"{B.names[i]} の据付面", f"架台の上面から {z0 - zt:+.0f} mm の高さにあります", i, _r(z0 - zt, 0), 0, "mm", "高さに合わせた台か脚を用意してください" if z0 > zt else "架台に食い込んでいます。上へ動かしてください", f.mean(0))
     _floor(B, U, V, pl, o)
     B.add("重心・架台", "na", "地震・風・輸送時の荷重", "設置場所の条件が決まらないため計算していません", fix="設置場所の設計震度をもとに、基礎ボルトの計算をしてください")
-    return dict(m=float(m), p=[float(q) for q in c])
+    return dict(m=float(m), p=[float(q) for q in c], ins=W["ins"][0], run=dict(m=float(run), p=[float(q) for q in cr], con=W["con"][0], liq=W["liq"]), items=sorted(W["items"], key=lambda q: -q["m"]), unknown=[B.names[i] for i in W["unknown"]])
 
 
 def _floor(B, U, V, pl, o):

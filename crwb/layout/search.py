@@ -20,7 +20,7 @@ def check(p, lay, clash="exact", prog=lambda f, s: None):
     from .added import before
     ref0, V0 = solved(before(p))
     ref, V = solved(p, lay)
-    return checks.evaluate(ref, V, p["op"], p["materials"], ref0, V0, clash, prog)
+    return checks.evaluate(ref, V, p["op"], p["materials"], ref0, V0, clash, prog, lay and lay.get("cond"))
 
 
 def over(q):
