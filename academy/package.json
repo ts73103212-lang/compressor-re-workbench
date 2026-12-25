@@ -1,0 +1,14 @@
+{
+  "name": "kobelco-quality-academy",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node server/index.js",
+    "demo": "node server/index.js --demo",
+    "check": "node tools/check_content.js",
+    "test": "node --test tests/",
+    "standalone": "node tools/build_standalone.js"
+  }
+}

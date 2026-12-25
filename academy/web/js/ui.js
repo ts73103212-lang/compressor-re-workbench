@@ -1,0 +1,50 @@
+// 画面づくりの共通部品。html`…` に入れた値は、必ず文字として扱う（HTML にはならない）
+export class Raw { constructor(s) { this.s = s; } }
+export const raw = s => new Raw(s);
+export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const fmt = v => (v == null || v === false || v === true ? '' : v instanceof Raw ? v.s : Array.isArray(v) ? v.map(fmt).join('') : esc(v));
+export const html = (st, ...v) => new Raw(st.reduce((a, s, i) => a + s + (i < v.length ? (typeof v[i] === 'boolean' && /aria-[a-z]+="$/.test(s) ? String(v[i]) : fmt(v[i])) : ''), ''));
+export const md = t => raw(esc(t).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>'));
+export const put = (el, h) => { el.innerHTML = fmt(h); return el; };
+export const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
+export const on = (el, map) => { el.onclick = e => { const b = e.target.closest('[data-a]'); if (!b || !el.contains(b) || b.disabled || b.getAttribute('aria-disabled') === 'true') return; const f = map[b.dataset.a]; if (f) { e.preventDefault(); f(b.dataset, b, e); } }; };
+
+// ---- サーバーとの通信 ----
+export class ApiError extends Error { constructor(m, code) { super(m); this.code = code; } }
+let onAuth = () => {};
+export const setAuthLost = f => { onAuth = f; };
+async function remote(m, a) {
+  let r; try { r = await fetch('/api/' + m, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Kqa': '1' }, body: JSON.stringify(a || {}), credentials: 'same-origin' }); } catch { throw new ApiError('通信できません。電波の届く所でもう一度お試しください。ここまでの記録は保存されています', 0); }
+  const j = await r.json().catch(() => ({ error: '応答を読めませんでした' })); if (!r.ok) throw new ApiError(j.error || '問題が起きました', r.status); return j;
+}
+export async function api(m, a) {
+  try { return await (globalThis.KQA_LOCAL || remote)(m, a); }
+  catch (e) { if (e.code === 401 && !['login', 'register', 'home'].includes(m)) onAuth(); throw e; }
+}
+/** 二度押しを防ぎながら通信し、失敗はお知らせに出す */
+let busy = false;
+export async function run(f) { if (busy) return; busy = true; document.body.classList.add('busy'); try { return await f(); } catch (e) { toast(e.message || '問題が起きました'); if (!(e instanceof ApiError) && !e.user) console.error(e); } finally { busy = false; document.body.classList.remove('busy'); } }
+
+let tt;
+export function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => el.classList.remove('on'), 4200); }
+
+// ---- 下から出る面 ----
+let sheetClose = null;
+export function sheet(h, { onAct = {}, lock = false, cls = '', label = '詳しい内容' } = {}) {
+  closeSheet(); const w = document.createElement('div'); w.className = 'sheetwrap ' + cls; const back = document.activeElement;
+  put(w, html`<div class="veil"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${label}" tabindex="-1">${lock ? '' : html`<button class="grab" data-a="close" aria-label="閉じる"><i></i></button>`}<div class="sheetin">${h}</div></div>`);
+  document.body.append(w); requestAnimationFrame(() => w.classList.add('on')); const s = $('.sheet', w); s.focus({ preventScroll: true });
+  const close = () => { if (sheetClose !== close) return; sheetClose = null; w.classList.remove('on'); setTimeout(() => w.remove(), 180); back?.focus?.({ preventScroll: true }); };
+  sheetClose = close; if (!lock) $('.veil', w).onclick = close;
+  on(w, { close, ...Object.fromEntries(Object.entries(onAct).map(([k, f]) => [k, (d, b, e) => f(d, b, e, close)])) });
+  w.onkeydown = e => { if (e.key === 'Escape' && !lock) close(); if (e.key === 'Tab') { const l = $$('button:not(:disabled),input,textarea,[tabindex="0"]', s); if (!l.length) return; if (e.shiftKey && document.activeElement === l[0]) { e.preventDefault(); l.at(-1).focus(); } else if (!e.shiftKey && document.activeElement === l.at(-1)) { e.preventDefault(); l[0].focus(); } } };
+  return { el: s, close };
+}
+export function closeSheet() { sheetClose?.(); }
+export const ask = (t, yes, sub) => new Promise(ok => { sheet(html`<h2>${t}</h2>${sub && html`<p class="sub">${sub}</p>`}<div class="col"><button class="btn main" data-a="y">${yes}</button><button class="btn" data-a="n">やめる</button></div>`, { lock: true, label: t, onAct: { y: (d, b, e, c) => { c(); ok(true); }, n: (d, b, e, c) => { c(); ok(false); } } }); });
+
+export const date = ms => { const d = new Date(ms); return `${d.getMonth() + 1}月${d.getDate()}日`; };
+export const mmss = s => `${Math.floor(s / 60)}:${String(Math.max(0, Math.floor(s % 60))).padStart(2, '0')}`;
+export const ago = n => (n <= 0 ? '今日' : n === 1 ? '昨日' : `${n}日前`);
+/** 出典の区別。仮=教育用の仮設定、実=公開規格・法令、一般=工学の一般知識 */
+export const src = s => { const m = /^(仮|実|一般)\s*(.*)$/.exec(s || '一般'); if (!m) return html`<span class="src">${s}</span>`; const k = { 仮: ['kari', '教育用の仮設定'], 実: ['jitsu', '公開規格・法令'], 一般: ['ippan', '一般的な知識'] }[m[1]] || ['ippan', '']; return html`<span class="src ${k[0]}"><b>${k[1]}</b>${m[2] && html`<span>${m[2]}</span>`}${m[1] === '実' && html`<span class="srcn">細部は原本で確認</span>`}</span>`; };
