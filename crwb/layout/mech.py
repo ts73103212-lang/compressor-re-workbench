@@ -136,7 +136,10 @@ def model(U, V, pl, net, st, g, materials=None, tie=(), cond=None):
                 Es = 2.06e5
                 kz, kh = Es * 12 * a_ / h, 3 * Es * (6 * a_ ** 3 / 12) / h ** 3
                 y = np.cross((0, 0, 1.0), x)
-                f.spring.append((k, kz * np.outer((0, 0, 1.0), (0, 0, 1.0)) + kh * np.outer(y, y)))
+                if cd["sup"]:                                             # 載せるだけ。据付の時に、荷重なしでちょうど触れているとする
+                    f.contact.append(dict(a=k, kz=kz, kh=kh, mu=cd["mu"]))
+                else:
+                    f.spring.append((k, kz * np.outer((0, 0, 1.0), (0, 0, 1.0)) + kh * np.outer(y, y)))
                 info["support"].append(dict(iid=j, node=k, kz=kz, kh=kh))
         elif t == "bellows":
             ka, dm = bellows_k(v)
@@ -252,7 +255,9 @@ def analyze(U, V, pl, net, st, materials=None, tie=(), modes=40, cond=None):
             out.append(r | dict(ok=False, why="配管がありません"))
             continue
         try:
-            res, fq, md = f.solve([dict(gravity=1, force=1), dict(thermal=1), dict(gravity=1, force=1, thermal=1), dict(gravity=1)], modes)
+            res, fq, md = f.solve([dict(gravity=1, force=1), dict(thermal=1), dict(gravity=1, force=1, thermal=1, state=1), dict(gravity=1)], modes)
+            if f.contact:                                                # 重ね合わせが使えないので、熱の分は「運転 − 自重と内圧」とする
+                res[1] = {k: res[2][k] - res[0][k] for k in ("u", "ends", "R")}
         except (RuntimeError, np.linalg.LinAlgError, ValueError) as e:
             out.append(r | dict(ok=False, why=f"計算が収束しません（{e}）"))
             continue
@@ -270,7 +275,10 @@ def analyze(U, V, pl, net, st, materials=None, tie=(), modes=40, cond=None):
             i = next((e["tag"].get("iid") for e in f.E if k in (e["a"], e["b"]) and e["tag"].get("iid")), None)
             mode.append(dict(f=float(fq[a]), pos=f.X[k].tolist(), dir=(md[a][k, :3] / max(u[k], 1e-12)).tolist(), iid=i))
         shape = {i: dict(P=[f.X[k].tolist() for k in L["ns"]], u=[res[2]["u"][k, :3].tolist() for k in L["ns"]]) for i, L in info["line"].items() if L.get("ns")}
-        out.append(r | dict(ok=True, stress=stresses(f, info, res[:2]), nozzle=nz, modes=mode, sag=max(sag, default=None), support=[dict(iid=q["iid"], F=float(q["kz"] * -res[2]["u"][q["node"], 2])) for q in info["support"]], thrust=info["thrust"], cold=info["cold"], shape=shape, n=len(f.X)))
+        sp = [dict(iid=q["iid"], F=float(q["kz"] * -res[2]["u"][q["node"], 2])) for q in info["support"]]
+        if f.contact:
+            sp = [dict(iid=q["iid"], F=a["N"], T=a["T"], slip=a["slip"], gap=a["gap"], move=a["move"], cold=b["on"], N0=b["N"], pos=f.X[q["node"]].tolist()) for q, a, b in zip(info["support"], res[2]["contact"], res[0]["contact"])]
+        out.append(r | dict(ok=True, stress=stresses(f, info, res[:2]), nozzle=nz, modes=mode, sag=max(sag, default=None), support=sp, thrust=info["thrust"], cold=info["cold"], shape=shape, n=len(f.X)))
     return out
 
 

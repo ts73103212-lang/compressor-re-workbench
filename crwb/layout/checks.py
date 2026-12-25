@@ -120,6 +120,7 @@ def evaluate(ref, V, op, materials=None, ref0=None, V0=None, clash="exact", prog
     M = mech.analyze(U, V, pl, net, st, materials, cond=cond)
     _mech(B, M, P, kind, V, op, net)
     _span(B, U, V, pl, net, P, st)
+    _rest(B, M, weight.cond(cond))
     prog(.4, "脈動と圧力損失を計算しています")
     puls = _pulse(B, net, V, st, op, kind, r0)
     perf = _loss(B, net, V, st, op, kind, r0)
@@ -284,6 +285,19 @@ def _span(B, U, V, pl, net, P, st):
             n += 1
     if n:
         B.add("支持", "ok", "支持間隔", f"{n} 本の配管は、支持の無い長さが呼び径ごとの目安以内です")
+
+
+def _rest(B, M, cd):
+    """載せるだけの支持: 運転中に浮く・滑る所（U ボルトで止める時は調べない）"""
+    if not cd["sup"]:
+        return
+    for m in M:
+        for q in m.get("support") or [] if m.get("ok") else []:
+            nm = B.names[q["iid"]]
+            if q["F"] <= 0:
+                B.add("支持", "warn", f"{nm} の浮き上がり", f"運転中に管が {q['gap']:.1f} mm 浮き、重さを受けません" + ("（止まっている時は受けています）" if q["cold"] else "（止まっている時も浮いています）") + "。応力・ノズル荷重・固有振動数は、この支持が効かないとして計算しています", q["iid"], _r(q["gap"], 2), 0, "mm", "支持の位置を変えるか、ばね支持にしてください。上から押さえる時は、熱膨張を止めた分の力がノズルに掛かります", q["pos"])
+            else:
+                B.add("支持", "ok", f"{nm} の荷重", f"運転中 {q['F']:.0f} N を受け、横に {q['move']:.1f} mm " + ("滑ります" if q["slip"] else "動きます（滑りません）") + f"。摩擦の力は {q['T']:.0f} N（摩擦係数 {cd['mu']:g}）です", q["iid"], _r(q["F"]), None, "N", pos=q["pos"])
 
 
 def _pulse(B, net, V, st, op, kind, r):

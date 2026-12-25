@@ -124,8 +124,8 @@ function condBox() {
   const chk = (k, t) => h('label.chk', null, h('input', { type: 'checkbox', 'data-k': 'cd.' + k, checked: on(k), onchange: e => set(k, e.target.checked ? 1 : '') }), t);
   const fld = q => h('label.dim.nw', null, h('span', null, q.name), h('input', { 'data-k': 'cd.' + q.key, inputmode: 'decimal', placeholder: String(q.val), value: cv[q.key] ?? '', onchange: e => { const v = e.target.value.trim(); if (v !== '' && !Number.isFinite(+v)) { e.target.classList.add('err'); toast('数値を入力してください', 'ng'); return; } set(q.key, v); } }), h('span.u', null, q.unit));
   const F = L => h('div.dims', null, D.cond.filter(q => L.includes(q.key)).map(fld));
-  return h('details.card', { open: Object.keys(cv).length > 0, 'data-cond': 1 }, h('summary', null, '検証の条件（重さ）'), h('p.small.mut', null, '初めは保温を入れずに計算します。空欄は薄い字の値（仮定値）を使います。'),
-    chk('ins', '保温の重さを入れる'), on('ins') ? F(['t', 'rho', 'clad', 'tmin']) : null, F(['lvl']));
+  return h('details.card', { open: Object.keys(cv).length > 0, 'data-cond': 1 }, h('summary', null, '検証の条件（重さ・支持）'), h('p.small.mut', null, '初めは保温を入れず、支持は U ボルトで上下とも止まるとして計算します。空欄は薄い字の値（仮定値）を使います。'),
+    chk('ins', '保温の重さを入れる'), on('ins') ? F(['t', 'rho', 'clad', 'tmin']) : null, F(['lvl']), chk('sup', '支持は載せるだけ（浮き上がりと摩擦を考える）'), on('sup') ? F(['mu']) : null);
 }
 function checkTab() {
   const c = D.check, b = busy('layout_check'), run1 = h('div.row', null, btn(b ? '検証しています…' : 'この案を検証', check, { cls: 'pri', disabled: b }), h('label.chk.small', null, h('input', { type: 'checkbox', checked: auto(), onchange: e => { localStorage.setItem('layauto', e.target.checked ? '1' : '0'); if (e.target.checked) recheck(); } }), '動かすたびに自動で検証'));

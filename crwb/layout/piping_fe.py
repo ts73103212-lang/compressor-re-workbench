@@ -25,7 +25,7 @@ def bend_factors(od, t, R):
 
 class Frame:
     def __init__(s):
-        s.X, s.E, s.fix, s.spring, s.mass, s.F = [], [], {}, [], [], []
+        s.X, s.E, s.fix, s.spring, s.mass, s.F, s.contact = [], [], {}, [], [], [], []
 
     def node(s, p):
         s.X.append(np.asarray(p, float))
@@ -43,7 +43,8 @@ class Frame:
         s.beam(a, b, dict(A=math.pi / 4 * d ** 2, I=math.pi / 64 * d ** 4, J=math.pi / 32 * d ** 4, Z=1e30, od=d, t=d / 2), 2.06e6, tag=dict(rigid=True) | (tag or {}))
 
     def solve(s, cases, modes=0):
-        """cases: [dict(gravity, thermal, force)]。戻り: 変位と要素端力、固有振動数"""
+        """cases: [dict(gravity, thermal, force, state)]。戻り: 変位と要素端力、固有振動数。
+        片側支持 contact がある時は、場合ごとに接触を解く（重ね合わせは成り立たない）。固有振動数は state の場合に接している支持だけを効かせて求める"""
         n = len(s.X)
         X = np.array(s.X)
         N = 6 * n
@@ -95,21 +96,42 @@ class Frame:
         fr = np.nonzero(~fx)[0]
         Kff = K[fr][:, fr]
         lu = sla.splu(Kff, options=dict(SymmetricMode=True), permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0)
-        out = []
+        out, Cc, st = [], None, None
         for c in cases:
             F = gv * c.get("gravity", 0) + th * c.get("thermal", 0)
             for a, v in (s.F if c.get("force") else []):
                 F[6 * a:6 * a + 3] += v
             u = up * c.get("thermal", 0)
             u[fr] = lu.solve(F[fr] - K[fr] @ u)
+            ct = None
+            if s.contact:
+                if Cc is None:                                           # 支持の点の 3 方向に単位の力を掛けた時の変位
+                    ic = np.array([6 * q["a"] + j for q in s.contact for j in range(3)])
+                    B = np.zeros((N, len(ic)))
+                    B[ic, range(len(ic))] = 1
+                    Cc = np.zeros_like(B)
+                    Cc[fr] = lu.solve(B[fr])
+                r, ct = _contact(s.contact, u[ic], Cc[ic])
+                u += Cc @ r
+                F[ic] += r
+                if c.get("state"):
+                    st = ct
             ends = []
             for e, TT, k, (fg, ft), ix in zip(s.E, T_, k_, f_, L_):
                 ends.append(k @ (TT @ u[ix]) - fg * c.get("gravity", 0) - ft * c.get("thermal", 0))
             R = K @ u - F
-            out.append(dict(u=u.reshape(-1, 6), ends=np.array(ends), R=R.reshape(-1, 6)))
+            out.append(dict(u=u.reshape(-1, 6), ends=np.array(ends), R=R.reshape(-1, 6), contact=ct))
         fq, md = np.zeros(0), None
         if modes:
             Mff = M[fr][:, fr]
+            if st and any(q["on"] for q in st):                          # 摩擦は当てにせず、上下のばねだけを効かせる（低めに出る）
+                K = K.tolil()
+                for q, z in zip(s.contact, st):
+                    if z["on"]:
+                        K[6 * q["a"] + 2, 6 * q["a"] + 2] += q["kz"]
+                K = K.tocsc()
+                Kff = K[fr][:, fr]
+                lu = sla.splu(Kff, options=dict(SymmetricMode=True), permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0)
             if len(fr) <= 700:                                            # 小さい系は直接求める。剛な要素が混ざっても桁落ちしないよう、M v = (1/ω²) K v の大きい側を解く
                 import scipy.linalg as la
                 q = len(fr)
@@ -125,6 +147,30 @@ class Frame:
             md[:, fr] = v[:, o].T
             md = md.reshape(k, -1, 6)
         return out, fq, md
+
+
+def _contact(L, w0, C, tol=1e-12, itmax=400):
+    """上から載っているだけの支持の接触と摩擦。w0: 支持が無い時の変位、C: 支持の点どうしのたわみやすさ。
+    上下は押される時だけばね kz、横は 1 点ごとに min(kh·s, μN) で滑りと反対向き（割線の剛性で繰り返す）。戻り: 管が受ける力, 状態"""
+    n = len(L)
+    kz, kh, mu = (np.array([q[k] for q in L], float) for k in ("kz", "kh", "mu"))
+    on, ks, seen = np.ones(n, bool), np.where(mu > 0, kh, 0.0), 0
+    for it in range(itmax):
+        D = np.zeros(3 * n)
+        D[2::3], D[::3], D[1::3] = on * kz, on * ks, on * ks
+        w = np.linalg.solve(np.eye(3 * n) + C * D, w0)
+        N = np.maximum(-w[2::3] * kz, 0)
+        s = np.hypot(w[::3], w[1::3])
+        on2 = w[2::3] < 0
+        k2 = np.where(mu > 0, np.minimum(kh, mu * N / np.maximum(s, 1e-12)), 0.0)
+        if (on2 == on).all() and (np.abs(k2 - ks)[on] <= tol * kh[on] + 1e-7 * ks[on]).all():
+            return -D * w, [dict(on=bool(on[j]), N=float(N[j]) if on[j] else 0.0, T=float(ks[j] * s[j]) if on[j] else 0.0, slip=bool(on[j] and mu[j] > 0 and ks[j] < kh[j] * (1 - 1e-6)), gap=float(max(w[3 * j + 2], 0)), move=float(s[j])) for j in range(n)]
+        if (on2 != on).any():                                            # 行き来が続く時は 1 か所ずつ変える
+            seen += 1
+            d = np.nonzero(on2 != on)[0]
+            on = on2 if seen < 20 else np.where(np.arange(n) == d[seen % len(d)], on2, on)
+        ks = k2 if it < 40 else np.sqrt(np.maximum(k2 * ks, 0))
+    raise ValueError("支持の接触と摩擦が決まりません")
 
 
 def _rot(d):
