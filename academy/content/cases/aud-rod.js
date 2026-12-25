@@ -1,6 +1,6 @@
-// 初級・監査: ピストンロッドの供給者を訪ねる。数値・手順はすべて教育用の仮設定
+// 中級・監査: ピストンロッドの供給者を訪ねる。数値・手順はすべて教育用の仮設定
 export default {
-  id: 'aud-rod', kind: 'aud', lv: 1, pair: 'rod',
+  id: 'aud-rod', kind: 'aud', lv: 2, pair: 'rod',
   title: '朝凪機工 定期SQA監査', sub: '決めた手順は、現場で生きているか',
   product: '竪型レシプロ圧縮機 ピストンロッド', vendor: '朝凪機工（架空）', place: '朝凪機工 本社工場', model: 'rod',
   budget: 80, est: 9, learn: ['audit', 'std', 'meas'],

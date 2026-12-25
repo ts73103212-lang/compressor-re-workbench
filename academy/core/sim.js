@@ -1,7 +1,8 @@
 // 検査・監査の案件を動かすエンジン。案件の書き方は docs/教材追加ガイド.md
 import { rng } from './rng.js';
 
-const LV = [, { hint: 0, tags: true }, { hint: 5, tags: false }, { hint: -1, tags: false }];
+// 級ごとの助け。hint=先輩に聞く時の分（-1 は同行なし）、max=聞ける回数、tags=目盛の読み違いをその場で直す
+const LV = [, { hint: 0, tags: true }, { hint: 5, tags: false }, { hint: 5, max: 3, tags: false }, { hint: -1, tags: false }];
 const arr = x => (x == null ? [] : Array.isArray(x) ? x : [x]);
 const NEG = /不合格|不適合|取り下げない|止める|出荷しない/;
 
@@ -187,7 +188,7 @@ export function act(c, s, a) {
       out = r ? { r: r.r, t: tx(s, r.t), ev: r.ev } : { r: '-', t: 'この 2 つからは、一致とも食い違いとも言えません。' }; break;
     }
     case 'hint': {
-      work(); const L = LVof(c); if (L.hint < 0) fail('上級の現場では、先輩は同行していません');
+      work(); const L = LVof(c); if (L.hint < 0) fail('最上級の現場では、先輩は同行していません'); if (L.max && s.hints >= L.max) fail(`先輩に聞けるのは ${L.max} 回までです`);
       s.hints++; s.t += L.hint; const h = first(s, c.hints || []); out = { t: h ? tx(s, h.t) : '必要な事実はそろっています。判定に進みましょう。' }; break;
     }
     case 'event': {
@@ -216,7 +217,7 @@ export function act(c, s, a) {
   if (s.ph === 'work' && s.m.at(-1)?.r !== null) { trigger(c, s); if (s.t >= c.budget && !s.pend) { s.ph = 'judge'; s.up = 1; out.timeup = true; log(s, 'time', '持ち時間を使い切った'); } }
   return out;
 }
-const LVof = c => LV[c.lv] || LV[3];
+const LVof = c => LV[c.lv] || LV[4];
 
 // ---- 画面に渡す内容（正解・未発見のことは入れない） ----
 export function view(c, s) {

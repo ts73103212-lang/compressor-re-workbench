@@ -5,7 +5,7 @@ import { DecalGeometry } from '../vendor/DecalGeometry.js';
 const V = THREE.Vector3, cache = {};
 async function load(name) {
   if (cache[name]) return cache[name];
-  let b; const emb = globalThis.KQA_MODELS?.[name]; if (emb) b = Uint8Array.from(atob(emb), c => c.charCodeAt(0)).buffer; else { const r = await fetch(`/models/${name}.bin`); if (!r.ok) throw Error('3D データを読めませんでした'); b = await r.arrayBuffer(); }
+  let b; const emb = globalThis.KQA_MODELS?.[name]; if (emb) b = await new Response(new Blob([Uint8Array.from(atob(emb), c => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); else { const r = await fetch(`/models/${name}.bin`); if (!r.ok) throw Error('3D データを読めませんでした'); b = await r.arrayBuffer(); }
   const d = new DataView(b), n = d.getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))), a4 = x => x + (-x & 3); let o = 4 + n;
   const g = new THREE.BufferGeometry(), pos = Float32Array.from(new Int16Array(b, o, h.nv * 3), x => x / 32000); o = a4(o + h.nv * 6); const nr = new Int8Array(b, o, h.nv * 4), nm = new Float32Array(h.nv * 3); for (let i = 0; i < h.nv; i++) for (let k = 0; k < 3; k++) nm[i * 3 + k] = nr[i * 4 + k] / 127; o += h.nv * 4;
   const I = h.wide ? Uint32Array : Uint16Array, ix = new I(b, o, h.nt * 3); o = a4(o + h.nt * 3 * I.BYTES_PER_ELEMENT); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nm, 3)); g.setIndex(new THREE.BufferAttribute(ix.slice(), 1)); g.computeBoundingSphere();
@@ -32,6 +32,11 @@ function paint(kind, id) {
     case 'burr': { const p = jag(9); path(p, 0, 4); line(6, '#00000070'); path(p); line(6, '#ffffffe0'); break; }
     case 'ptred': { x.fillStyle = '#ffffffd8'; x.beginPath(); x.ellipse(128, 128, 124, 100, 0, 0, 7); x.fill(); const p = jag(12); path(p); line(20, '#cf3b2b55'); path(p); line(8, '#c22a1c'); break; }
     case 'punch': { x.fillStyle = '#10191d'; x.font = 'bold 74px monospace'; x.textAlign = 'center'; const s = '▪▪▪▪'; x.fillStyle = '#ffffff70'; for (let i = 0; i < 6; i++) { const X = 34 + i * 38; for (let k = 0; k < 9; k++) { const a = X + (k % 3) * 11 - 11, b = 108 + Math.floor(k / 3) * 18; if (r() > .38) { x.fillStyle = '#ffffff80'; x.fillRect(a + 1.5, b + 1.5, 8, 14); x.fillStyle = '#10191d'; x.fillRect(a, b, 8, 14); } } } void s; break; }
+    case 'arrow': x.fillStyle = '#f7f9f9'; x.strokeStyle = '#10191d'; x.lineWidth = 7; x.beginPath(); for (const [i, [a, b]] of [[26, 104], [150, 104], [150, 62], [234, 128], [150, 194], [150, 152], [26, 152]].entries()) i ? x.lineTo(a, b) : x.moveTo(a, b); x.closePath(); x.fill(); x.stroke(); break;
+    case 'plate': x.fillStyle = '#e9edec'; x.strokeStyle = '#2c3a3f'; x.lineWidth = 6; x.fillRect(22, 66, 212, 124); x.strokeRect(22, 66, 212, 124); x.fillStyle = '#2c3a3f'; for (const [i, w] of [150, 176, 120, 164].entries()) x.fillRect(42, 86 + i * 25, w, 9); break;
+    case 'hole': { const g = x.createRadialGradient(128, 128, 8, 128, 128, 74); g.addColorStop(0, '#05090b'); g.addColorStop(.86, '#0c1417'); g.addColorStop(1, '#0c141700'); x.fillStyle = g; x.fillRect(40, 40, 176, 176); x.beginPath(); x.arc(128, 128, 80, 0, 7); line(9, '#c77a2f'); break; }
+    case 'drip': { for (const [a, b, w, h] of [[92, 40, 30, 150], [128, 58, 44, 176], [164, 48, 24, 110]]) { const g = x.createLinearGradient(0, b, 0, b + h); g.addColorStop(0, '#2a1c0a20'); g.addColorStop(.7, '#2a1c0ab8'); g.addColorStop(1, '#2a1c0a'); x.fillStyle = g; x.beginPath(); x.moveTo(a, b); x.quadraticCurveTo(a + w * .7, b + h * .8, a, b + h); x.quadraticCurveTo(a - w * .7, b + h * .8, a, b); x.fill(); } break; }
+    case 'marker': x.lineCap = 'round'; for (const p of [[[34, 96], [58, 168]], [[58, 96], [34, 168]], [[84, 100], [84, 166]], [[84, 100], [116, 128], [84, 134]], [[140, 100], [176, 100], [140, 166], [180, 166]], [[204, 98], [204, 168]]]) { x.beginPath(); p.forEach(([a, b], i) => (i ? x.lineTo(a, b) : x.moveTo(a, b))); line(11, '#f2f4ee'); } break;
     default: x.beginPath(); x.arc(128, 128, 60, 0, 7); line(6, '#10191d');
   }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
@@ -46,11 +51,12 @@ function beads(h, mat) {                                        // 圧力容器�
 }
 
 /** host に 3D を置く。marks: [{id,kind,ray,size,rake,rot,done}]、onMark(id)、onMiss() */
-export async function viewer(host, name, { marks = [], pins = [], onMark = () => {}, onPin = () => {}, onMiss = () => {}, onReady = () => {} } = {}) {
+export async function viewer(host, name, { marks = [], pins = [], onMark = () => {}, onPin = () => {}, onMiss = () => {}, onPart = () => {}, onReady = () => {} } = {}) {
   const M = await load(name); if (!host.isConnected) return null;
   const R = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' }); R.setPixelRatio(Math.min(2, devicePixelRatio || 1)); host.append(R.domElement); R.domElement.setAttribute('aria-label', '3D の製品。指でなぞると回り、2 本の指で近づく'); R.domElement.tabIndex = 0; R.domElement.setAttribute('role', 'application');
   const S = new THREE.Scene(), cam = new THREE.PerspectiveCamera(32, 1, .01, 30); cam.up.set(0, 0, 1);
-  const col = { rod: '#aeb9bc', impeller: '#bcc4c4', vessel: '#93a5a8' }[name] || '#aeb9bc', mat = new THREE.MeshStandardMaterial({ color: col, metalness: .12, roughness: .5, side: THREE.DoubleSide }), mesh = new THREE.Mesh(M.g, mat); S.add(mesh);
+  const skin = c => new THREE.MeshStandardMaterial({ color: c, metalness: .12, roughness: .5, side: THREE.DoubleSide }), G = M.h.groups; if (G && !M.g.groups.length) G.forEach((q, i) => M.g.addGroup(q.s, q.k, i));
+  const mesh = new THREE.Mesh(M.g, G ? G.map(q => skin(q.c)) : skin({ rod: '#aeb9bc', impeller: '#bcc4c4', vessel: '#93a5a8', flange: '#b7c1c3', plate: '#8f9ba0' }[name] || '#aeb9bc')); S.add(mesh);
   S.add(new THREE.LineSegments(M.e, new THREE.LineBasicMaterial({ color: '#12303a', transparent: true, opacity: .4 }))); if (name === 'vessel') S.add(beads(M.h, new THREE.MeshStandardMaterial({ color: '#8b8175', metalness: .4, roughness: .55 })));
   S.add(new THREE.HemisphereLight('#ffffff', '#7d8f96', 2.1)); const torch = new THREE.DirectionalLight('#fff6e2', 2.7); S.add(torch, torch.target);
   const rc = new THREE.Raycaster(), H = M.h.half, cc = new V(...M.h.center), list = [];
@@ -68,7 +74,7 @@ export async function viewer(host, name, { marks = [], pins = [], onMark = () =>
   const tags = pins.map(p => { const b = document.createElement('button'); b.className = 'tag3'; b.type = 'button'; b.textContent = p.label; b.setAttribute('aria-label', p.name); b.onclick = () => onPin(p.id); host.append(b); return { p, b, at: new V(...p.at).sub(cc).divideScalar(H) }; });
   const place = () => { const w = host.clientWidth, h = host.clientHeight, D = new V(); const put = []; for (const q of tags) { D.copy(q.at).project(cam); let x = (D.x + 1) / 2 * w, y = (1 - D.y) / 2 * h; for (let i = 0; i < 6 && put.some(p => Math.hypot(p[0] - x, p[1] - y) < 40); i++) { y -= 21; x += 34; } put.push([x, y]); q.b.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; q.b.setAttribute('aria-pressed', q.p.id === on3); } }; let on3 = null;
   // 視点
-  const box = new THREE.Box3().setFromBufferAttribute(M.g.attributes.position), home = { az: name === 'impeller' ? -.9 : .75, el: name === 'impeller' ? .85 : .22, r: name === 'rod' ? 3.5 : name === 'impeller' ? 4.3 : 4.4 }, tg = box.getCenter(new V()), v = { ...home, t: tg.clone() }; let tilt = 0, light = 0, raf = 0, dead = false, anim = null;
+  const box = new THREE.Box3().setFromBufferAttribute(M.g.attributes.position), home = (([az, el, r]) => ({ az, el, r }))({ rod: [.75, .22, 3.5], impeller: [-.9, .85, 4.3], flange: [-.9, .8, 4.3], plate: [-1.95, .75, 3.6], unit: [-2.2, .42, 4.3] }[name] || [.75, .22, 4.4]), tg = box.getCenter(new V()), v = { ...home, t: tg.clone() }; let tilt = 0, light = 0, raf = 0, dead = false, anim = null;
   const roll = name === 'rod'; if (roll) cam.up.set(0, 1, 0);                    // 細長い軸は、縦画面では斜めに置く
   const dir = () => { const c = Math.cos(v.el), a = [Math.cos(v.az) * c, Math.sin(v.az) * c, Math.sin(v.el)]; return roll ? new V(a[0], a[2], a[1]) : new V(...a); };
   function draw() { if (!raf && !dead) raf = requestAnimationFrame(render); }
@@ -91,7 +97,7 @@ export async function viewer(host, name, { marks = [], pins = [], onMark = () =>
   el.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(e.deltaY * .0012)); }, { passive: false }); el.addEventListener('keydown', e => { const k = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[e.key]; if (k) { e.preventDefault(); turn(...k); } else if (e.key === '+') zoom(.85); else if (e.key === '-') zoom(1.18); });
   function tap(e) {
     const b = el.getBoundingClientRect(); rc.setFromCamera(new THREE.Vector2((e.clientX - b.left) / b.width * 2 - 1, 1 - (e.clientY - b.top) / b.height * 2), cam); const h = rc.intersectObject(mesh)[0]; if (!h) return; const px = 2 * v.r * Math.tan(cam.fov * Math.PI / 360) / b.height;
-    const c = list.filter(q => q.seen > .12).map(q => [q.p.distanceTo(h.point) - Math.max(q.z * .6, px * 26), q]).sort((a, b) => a[0] - b[0])[0]; if (c && c[0] <= 0) onMark(c[1].m.id); else { onMiss(); if (v.r > 1.6) go({ az: v.az, el: v.el, r: v.r * .62, t: v.t.clone().lerp(h.point, .8) }); }
+    const c = list.filter(q => q.seen > .12).map(q => [q.p.distanceTo(h.point) - Math.max(q.z * .6, px * 26), q]).sort((a, b) => a[0] - b[0])[0]; if (c && c[0] <= 0) onMark(c[1].m.id); else { const f = h.faceIndex * 3, g = G?.find(q => f >= q.s && f < q.s + q.k); if (g) onPart(g.n); onMiss(); if (v.r > 1.6) go({ az: v.az, el: v.el, r: v.r * .62, t: v.t.clone().lerp(h.point, .8) }); }
   }
   const ro = new ResizeObserver(draw); ro.observe(host); setMarks(marks); draw(); onReady();
   return {
@@ -104,6 +110,6 @@ export async function viewer(host, name, { marks = [], pins = [], onMark = () =>
     },
     pick(id) { on3 = id; draw(); },
     seen: () => list.map(q => [q.m.id, q.seen]), where: id => { const q = list.find(q => q.m.id === id), p = q.p.clone().project(cam), b = el.getBoundingClientRect(); return [b.left + (p.x + 1) / 2 * b.width, b.top + (1 - p.y) / 2 * b.height]; },
-    dispose() { dead = true; cancelAnimationFrame(raf); ro.disconnect(); setMarks([]); R.dispose(); R.forceContextLoss?.(); el.remove(); tags.forEach(q => q.b.remove()); }
+    dispose() { dead = true; cancelAnimationFrame(raf); ro.disconnect(); setMarks([]); [].concat(mesh.material).forEach(x => x.dispose()); R.dispose(); R.forceContextLoss?.(); el.remove(); tags.forEach(q => q.b.remove()); }
   };
 }

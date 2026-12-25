@@ -1,11 +1,11 @@
-// 中級・検査: インペラの立会検査。数値・手順はすべて教育用の仮設定
+// 上級・検査: インペラの立会検査。数値・手順はすべて教育用の仮設定
 const HOT = { temp: ['under', 'over'] }, LINE = { mark: ['crack', 'tool'] }, RE = { bal: ['rework', 'redo'] };
 const BAD = [{ temp: 'under' }, { mark: 'crack', noflag: 'ground' }], HOLD = [{ bal: ['serial', 'rework'] }, { ptr: 'half' }, { flag: 'ground' }];
 const ENOUGH = { bal: ['ok', 'redo'], ptr: 'all', noflag: 'ground' };                              // 書類の証明は、すべてそろっている
 const ROOT = [-112.4, -113.9, 200, 0, 0, -1], KINDS = ['割れの疑い', '工具目', '汚れの跡'];
 const WEAK = '公差幅 0.10 に対して、読取 0.05 のノギスでは粗すぎる';
 export default {
-  id: 'ins-impeller', kind: 'ins', lv: 2, pair: 'impeller',
+  id: 'ins-impeller', kind: 'ins', lv: 3, pair: 'impeller',
   title: 'インペラの立会検査', sub: '線が 1 本。消してしまえば、楽になる',
   product: 'ターボ圧縮機 インペラ φ360（羽根 17 枚）', vendor: '三ツ浜精密（架空）', place: '三ツ浜精密 検査室', model: 'impeller',
   budget: 165, est: 13, learn: ['meas', 'ndt', 'mach'],

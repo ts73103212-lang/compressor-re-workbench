@@ -8,9 +8,9 @@ import { loadModel, raycast } from './model.js';
 
 const C = await loadContent(), bad = [], warn = [], only = process.argv[2];
 const err = (id, m) => bad.push(`${id}: ${m}`);
-const FIG = ['mic', 'caliper', 'dial', 'control', 'hist', 'weld', 'frame', 'bars', 'flow', 'table', 'ndt', 'cast', 'grain', 'ss', 'temp', 'label', 'model'];
+const FIG = ['mic', 'caliper', 'dial', 'control', 'hist', 'weld', 'frame', 'bars', 'flow', 'table', 'ndt', 'cast', 'grain', 'ss', 'temp', 'label', 'model'], CAT = [...C.subjects.map(s => s.id), 'prod'];
 const uniq = (n, a) => { const s = new Set(); for (const x of a) { if (s.has(x.id)) err(x.id, `${n}の id が重複`); s.add(x.id); } };
-uniq('科目', C.subjects); uniq('型', C.traps); uniq('学習', C.lessons); uniq('問題', C.questions); uniq('案件', C.cases);
+uniq('科目', C.subjects); uniq('型', C.traps); uniq('学習', C.lessons); uniq('問題', C.questions); uniq('案件', C.cases); uniq('用語', C.terms);
 const text = (id, x, path = '') => { if (typeof x === 'string') { if (/<[a-z/]/i.test(x)) err(id, `HTML は使えない（${path}）`); if (/undefined|NaN/.test(x)) err(id, `文字の欠け（${path}）`); } else if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) text(id, v, `${path}.${k}`); };
 const fig = (id, f) => { if (f && !FIG.includes(f.k)) err(id, `図 ${f.k} はない`); };
 
@@ -33,13 +33,21 @@ if (!only) {
     text(l.id, l); for (const c of l.cards) { fig(l.id, c.fig); if (!c.src) err(l.id, `カード「${c.h}」に src がない`); }
     const hit = l.say.pts.filter(p => p.w.some(w => l.say.model.includes(w))).length; if (hit < l.say.pts.length) err(l.id, `模範の説明が要点を ${hit}/${l.say.pts.length} しか満たさない`);
   }
+  const names = new Map(), len = t => [...t].length;
+  for (const w of C.terms) {
+    text(w.id, w); fig(w.id, w.fig); if (!CAT.includes(w.s)) err(w.id, `分類 ${w.s} がない`); if (!w.t || !w.d || !w.m) err(w.id, 't・d・m のどれかがない'); if (!/^[ぁ-ゖー・]+$/.test(w.y || '')) err(w.id, `y（よみ）はひらがなで書く: ${w.y}`);
+    if (!/^(仮|実|一般)/.test(w.src || '')) err(w.id, 'src は 仮／実／一般 で始める'); if (names.has(w.t)) err(w.id, `用語「${w.t}」が ${names.get(w.t)} と重複`); names.set(w.t, w.id); if (len(w.d || '') > 50) err(w.id, `d が長い（${len(w.d)} 字。50 字まで）`); if (len(w.m || '') > 220) err(w.id, `m が長い（${len(w.m)} 字）`);
+    for (const r of w.rel || []) if (!C.W[r]) err(w.id, `rel ${r} がない`); if (w.l && !C.L[w.l]) err(w.id, `学習 ${w.l} がない`);
+    if (w.x) { if (w.x.length !== 3) err(w.id, 'x は 3 つ'); const o = [w.d, ...w.x], n = o.map(len); if (new Set(o).size !== o.length) err(w.id, '同じ選択肢がある'); if (n[0] === Math.max(...n) && n[0] > 1.35 * [...n].sort((a, b) => b - a)[1]) err(w.id, `正解だけ長い（${n.join('/')}）`); if (o.some(t => t.includes(w.t) && w.t.length > 1)) err(w.id, '選択肢に用語そのものが入っている'); }
+  }
+  if (C.terms.length) for (const s of CAT) { const n = C.terms.filter(w => w.s === s && w.x).length; if (n < 20) warn.push(`${s}: 入門の 4 択が ${n} 問（20 問以上がほしい）`); }
   for (const t of C.traps) { const n = C.questions.filter(q => q.trap === t.id).length; if (n < 3) err(t.id, `この型の問題が ${n} 問しかない（3 問以上）`); }
   for (const s of C.subjects) { const n = C.questions.filter(q => q.s === s.id).length; if (n < 10) err(s.id, `問題が ${n} 問しかない（10 問以上）`); if (!C.lessons.some(l => l.s === s.id)) err(s.id, '学習がない'); if (!C.cases.some(c => c.learn.includes(s.id))) err(s.id, '関係する案件がない'); }
 }
 for (const c of C.cases) {
   if (only && c.id !== only) continue;
   try {
-    index(c); text(c.id, c);
+    index(c); text(c.id, c); if (![1, 2, 3, 4].includes(c.lv)) err(c.id, 'lv は 1〜4'); if (c.lv < 4 && !c.hints?.length) err(c.id, 'hints（先輩のひとこと）がない。最上級だけは要らない');
     for (const x of c.learn) if (!C.S[x]) err(c.id, `科目 ${x} がない`);
     for (const j of c.judge) { if (!C.T[j.trap]) err(c.id, `判定 ${j.id} の trap ${j.trap} がない`); if (!C.S[j.s]) err(c.id, `判定 ${j.id} の科目がない`); if (j.req && !c.reqs[j.req]) err(c.id, `判定 ${j.id} の要求 ${j.req} がない`); }
     for (const e of c.events || []) { if (!c.cast[e.who]) err(c.id, `出来事 ${e.id} の人物がいない`); if (e.trap && !C.T[e.trap]) err(c.id, `出来事 ${e.id} の trap がない`); if (e.danger && !e.on) err(c.id, `出来事 ${e.id}: danger には on（起きる条件）が要る`); if (Math.max(...e.opts.map(o => o.sc ?? 1)) < 2) err(c.id, `出来事 ${e.id} に最善の選択肢（sc:2）がない`); }
@@ -67,7 +75,7 @@ for (const c of C.cases) {
     console.log(`${c.id.padEnd(13)} 世界 ${String(W.length).padStart(3)} 通り  最短手順 ${Math.min(...T)}〜${Math.max(...T)} 分、全部やると ${Math.min(...F)}〜${Math.max(...F)} 分 / 持ち時間 ${c.budget} 分`);
   } catch (e) { err(c.id, e.stack.split('\n').slice(0, 3).join(' | ')); }
 }
-if (!only) console.log(`科目 ${C.subjects.length}  学習 ${C.lessons.length}  問題 ${C.questions.length}  型 ${C.traps.length}  案件 ${C.cases.length}`);
+if (!only) console.log(`用語 ${C.terms.length}  科目 ${C.subjects.length}  学習 ${C.lessons.length}  問題 ${C.questions.length}  型 ${C.traps.length}  案件 ${C.cases.length}`);
 for (const w of warn) console.log('注意 ' + w);
 if (bad.length) { console.error(`\n直す所 ${bad.length} 件`); for (const b of bad.slice(0, 40)) console.error('  ' + b); process.exit(1); }
 console.log('問題なし');

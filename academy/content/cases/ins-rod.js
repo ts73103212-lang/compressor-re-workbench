@@ -1,6 +1,6 @@
-// 初級・検査: ピストンロッドの受入検査。数値はすべて教育用の仮設定
+// 中級・検査: ピストンロッドの受入検査。数値はすべて教育用の仮設定
 export default {
-  id: 'ins-rod', kind: 'ins', lv: 1, pair: 'rod',
+  id: 'ins-rod', kind: 'ins', lv: 2, pair: 'rod',
   title: 'ピストンロッドの受入検査', sub: '成績書は全部「合格」。現品も、そう言っているか',
   product: '竪型レシプロ圧縮機 ピストンロッド φ70 × 1010', vendor: '朝凪機工（架空）', place: '受入検査場', model: 'rod',
   budget: 90, est: 8, learn: ['meas', 'draw', 'mat', 'cast'],

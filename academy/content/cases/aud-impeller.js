@@ -1,4 +1,4 @@
-// 中級・監査: インペラの供給者を訪ねる。数値・手順・指摘の区分はすべて教育用の仮設定
+// 上級・監査: インペラの供給者を訪ねる。数値・手順・指摘の区分はすべて教育用の仮設定
 const O = ['適合', '軽微な不適合', '重大な不適合', '判断できない（確認不足）'];
 const OUT = { sub: ['secret', 'reg'] };
 // 終了後の交渉で、どの指摘の話になるか（新しい証拠がある物を先に）
@@ -6,7 +6,7 @@ const N_SOPX = { sop: 'old', nego: 'proof', said: { sop: 2 } }, N_SUB = { sub: '
 const N_SOP = { sop: 'old', nego: 'plead', said: { sop: 2 }, not: { any: [{ sub: 'secret', said: { sub: 2 } }, { temp: 'copy', said: { temp: 2 } }] } };
 const HEAVY = { any: ['pt', 'sub', 'sop', 'temp'].map(k => ({ said: { [k]: 2 } })) }, LIGHT = { any: ['pt', 'sub', 'sop', 'temp'].map(k => ({ said: { [k]: 1 } })) };
 export default {
-  id: 'aud-impeller', kind: 'aud', lv: 2, pair: 'impeller',
+  id: 'aud-impeller', kind: 'aud', lv: 3, pair: 'impeller',
   title: '三ツ浜精密 工程変更後のSQA監査', sub: '同じ「古い紙」でも、重さは違う',
   product: 'ターボ圧縮機 インペラ φ360（羽根 17 枚）', vendor: '三ツ浜精密（架空）', place: '三ツ浜精密 本社工場', model: 'impeller',
   budget: 80, est: 14, learn: ['audit', 'ndt', 'std'],
