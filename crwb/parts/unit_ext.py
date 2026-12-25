@@ -202,8 +202,8 @@ class VerticalUnit(Unit):
         ("base", "base", "共通架台", dict(L=3500, W=2500, sec="H250x250", nc=6)),
         ("motor", "motor", "主電動機", dict(hc=315, D=620, L=780, ds=85, ls=140, kW=75)), ("coupling", "coupling", "軸継手", dict(D=300, L=260, d=101)), ("ped_m", "pedestal", "電動機座", {}),
         ("comp", "vrecip", "竪型レシプロ圧縮機", dict(n=2, pitch=780, Lg=500, B1=300, B2=176, dns1=150, dnd1=100, dns2=100, dnd2=80, hn=350, cls="10K")), ("ped_c", "pedestal", "圧縮機座", {}),
-        ("bs1", "bottle", "1段吸込 脈動防止容器", dict(Di=320, t=6, TL=540, cls="10K", proj=100)), ("bd1", "bottle", "1段吐出 脈動防止容器", dict(Di=370, t=6, TL=560, cls="10K", proj=100, x2=-120)),
-        ("bs2", "bottle", "2段吸込 脈動防止容器", dict(Di=320, t=6, TL=540, cls="10K", proj=100)), ("bd2", "bottle", "2段吐出 脈動防止容器", dict(Di=320, t=6, TL=540, cls="10K", proj=100, x2=-120)),
+        ("bs1", "bottle", "1段吸込 脈動防止容器", dict(Di=320, t=9, TL=540, cls="10K", proj=100)), ("bd1", "bottle", "1段吐出 脈動防止容器", dict(Di=370, t=9, TL=560, cls="10K", proj=100, x2=-120)),
+        ("bs2", "bottle", "2段吸込 脈動防止容器", dict(Di=320, t=9, TL=540, cls="10K", proj=100)), ("bd2", "bottle", "2段吐出 脈動防止容器", dict(Di=320, t=9, TL=540, cls="10K", proj=100, x2=-120)),
         ("cooler", "hx", "中間冷却器", dict(Di=250, L=1200, nt=48, fin=2.5, dn1=100, dn2=50, hs=520)), ("cooler2", "hx", "後部冷却器", dict(Di=200, L=1100, nt=36, fin=2.5, dn1=80, dn2=50, hs=430, Lc=130)),
         ("panel", "panel", "制御盤", dict(W=560, D=260, H=1300)),
     ]
