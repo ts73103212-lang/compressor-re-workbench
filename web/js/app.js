@@ -67,6 +67,7 @@ async function open(pid, st, sel) {
   S.view = V; if (location.search.includes('dev')) window.__V = V;
   select(sel && part(sel) ? sel : first(p), true);
   go(S.step);
+  autoPerf();                                                            // 作ったばかりの案件は、開いただけでは性能が未計算
 }
 const first = p => (p.parts.find(q => q.iid === 'comp') || p.parts.find(q => q.iid === { recip: 'cyl1', turbo: 'imp1', screw: 'casing' }[p.kind]) || p.parts[0]).iid;
 const ctx = { vis, colors, get V() { return V; }, get el() { return el; }, unit: showUnit, tools, select, go, render: () => paint(), legend: (...a) => fill(el.lg, ...a), hint: t => fill(el.vb, t || '') };
