@@ -144,3 +144,4 @@ def test_uplift():
     Q, q = formula._reaction("utube", v, "SGV480", C.geo(v)["ls"])
     W = 9.81 * m
     assert q == pytest.approx(W / 2 - W * abs(c[0]) / C.geo(v)["ls"], abs=1) and q < .1 * W and Q > .9 * W
+    assert next(r for r in formula.check("utube", v, dict(pd=.8), "SGV480") if "軽い側" in r["name"])["state"] == "warn"      # 既定の寸法は、浮く寸前
