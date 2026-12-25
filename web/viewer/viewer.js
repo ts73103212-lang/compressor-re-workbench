@@ -9,7 +9,7 @@ const btn = (t, f, o = {}) => h('button', { type: 'button', onclick: f, ...o }, 
 const seg = (L, cur, f, lab) => h('div.seg', { role: 'group', 'aria-label': lab }, L.map(([k, t]) => btn(t, () => f(k), { 'aria-pressed': String(k === cur) })));
 function table(head, rows, cls = '') { // 見出しの先頭が > の列は右寄せ
   const H = head.map(t => String(t).replace(/^>/, '')), R = head.map(t => String(t)[0] === '>');
-  return h('div.scroll', null, h('table' + cls, null, h('thead', null, h('tr', null, H.map((t, i) => h(R[i] ? 'th.r' : 'th', { scope: 'col' }, t)))), h('tbody', null, rows.map(r => h('tr', null, r.map((c, i) => h(R[i] ? 'td.r' : 'td', { 'data-l': H[i] }, c)))))));
+  return h('div.scroll', null, h('table' + cls, null, h('thead', null, h('tr', null, H.map((t, i) => h(R[i] ? 'th.r' : 'th', { scope: 'col' }, t)))), h('tbody', null, rows.map(r => h('tr', null, r.map((c, i) => h(R[i] ? 'td.r' : 'td', { 'data-l': H[i] }, Array.isArray(c) ? h('span', null, c) : c)))))));
 }
 const VIEWS = [['3d', '3Dモデル'], ['draw', '図面'], ['perf', '性能'], ['fem', '応力'], ['opt', '最適化']];
 const S = { ix: null, unit: null, view: '3d', m: null, sel: null, draw: 'unit', show: 'all', off: new Set(), clip: null, ex: 0, slide: null, edges: true, field: 'vm', bend: 1, token: 0 };
@@ -19,6 +19,7 @@ let V = null, noGL = false;
 const files = new Map();
 function get(url, bytes, onp) { // JSON・SVG を 1 度だけ読む。進み具合は受け取ったバイト数で出す
   if (!files.has(url)) files.set(url, (async () => {
+    const el = document.querySelector(`script[data-file="${url}"]`); if (el) { onp?.(1); return url.endsWith('.svg') ? el.textContent : JSON.parse(el.textContent); } // 1 ファイルにまとめた版
     const r = await fetch(url); if (!r.ok) throw new Error(`データを読み込めません（${r.status}）`);
     const rd = r.body.getReader(), L = []; let n = 0; for (;;) { const { done, value } = await rd.read(); if (done) break; L.push(value); n += value.length; onp?.(bytes ? Math.min(n / bytes, 1) : 0); }
     const t = await new Blob(L).text(); return url.endsWith('.svg') ? t : JSON.parse(t);
@@ -197,9 +198,11 @@ async function fem() {
   fill(e, h('div', null, h('h2', null, `${f.name}の応力`), h('p.meta', null, s.case)),
     h('div.big', { style: { gridTemplateColumns: '1fr 1fr' } }, [['一般部の応力', num(s.p99, 0), 'MPa', `許容 ${num(s.allow, 0)} MPa`], ['最大応力', num(s.vmax, 0), 'MPa', `降伏点 ${num(s.sy, 0)} MPa`], ['最大変位', num(s.umax * 1000, 1), 'μm'], ['判定', st(s.state), '']].map(([a, v, u, w]) => h('div', null, h('span', null, a), h('b', null, v, u && h('small', null, u)), w && h('span', null, w)))),
     V && h('div', null, h('h3', null, '表示'), h('div.acts', null, seg([['vm', '相当応力'], ['u', '変位']], F, k => { S.field = k; fem(); }, '色分け'), seg([[0, '変形なし'], [1, '変形を強調']], S.bend, k => { S.bend = k; fem(); }, '変形'))), V && h('p.mut', null, '3D の面を押すと、その点の値が出ます。'),
+    s.fatigue < 1.3 && s.state === 'ok' && h('p.warnbox', null, `! 疲労安全率が ${num(s.fatigue)} です（最大応力が 0 と最大の間を無限回くり返すとみなした値）。起動停止や圧力変動の回数が多い部品では、回数を考えた寿命評価が必要です。`),
     (s.warn || []).map(w => h('p.warnbox', null, '! ' + w)),
     h('div', null, h('h3', null, '拘束と荷重'), table(['条件', '場所', '>値'], s.applied.map(a => [a.kind, a.name, a.val]))),
-    h('p.mut', null, `材質 ${s.material}。節点 ${num(s.nodes, 0)}・要素 ${num(s.elems, 0)}（2 次四面体、約 ${num(s.h, 0)} mm）。力の釣合い誤差 ${pct(s.balance, 3)}、離散化誤差の指標 ${pct(s.zz, 0)}。一般部の応力は体積の大部分が収まる値、最大応力は拘束部の近くなどを除いた値です。代表の 1 部品だけを載せています。`));
+    s.note && h('p.mut', null, s.note + '。'),
+    h('p.mut', null, `材質 ${s.material}。節点 ${num(s.nodes, 0)}・要素 ${num(s.elems, 0)}（2 次四面体、約 ${num(s.h, 0)} mm）。力の釣合い誤差 ${pct(s.balance, 3)}、離散化誤差の指標 ${pct(s.zz, 0)}。一般部の応力は体積の大部分が収まる値、最大応力は拘束部の近くなどを除いた値で、除かない最大は ${num(s.vmax_all, 0)} MPa です。代表の 1 部品だけを載せています。`));
   if (!V) { busy(null); return; }
   try {
     S.fd = S.fdk === S.unit ? S.fd : null; if (!S.fd) { const r = await get(U(f.f), f.b, q => S.view === 'fem' && busy(q, '')); const d = await decodeFem(r); if (t !== S.token) return; S.fd = d; S.fdk = S.unit; files.delete(U(f.f)); } if (S.view !== 'fem') return; busy(null);

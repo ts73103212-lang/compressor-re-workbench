@@ -24,6 +24,9 @@
 
 まず開始画面の「サンプルで試す」を開くと、結果の入った状態で全工程を見られます。使い方は [操作マニュアル](docs/操作マニュアル.md)、計算の確からしさは [検証報告](docs/検証報告.md)、考え方は [設計書](docs/設計書.md) を見てください。開発の途中経過と残りの作業は [引き継ぎ](docs/引き継ぎ.md) にあります。
 
+### ほかの人に見せる時（閲覧版）
+計算プログラムを入れていない PC やスマホでも、3D・全図面・計算結果を見られるページを書き出せます。機種ごとに 1 つの HTML ファイル（約 8 MB）になり、ダブルクリックで開きます。作り方は [操作マニュアル](docs/操作マニュアル.md) の「9. 閲覧版」にあります。
+
 ### 導入できない時
 - 社内プロキシがある場合は、環境変数 `HTTPS_PROXY` を設定してから起動します。
 - インターネットに出られない PC では、同じ OS・同じ Python の別の PC で `pip download -r requirements.txt -d wheels` を実行し、`wheels` を持ち込んで `.venv` に `pip install --no-index --find-links wheels -r requirements.txt` で導入します。
@@ -74,6 +77,7 @@ start.bat
 | `crwb/draw` / `crwb/report.py` | 図面 / 報告書 |
 | `web` | 画面 |
 | `tools/make_samples.py` | サンプルの作成 |
+| `tools/make_viewer.py` / `web/viewer` | 閲覧版（計算プログラムなしで開けるページ）の書き出し / その画面 |
 | `tools/route_accuracy.py` | 写真からの経路復元の精度の測定 |
 
 同梱の three.js は MIT ライセンスです（`web/vendor/THREE_LICENSE`）。部品の追加方法は設計書の「部品の型を足す」を見てください。

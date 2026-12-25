@@ -1,6 +1,7 @@
 """閲覧版（計算プログラムなしで開ける静的ページ）のデータを書き出す。
-使い方: python tools/make_viewer.py 出力フォルダ [--unit unit_recip ...] [--steps model,draw,calc] [--jobs 2] [--project 保存.crwb.zip ...]
---unit を省くと登録済みの全機種。1 機種ずつ別々に実行しても、出力フォルダにある機種の一覧はまとめ直される。"""
+使い方: python tools/make_viewer.py 出力フォルダ [--unit unit_recip ...] [--steps model,draw,calc] [--jobs 2] [--project 保存.crwb.zip ...] [--single フォルダ]
+--unit を省くと登録済みの全機種。1 機種ずつ別々に実行しても、出力フォルダにある機種の一覧はまとめ直される。
+出力フォルダは Web サーバーに置いて開く。--single は、1 機種を 1 つの HTML にまとめ、ダブルクリックで開けるようにする（viewer-機種.html）。"""
 import argparse, base64, datetime, hashlib, json, re, shutil, sys, time, zipfile, zlib
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
@@ -397,6 +398,34 @@ def index(out):
         sys.exit("公開できる上限（256 個・合計 64 MB）を超えているか、対象外のファイルがあります")
 
 
+def single(out, to):
+    """1 機種を 1 つの HTML にまとめる。file:// では fetch とモジュールの読込みが止められるので、プログラムは import map の data: URL、データは script 要素の文字にする"""
+    to.mkdir(parents=True, exist_ok=True)
+    ix, page = json.loads((out / "data" / "index.json").read_text(encoding="utf-8")), (out / "index.html").read_text(encoding="utf-8")
+    js = {f.name: f.read_text(encoding="utf-8") for f in [*out.glob("*.js"), *(out / "vendor").glob("*.js")]}
+    url = lambda t: "data:text/javascript;charset=utf-8;base64," + base64.b64encode(re.sub(r"""(from\s*|import\s*\(?\s*)(['"])\./(?:vendor/)?([\w.]+\.js)\2""", r"\1\2crwb/\3\2", t).encode()).decode()
+    imp = json.dumps(dict(imports={"three" if n == "three.module.js" else "crwb/" + n: url(t) for n, t in js.items()}))
+
+    def put(page, old, new):
+        if page.count(old) != 1:
+            raise ValueError(f"index.html の形が変わっています: {old}")
+        return page.replace(old, new)
+    page = put(page, '<link rel="stylesheet" href="./viewer.css">', "<style>\n" + (out / "viewer.css").read_text(encoding="utf-8") + "</style>")
+    page = put(page, '<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>', f'<script type="importmap">{imp}</script>')
+    made = []
+    for u in ix["units"]:
+        d = out / "data" / u["slug"]
+        data = {"index.json": json.dumps(ix | dict(units=[u]), ensure_ascii=False)} | {f"{u['slug']}/{f.name}": f.read_text(encoding="utf-8") for f in sorted(d.iterdir())}
+        if bad := [k for k, t in data.items() if re.search(r"<!--|</?script", t, re.I)]:
+            raise ValueError(f"HTML に埋め込めない文字があります: {bad}")
+        body = "".join(f'<script type="text/plain" data-file="./data/{k}">{t}</script>\n' for k, t in data.items())
+        f = to / f"viewer-{u['slug']}.html"
+        f.write_text(put(page, '<script type="module" src="./viewer.js"></script>', body + '<script type="module">import "crwb/viewer.js";</script>'), encoding="utf-8")
+        made.append(f)
+        print(f"作成 {f}（{f.stat().st_size / 1e6:.1f} MB）")
+    return made
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out", type=Path)
@@ -404,6 +433,7 @@ if __name__ == "__main__":
     ap.add_argument("--steps", default="model,draw,calc")
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--project", nargs="*", default=[], help="保存したプロジェクト（.crwb.zip）。その機種は保存内容の寸法・出所・運転条件を使う")
+    ap.add_argument("--single", type=Path, metavar="フォルダ", help="1 機種 1 ファイルの HTML も作る（ダブルクリックで開ける）")
     a = ap.parse_args()
     proj = {}
     for f in a.project:
@@ -429,4 +459,6 @@ if __name__ == "__main__":
                 traceback.print_exc()
                 say(f"書き出せませんでした: {e}")
     index(a.out)
+    if a.single:
+        single(a.out, a.single)
     sys.exit(1 if bad else 0)

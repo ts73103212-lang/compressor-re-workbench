@@ -31,6 +31,11 @@
   <section id="page" hidden></section>
   <div id="sw" role="group" aria-label="下の欄の切替"></div>
 </main>
+<script>
+if (location.protocol === 'file:' && !document.querySelector('script[type="importmap"]').textContent.includes('data:')) { // フォルダのまま開いた時は、ブラウザがデータの読込みを止める
+  const b = document.getElementById('load'); b.firstElementChild.textContent = 'このファイルは直接開けません'; b.lastElementChild.textContent = '1 ファイルにまとめた viewer-機種.html を開くか、フォルダを Web サーバーに置いて開いてください。';
+}
+</script>
 <script type="module" src="./viewer.js"></script>
 </body>
 </html>

@@ -131,7 +131,7 @@ details>summary{cursor:pointer}
   [data-pane=info][data-view="3d"] #list,[data-pane=list][data-view="3d"] #info{display:none}
   [data-view=draw] #sw button:nth-child(2),[data-view=fem] #sw button:nth-child(1){display:none}
   main.fold{grid-template-rows:minmax(0,1fr) auto 0}main.fold #list,main.fold #info{display:none!important}
-  .two{grid-template-columns:minmax(0,1fr)}.big{grid-template-columns:1fr 1fr}.big b{font-size:26px}
+  .two{grid-template-columns:minmax(0,1fr)}.big{grid-template-columns:1fr 1fr}.big b{font-size:26px}.big b small{font-size:12px}
   #legend{left:10px;top:10px;padding:8px 10px}#legend .cb i{height:130px}
   #cap .seg{margin-left:0}
   .prop li{grid-template-columns:minmax(0,1fr);gap:0}
