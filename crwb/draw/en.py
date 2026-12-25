@@ -77,6 +77,9 @@ SCM440(調質)=SCM440 (Q&T)|SCM435(ボルト)=SCM435 (bolt)|黄銅 C3604=Brass C
 なし=None|あり=Yes|脚=Legs|スカート=Skirt|サドル=Saddle|グレーチング=Grating|しま鋼板=Checkered plate|X形=X type|K形=K type|片流れ=Single diagonal|方づえ=Knee brace|後面だけ=Rear only|前後両面=Front and rear|全部の床=All floors|最上段だけ=Top floor only|背かごなし=No cage|背かご付き=With cage|前(-Y)=Front(-Y)|右(+X)=Right(+X)|後(+Y)=Rear(+Y)|左(-X)=Left(-X)|右だけ=Right only|左だけ=Left only|左右=Both|左=Left|右=Right|予備=Spare
 
 雄ロータ外径=Male rotor OD|軸間距離=Center distance|歯部長さ=Lobe length|雄歯数=Male lobes|雌歯数=Female lobes|雄ねじれ角=Male wrap angle|軸受部径=Journal dia.|軸受部長さ=Journal length|駆動軸端径=Drive end dia.|駆動軸端長さ=Drive end length|雄側ボア径=Male bore dia.|雌側ボア径=Female bore dia.|ボア長さ=Bore length|胴板厚=Shell thickness|端面フランジ幅=End flange width|端面フランジ厚=End flange thk.|締付ボルト本数=No. of bolts|ボルト穴径=Bolt hole dia.
+外形の作り込み=Exterior detail|段数=Stages|大歯車軸〜小歯車軸の距離=Bull gear to pinion center distance|増速機ケーシングの厚さ(軸方向)=Gear casing thickness (axial)|渦室中央〜吸込口の面=Volute center to suction face|段の軸心〜吐出口の面=Stage axis to discharge face|軸心〜吐出口の面=Shaft axis to discharge face|吐出口の向き=Discharge direction|上向き=Up|横向き=Horizontal|下向き=Down|羽根車の外径=Impeller OD
+軸受箱の長さ=Bearing housing length|軸受箱の外径=Bearing housing OD|シリンダ列数=Cylinder rows|シリンダの間隔=Cylinder spacing|クランクケースの幅=Crankcase width|クランクケースの高さ=Crankcase height|案内筒の外径=Crosshead guide OD|案内筒の長さ=Crosshead guide length|シリンダの高さ=Cylinder height|シリンダ中心〜口の面=Cylinder center to nozzle face|口の圧力クラス=Nozzle rating|はずみ車の外径=Flywheel OD|はずみ車の幅=Flywheel width|シリンダ内径=Cylinder bore
+増速機一体型 多段ターボ圧縮機=Integrally Geared Turbo Compressor|片持ち 1 軸ターボ圧縮機=Overhung Turbo Compressor|竪型レシプロ圧縮機=Vertical Reciprocating Compressor
 吸込口 呼び径=Suction nozzle DN|吐出口 呼び径=Discharge nozzle DN|吸込口 高さ(軸心から)=Suction height (axis)|吐出口 高さ(軸心から)=Discharge height (axis)|吐出端壁厚=Discharge wall thk.|端壁 軸穴径=End wall bore dia.|雄側軸受穴径=Male brg. bore dia.|雌側軸受穴径=Female brg. bore dia.|全長=Overall length|板厚=Plate thickness|雄側フランジ外半径=Male flange radius|雌側フランジ外半径=Female flange radius|フランジ厚=Flange thickness|軸貫通穴径=Shaft hole dia.|端板厚=End plate thk.
 外径=Outside dia.|出口幅=Outlet width|入口シュラウド径=Inlet shroud dia.|入口ハブ径=Inlet hub dia.|軸方向長さ(羽根)=Axial length (blade)|羽根枚数=No. of blades|出口後退角=Backsweep angle|入口羽根角=Inlet blade angle|羽根厚=Blade thickness|主板外周厚=Hub disk rim thk.|軸穴径=Bore dia.|背面ボス長さ=Rear boss length|側板(シュラウドカバー)=Shroud cover|側板厚=Shroud thickness|歯車部外径=Gear OD|歯車部長さ=Gear length|シール部長さ=Seal length|シール部径=Seal dia.
 インペラ取付部径=Impeller fit dia.|インペラ取付部長さ=Impeller fit length|インペラ取付端数=Impeller ends|インペラ外径=Impeller OD|ディフューザ出口径=Diffuser outlet dia.|ディフューザ幅=Diffuser width|渦室出口内径=Volute outlet ID|渦室板厚=Volute wall thk.|吸込内径=Suction ID|吸込フランジ 呼び径=Suction flange DN|吸込短管長さ=Suction stub length|シュラウド軸方向長さ=Shroud axial length|側壁厚=Side wall thk.|吐出フランジ 呼び径=Discharge flange DN|吐出管端までの長さ=To discharge face|背面開口径=Rear opening dia.|背面ボルト本数=No. of rear bolts
@@ -151,8 +154,10 @@ RULES = [(re.compile(a + r"\Z"), b) for a, b in (
     (rf"羽根 {N} 枚  厚さ {N}", "{0} blades, thickness {1}"), (rf"出口後退角 {N}°", "Backsweep {0}°"), (rf"吸込 φ{N}", "Suction φ{0}"),
     (rf"外形 {N}×{N}×{N} mm（{N} m³）", "Overall {0}×{1}×{2} mm ({3} m³)"),
     (rf"寸法の出所（±は 95% 区間）  他 {N} 件は報告書を参照", "DIMENSION SOURCES (± = 95% INTERVAL)  {0} more: see report"),
+    (rf"([1-9])段 {N}A/{N}A", "Stage {0}: suction {1}A / discharge {2}A"),
     (r"([1-9])段目?(.*)", lambda m, T_: f"{_st(m[1])} {T_(m[2].strip())}".strip()),
     (r"追加支持 (.+)", "Added Support {0}"),
+    (r"([1-9])列 (.+)", "Row {0} {1}"),
     (rf"管側 {N}A", "Tube side {0}A"), (rf"冷却側 {N}A", "Coolant side {0}A"), (rf"冷却水口 {N}A", "Cooling water {0}A"), (rf"吸込 {N}A", "Suction {0}A"), (rf"吐出 {N}A", "Discharge {0}A"),
     (rf"U字管 φ{N}×{N} {N} 本", "U-tubes φ{0}×{1}, {2} pcs"), (rf"ガス側 {N}A、ヘッダ t{N}", "Gas side {0}A, header t{1}"),
     (rf"層数 {N}、フィン 高さ {N}×ピッチ {N}×板厚 {N}", "{0} layers, fin height {1} × pitch {2} × thickness {3}"),

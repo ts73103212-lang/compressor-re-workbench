@@ -116,7 +116,7 @@ class ScrewCasing(Part):
         P("dns", "吸込口 呼び径", 150, 15, 600, "A", "ノズル", kind="choice", choices=tuple(DN)),
         P("dnd", "吐出口 呼び径", 80, 15, 600, "A", "ノズル", kind="choice", choices=tuple(DN)),
         P("hs", "吸込口 高さ(軸心から)", 260.0, 80, 1000, group="ノズル"), P("hd", "吐出口 高さ(軸心から)", 250.0, 80, 1000, group="ノズル"),
-        P("tw", "吐出端壁厚", 40.0, 10, 150), P("ds", "端壁 軸穴径", 105.0, 25, 420))
+        P("tw", "吐出端壁厚", 40.0, 10, 150), P("ds", "端壁 軸穴径", 105.0, 25, 420), EXT("外周リブ・すべり弁の胴・計器座・つり耳"))
     note_lines = ("鋳造公差 JIS B 0403 CT10", "耐圧試験: 設計圧力×1.5（適用規格で確認）", "ボアの同軸度・平行度は組立図による")
 
     @classmethod
@@ -162,6 +162,9 @@ class ScrewCasing(Part):
         n1, h1 = nozzle((xm, 0, zs), (0, 1, 0), v["hs"], v["dns"])
         n2, h2 = nozzle((xm, 0, zd), (0, -1, 0), v["hd"], v["dnd"], "20K")
         w = w.union(n1).union(n2)
+        if v["ext"] == "あり":
+            for q in cls._ext(v, xm, zd):
+                w = w.union(q)
         bore = cyl(r1, L + 1, -1).union(cyl(r2, L + 1, -1, x=A))
         w = w.cut(bore).cut(h1).cut(h2)
         for x in (0, A):
@@ -169,6 +172,25 @@ class ScrewCasing(Part):
         pts = cls._ring(v)
         hol = [cq.Solid.makeCylinder(v["dh"] / 2, ft + 2, cq.Vector(x, y, z - 1)) for z in (0, H - ft) for x, y in pts]
         return w.cut(cq.Workplane("XY").add(cq.Compound.makeCompound(hol)))
+
+    @staticmethod
+    def _ext(v, xm, zd):
+        """外形の作り込み。ロータの穴とノズルの穴は、この後で開け直す"""
+        A, R1, R2, fw, ft, H = v["A"], v["b1"] / 2 + v["t"], v["b2"] / 2 + v["t"], v["fw"], v["ft"], v["L"] + v["tw"]
+        S, s = [], H - 2 * ft
+        for k in (.38, .66):                                             # 外周リブ
+            S.append(cyl(R1 + .4 * fw, max(8, .04 * s), ft + k * s).union(cyl(R2 + .4 * fw, max(8, .04 * s), ft + k * s, x=A)))
+        x = (A * A + R1 * R1 - R2 * R2) / (2 * A)
+        rs = .2 * v["b1"]
+        z0 = ft + .22 * s
+        if zd - z0 > 20:                                                 # すべり弁の胴（2 つの胴の谷、吐出口の手前まで）
+            S.append(cyl(rs, zd - z0, z0, x=xm, y=-math.sqrt(max(R1 * R1 - x * x, 1)) - .25 * rs))
+        for k in (.2, .52, .84):                                         # 計器座（雄側の側面）
+            S.append(cyl_dir(max(9, .06 * v["b1"]), 14, (-R1 + 2, 0, ft + k * s), (-1, 0, 0)).union(cyl_dir(max(6, .04 * v["b1"]), 24, (-R1 + 2, 0, ft + k * s), (-1, 0, 0))))
+        a = max(16, .1 * v["b1"])
+        for z in (0, H - ft):                                            # つり耳（両端のフランジの上）
+            S.append(box(2 * a, 2 * a + 8, .6 * ft, y=R1 + fw + a - 4, z=z + .2 * ft).cut(cyl(.45 * a, ft, z, y=R1 + fw + .9 * a)))
+        return S
 
     @classmethod
     def views(cls, v):
@@ -210,7 +232,7 @@ class BearingCover(Part):
     params = (P("b1", "雄側軸受穴径", 150.0, 40, 600), P("b2", "雌側軸受穴径", 140.0, 40, 600), P("A", "軸間距離", 160.0, 60, 560),
               P("H", "全長", 150.0, 40, 600), P("t", "板厚", 18.0, 6, 80, snap="plate"), P("Ro1", "雄側フランジ外半径", 166.0, 50, 600, group="フランジ"),
               P("Ro2", "雌側フランジ外半径", 154.0, 50, 600, group="フランジ"), P("ft", "フランジ厚", 30.0, 10, 120, group="フランジ", snap="plate"),
-              P("ds", "軸貫通穴径", 75.0, 20, 400), P("te", "端板厚", 25.0, 8, 100, snap="plate"))
+              P("ds", "軸貫通穴径", 75.0, 20, 400), P("te", "端板厚", 25.0, 8, 100, snap="plate"), EXT("放射リブ・軸受押さえ・ボルト"))
     note_lines = ("鋳造公差 JIS B 0403 CT10",)
 
     @classmethod
@@ -225,6 +247,16 @@ class BearingCover(Part):
         A, H, t = v["A"], v["H"], v["t"]
         w = cyl(v["b1"] / 2 + t, H).union(cyl(v["b2"] / 2 + t, H, x=A)).union(box(A, min(v["b1"], v["b2"]) * .8, H, x=A / 2))
         w = w.union(cyl(v["Ro1"], v["ft"])).union(cyl(v["Ro2"], v["ft"], x=A))
+        if v["ext"] == "あり":
+            h = .55 * (H - v["ft"])
+            for x, r, Ro, s in ((0, v["b1"] / 2 + t, v["Ro1"], -1), (A, v["b2"] / 2 + t, v["Ro2"], 1)):      # 外側に向けた放射リブ
+                e = r + .38 * (Ro - r)
+                for a in (-70, 0, 70) if e > r + 3 else ():
+                    w = w.union(box(e - r + 6, max(8, .6 * t), h + 1, x=s * (r + e - 6) / 2, z=v["ft"] - 1).rotate((0, 0, 0), (0, 0, 1), a).translate((x, 0, 0)))
+            r = v["b2"] / 2                                              # 雌側の軸受押さえ（軸が出ない側）
+            w = w.union(cyl(r + .5 * t, 10, H - 1, x=A))
+            for k in range(6):
+                w = w.union(cyl(max(5, .07 * r), 8, H + 8, x=A + .86 * r * math.cos(math.pi * (k + .5) / 3), y=.86 * r * math.sin(math.pi * (k + .5) / 3)))
         w = w.cut(cyl(v["b1"] / 2, H - v["te"] + 1, -1)).cut(cyl(v["b2"] / 2, H - v["te"] + 1, -1, x=A))
         return w.cut(cyl(v["ds"] / 2, v["te"] + 2, H - v["te"] - 1))
 

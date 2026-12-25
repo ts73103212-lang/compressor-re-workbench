@@ -243,6 +243,13 @@ def _casing(v, rho):
     return _stage(((x, v["hs"], zs), (0, 1, 0)), ((x, -v["hd"], zd), (0, -1, 0)), (v["dns"], v["dnd"]), 0.0)
 
 
+@body_of("igturbo", "ohturbo", "vrecip")
+def _machine(v, rho):
+    """追加で置く圧縮機。性能を計算しないので、口どうしの通り抜けは定義しない（先の圧力・温度は「判定できない」になる）"""
+    C = REGISTRY["igturbo" if "Tg" in v else "vrecip" if "Hf" in v else "ohturbo"]
+    return Body("compressor", [Port(k, p, d, dn, c, u) for k, p, d, dn, c, u in C.ports(v)], [], 0.0, 0.0, ground=True)
+
+
 @functools.lru_cache(4096)
 def _body(type_, js, mat):
     b = B[type_](json.loads(js), MATERIALS[mat]["rho"])

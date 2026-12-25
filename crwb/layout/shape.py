@@ -147,6 +147,16 @@ def upkeep(U, V, pl):
             C = REGISTRY["utube"]
             g, r = C.geo(v), v["Di"] / 2 + v["t"] + 50
             put(i, nm, "U 字管束を引き抜く空間", (g["xs"] - 1.05 * g["L1"], -r, v["hs"] - r), (g["xc"] - 25, r, v["hs"] + r))
+        elif t == "vrecip":
+            C = REGISTRY["vrecip"]
+            g, r = C.geo(v), max(C.Do(v, k) for k in range(1, int(v["n"]) + 1)) / 2 + 50
+            z = g["z2"] + 110 + .1 * v["B1"]
+            put(i, nm, "ピストンとロッドを上へ引き抜く空間", (g["x"][0] - r, -r, z), (g["x"][-1] + r, r, z + v["Hc"] + .9 * v["Lg"]))
+        elif t in ("igturbo", "ohturbo"):
+            C = REGISTRY[t]
+            for q in C.stages(v) if t == "igturbo" else [C.stage(v)]:
+                (x, y, z), a = q.port("suc")[0], q.n[0]
+                put(i, nm, "吸込管を外して羽根車を抜く空間", (min(x + 5 * a, x + a * .9 * q.D2), y - .5 * q.D2, z - .5 * q.D2), (max(x + 5 * a, x + a * .9 * q.D2), y + .5 * q.D2, z + .5 * q.D2))
         elif t == "panel":
             put(i, nm, "扉を開けて作業する空間", (-v["W"] / 2, -v["D"] / 2 - 800, 0), (v["W"] / 2, -v["D"] / 2 - 40, v["H"]))
         elif t == "filter":

@@ -12,7 +12,7 @@ from . import acoustic, flow, mech, network, state
 from .route import INNER, SOFT, fault, lines_of
 from .shape import cloud, inertia, seg_points, to_world, upkeep
 
-ADDED = ("hvessel", "utube", "pfhx", "boxmotor", "oilpump")              # 追加で置ける大きな機器
+ADDED = ("hvessel", "utube", "pfhx", "boxmotor", "oilpump", "igturbo", "ohturbo", "vrecip")              # 追加で置ける大きな機器
 GROUPS = ("つながり", "干渉・すきま", "保守空間", "支持", "応力", "ノズル荷重", "振動", "脈動", "圧力損失", "重心・架台")
 SPAN = {15: 2.1, 20: 2.1, 25: 2.1, 32: 2.5, 40: 2.7, 50: 3.0, 65: 3.4, 80: 3.7, 90: 4.0, 100: 4.3, 125: 4.8, 150: 5.2, 200: 5.8, 250: 6.7, 300: 7.0, 350: 7.6, 400: 8.2}    # 水平管の支持間隔の目安 m（水入り・一般値）
 SAG = 3.0                                                                # 自重たわみの目安 mm
@@ -547,18 +547,23 @@ def _keep(B, U, V, pl):
 
 def _cog(B, U, V, pl, materials, changed):
     m, c = 0.0, np.zeros(3)
-    for i, t, *_ in U.parts:
-        a, g, _ = inertia(t, V[i], materials.get(i))
-        m += a
-        c += a * world(pl[i], g)
-    c = c / m
     b = V["base"]
     o = np.array(pl["base"][0], float)
+    out = []                                                             # 架台の外の床に置いた、追加の機器（配管などの付属品は架台側に数える）
+    for i, t, *_ in U.parts:
+        a, g, _ = inertia(t, V[i], materials.get(i))
+        w = world(pl[i], g)
+        if i in getattr(U, "extra", {}) and not REGISTRY[t].acc and (abs(w - o)[:2] > np.array((b["L"], b["W"])) / 2).any():
+            out.append(a)
+            continue
+        m += a
+        c += a * w
+    c = c / m
     x, y = (c - o)[:2]
     r = max(abs(x) / b["L"], abs(y) / b["W"])
     s = "ok" if r <= .1 else "warn" if r <= 1 / 6 else "ng"
     k = 0 if abs(x) / b["L"] > abs(y) / b["W"] else 1
-    B.add("重心・架台", s, "全体の重心", f"全体 {m:.0f} kg、重心は架台の中心から X {x:+.0f}、Y {y:+.0f} mm、高さ {c[2]:.0f} mm です", "base", _r(r * 100), 10, "%", "" if s == "ok" else f"重い機器を {'XY'[k]} 方向へ寄せて、重心を {(r - .1) * (b['L'], b['W'])[k]:.0f} mm 戻してください（中央の 1/3 を外れると、片側の基礎ボルトに引抜きの力が出ます）", c)
+    B.add("重心・架台", s, "全体の重心", f"全体 {m:.0f} kg、重心は架台の中心から X {x:+.0f}、Y {y:+.0f} mm、高さ {c[2]:.0f} mm です" + (f"。架台の外に置いた {len(out)} 台（{sum(out):.0f} kg）は含めていません" if out else ""), "base", _r(r * 100), 10, "%", "" if s == "ok" else f"重い機器を {'XY'[k]} 方向へ寄せて、重心を {(r - .1) * (b['L'], b['W'])[k]:.0f} mm 戻してください（中央の 1/3 を外れると、片側の基礎ボルトに引抜きの力が出ます）", c)
     for i in U.base.movable:
         t = U_t(U, i)
         q = to_world(pl[i], cloud(t, V[i]))

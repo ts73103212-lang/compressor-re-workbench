@@ -7,7 +7,7 @@ import numpy as np
 from ..core import REGISTRY
 from ..standards import HBEAM, flange, PIPE
 from .profile import rotor_profiles
-from . import screw, turbo, recip, static, piping, inst, structure, exchanger, machine  # noqa: F401 登録
+from . import screw, turbo, recip, static, piping, inst, structure, exchanger, machine, compressor  # noqa: F401 登録
 
 X, Y, Z = (1, 0, 0), (0, 1, 0), (0, 0, 1)
 mX, mY, mZ = (-1, 0, 0), (0, -1, 0), (0, 0, -1)
@@ -81,7 +81,7 @@ class ScrewUnit(Unit):
     parts = [
         ("base", "base", "共通架台", dict(L=2900, W=1500)),
         ("male", "screw_male", "雄ロータ", {}), ("female", "screw_female", "雌ロータ", {}),
-        ("casing", "screw_casing", "ロータケーシング", {}), ("cover_d", "screw_cover", "吐出側軸受カバー", {}), ("cover_s", "screw_cover", "吸込側軸受カバー", dict(ds=80)),
+        ("casing", "screw_casing", "ロータケーシング", dict(ext="あり")), ("cover_d", "screw_cover", "吐出側軸受カバー", dict(ext="あり")), ("cover_s", "screw_cover", "吸込側軸受カバー", dict(ds=80, ext="あり")),
         ("motor", "motor", "主電動機", dict(kW=110)), ("coupling", "coupling", "軸継手", {}), ("ped_m", "pedestal", "電動機座", {}), ("ped_c", "pedestal", "圧縮機座", dict(L=260, W=420)),
         ("sep", "vessel", "油分離器", dict(Di=560, TL=950, z1=700, a1=180, hs=330, dn1=80, dn2=80, dn3=40, a3=90, cls="20K", dn4=40, lg="あり")),
         ("cooler", "hx", "油クーラ", dict(Di=220, L=1300, nt=52, do=19, fin=3.6, dn1=40, dn2=50, hs=390)),
@@ -292,12 +292,12 @@ class RecipUnit(Unit):
     spec = dict(kind="recip", gas="Hydrogen", ps=0.60, pd=3.6, ts=35.0, q_req=5.6, rpm=590, power_rated=185, t_cool=40.0)
     parts = [
         ("base", "base", "共通架台", dict(L=2700, W=2200, sec="H200x200", nc=5)),
-        ("frame", "crankcase", "クランクケース", dict(W=820)), ("crank", "crankshaft", "クランク軸", {}),
+        ("frame", "crankcase", "クランクケース", dict(W=820, ext="あり")), ("crank", "crankshaft", "クランク軸", {}),
         ("rod1", "conrod", "連接棒(1段)", dict(L=400)), ("rod2", "conrod", "連接棒(2段)", dict(L=400)),
         ("prod1", "piston_rod", "ピストンロッド(1段)", dict(L=480)), ("prod2", "piston_rod", "ピストンロッド(2段)", dict(L=480)),
         ("xh1", "crosshead", "クロスヘッド(1段)", {}), ("xh2", "crosshead", "クロスヘッド(2段)", {}),
         ("dp1", "distpiece", "中間筒(1段)", {}), ("dp2", "distpiece", "中間筒(2段)", {}),
-        ("cyl1", "cylinder", "1段シリンダ", dict(B=220)), ("cyl2", "cylinder", "2段シリンダ", dict(B=146, t=24, fo=345, pcd=297, nb=12, dh=24, hn=240, dns=80, dnd=65, tj=12)),
+        ("cyl1", "cylinder", "1段シリンダ", dict(B=220, ext="あり")), ("cyl2", "cylinder", "2段シリンダ", dict(B=146, t=24, fo=345, pcd=297, nb=12, dh=24, hn=240, dns=80, dnd=65, tj=12, ext="あり")),
         ("head1", "cyl_head", "1段シリンダカバー", {}), ("head2", "cyl_head", "2段シリンダカバー", dict(rib=36, t=45)),
         ("pis1", "piston", "1段ピストン", {}), ("pis2", "piston", "2段ピストン", dict(D=145, wr=7, hr=8)),
         ("motor", "motor", "主電動機", dict(hc=355, D=680, L=900, ds=110, ls=170, kW=185)), ("coupling", "coupling", "軸継手", dict(D=420, L=240, d=110)), ("ped_m", "pedestal", "電動機座", {}),

@@ -40,7 +40,8 @@ def analyze(type_, values, op, material, case=0, quality="normal", custom=None, 
     cls = REGISTRY[type_]
     if cls.nocalc:
         raise ValueError(f"{cls.name}は応力解析の対象外です（判定できない）。{cls.nocalc}")
-    v = cls.clean(values)
+    full = cls.clean(values)
+    v = cls.clean(cls.solver_values(full))                               # リブ・ふたなどの作り込みを外した形
     mat = MATERIALS[material]
     say(.05, "形状を準備しています")
     shape = build_shape(type_, v)
@@ -61,7 +62,7 @@ def analyze(type_, values, op, material, case=0, quality="normal", custom=None, 
     warn, applied = [], []
     face_id = None
     if custom and (custom.get("items") or modal):
-        tess = mesh_of(type_, v)
+        tess = mesh_of(type_, full)                                      # 面の番号は、画面に出ている形のもの
         p, pn, ti = sample_surface(tess, 120000)
         face_id = tess["f"][ti][cKDTree(p).query(c)[1]]
         lc = None
@@ -79,6 +80,8 @@ def analyze(type_, values, op, material, case=0, quality="normal", custom=None, 
         lc = lcs[min(case, len(lcs) - 1)]
         omega, grav, name, note = lc.omega, lc.gravity, lc.name, lc.note
         groups = [("fix", g.name, g.sel(c, n), code) for g, code in lc.fixed] + [("pressure", g.name, g.sel(c, n), p) for g, p in lc.pressure] + [("force", g.name, g.sel(c, n), f) for g, f in lc.force]
+    if v != full:
+        note = (note + "。" if note else "") + "外形の作り込み（リブ・ふたなど）は計算に含めていない"
     F = M.body(omega, lc.axis if lc else (0, 0, 1), grav) if omega or any(grav) else np.zeros((M.n, 3))
     tag = np.zeros(len(F6), "i1")
     for kind, nm, m, val in groups:

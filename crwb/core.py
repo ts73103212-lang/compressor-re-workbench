@@ -144,6 +144,11 @@ class Part:
         return three_views(build_shape(cls.type, v).BoundingBox())
 
     @classmethod
+    def solver_values(cls, v: dict) -> dict:
+        """応力解析に使う寸法。計算に含めない外形の作り込み（リブ・ふた・ボルトなど）を外す"""
+        return {**v, "ext": "なし"} if "ext" in v else v
+
+    @classmethod
     def load_cases(cls, v: dict, op: dict) -> list[LoadCase]:
         return []
 
@@ -151,6 +156,11 @@ class Part:
     def spec(cls):
         return dict(type=cls.type, name=cls.name, category=cls.category, material=cls.material, color=cls.color,
                     aux=cls.aux, acc=cls.acc, fit=cls.fit and not cls.aux, nocalc=cls.nocalc or ("簡略形状のため、強度を計算していません。" if cls.aux else ""), params=[asdict(p) for p in cls.params])
+
+
+def EXT(tip):
+    """外形の作り込みの有無。寸法と標準荷重は変わらない"""
+    return P("ext", "外形の作り込み", "なし", kind="choice", choices=("なし", "あり"), group="外形", tip=tip + "を足す。形と質量だけに効き、応力解析では外して計算する")
 
 
 REGISTRY: dict[str, type[Part]] = {}

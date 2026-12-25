@@ -15,7 +15,7 @@ class Cylinder(Part):
               P("ft", "端面フランジ厚", 34.0, 10, 160, group="フランジ", snap="plate"), P("pcd", "ボルト穴中心円径", 312.0, 45, 1200, group="フランジ"), P("nb", "ボルト本数", 16, 4, 36, "本", "フランジ", kind="int", snap="int"),
               P("dh", "ボルト穴径", 24.0, 9, 52, group="フランジ", snap="bolt_hole"), P("dns", "吸込口 呼び径", 125, 15, 600, "A", "ノズル", kind="choice", choices=tuple(DN)),
               P("dnd", "吐出口 呼び径", 100, 15, 600, "A", "ノズル", kind="choice", choices=tuple(DN)), P("hn", "ノズル高さ(軸心から)", 270.0, 60, 1200, group="ノズル"),
-              P("tj", "水ジャケットすきま", 16.0, 0, 80, group="冷却", tip="0 でジャケットなし"))
+              P("tj", "水ジャケットすきま", 16.0, 0, 80, group="冷却", tip="0 でジャケットなし"), EXT("弁ふた・ボルト・冷却水座"))
     note_lines = ("内面ホーニング Ra 0.4", "鋳造公差 JIS B 0403 CT10", "耐圧試験: 設計圧力×1.5（適用規格で確認）")
 
     @classmethod
@@ -39,8 +39,28 @@ class Cylinder(Part):
         w = w.union(cyl(v["fo"] / 2, ft)).union(cyl(v["fo"] / 2, ft, H - ft))
         n1, h1 = nozzle((0, 0, H / 2), (0, 1, 0), v["hn"], v["dns"], through=0)
         n2, h2 = nozzle((0, 0, H / 2), (0, -1, 0), v["hn"], v["dnd"], "20K", through=0)
-        w = w.union(n1).union(n2).cut(h1).cut(h2).cut(cyl(r, H + 2, -1))
+        w = w.union(n1).union(n2)
+        if v["ext"] == "あり":
+            for q in cls._ext(v):
+                w = w.union(q)
+        w = w.cut(h1).cut(h2).cut(cyl(r, H + 2, -1))
         return w.cut(bolt_circle(v["pcd"], v["nb"], v["dh"], ft + 2, -1)).cut(bolt_circle(v["pcd"], v["nb"], v["dh"], ft + 2, H - ft - 1))
+
+    @staticmethod
+    def _ext(v):
+        """弁ふた（左右の上下 2 組）と冷却水座。中実で足し、シリンダの穴は後で開け直す"""
+        ro, L, ft = v["B"] / 2 + v["t"], v["H"] - 2 * v["ft"], v["ft"]
+        R, rv = ro + v["tj"] + 10, min(.17 * v["B"], .16 * L)
+        S = []
+        for s in (-1, 1):
+            for k in (.27, .73):
+                z = ft + k * L
+                S.append(cyl_dir(rv, R - ro + 14, (s * (ro - 4), 0, z), (s, 0, 0)).union(cyl_dir(rv * 1.22, 12, (s * (R + 8), 0, z), (s, 0, 0))))
+                for i in range(6):
+                    a = math.pi * (i + .5) / 3
+                    S.append(cyl_dir(max(3.5, .12 * rv), 9, (s * (R + 18), rv * math.cos(a), z + rv * math.sin(a)), (s, 0, 0)))
+            S.append(cyl_dir(max(10, .3 * rv), R - ro + 26, (s * (ro - 4), 0, ft + .5 * L), (s, 0, 0)))
+        return S
 
     @classmethod
     def views(cls, v):
@@ -275,7 +295,7 @@ class Crankshaft(Part):
 class Crankcase(Part):
     type, name, category, material, color = "crankcase", "クランクケース", "レシプロ", "FC250", "#6f8f7a"
     params = (P("W", "幅(シリンダ軸方向)", 640.0, 150, 2500), P("L", "長さ(クランク軸方向)", 620.0, 120, 3500), P("H", "高さ", 560.0, 150, 2200), P("hc", "クランク軸心高さ", 330.0, 70, 1400), P("t", "壁厚", 20.0, 6, 80, snap="plate"),
-              P("db", "主軸受ハウジング穴径", 200.0, 30, 700), P("dc", "クロスヘッド案内穴径", 230.0, 40, 900), P("n", "シリンダ数", 2, 1, 6, "本", kind="int", snap="int"), P("z1", "第1シリンダ位置", 183.0, 20, 1500), P("pitch", "シリンダ間隔", 271.0, 30, 1500))
+              P("db", "主軸受ハウジング穴径", 200.0, 30, 700), P("dc", "クロスヘッド案内穴径", 230.0, 40, 900), P("n", "シリンダ数", 2, 1, 6, "本", kind="int", snap="int"), P("z1", "第1シリンダ位置", 183.0, 20, 1500), P("pitch", "シリンダ間隔", 271.0, 30, 1500), EXT("点検ふた・リブ・空気抜き・油面計"))
 
     @classmethod
     def check(cls, v):
@@ -296,7 +316,38 @@ class Crankcase(Part):
             s = 1 if i % 2 == 0 else -1
             y = v["z1"] + i * v["pitch"]
             w = w.union(cyl_dir(v["dc"] / 2 + 25, 30, (s * (W / 2 - 1), y, 0), (s, 0, 0))).cut(cyl_dir(v["dc"] / 2, t + 60, (s * (W / 2 - t - 5), y, 0), (s, 0, 0)))
+        if v["ext"] == "あり":
+            for q in cls._ext(v):
+                w = w.union(q)
         return w
+
+    @staticmethod
+    def _ext(v):
+        """外面に足す物だけ。軸受穴と案内穴には掛からない位置に置く"""
+        W, L, H, z0, dc = v["W"], v["L"], v["H"], -v["hc"], v["dc"]
+        zt, S = z0 + H, []
+        a, b = .7 * W, .8 * L                                            # 上面の点検ふた、空気抜き
+        S.append(box(a, b, 16, y=L / 2, z=zt - 1))
+        for x in (-.46, -.15, .15, .46):
+            for y in (-.46, .46):
+                S.append(cyl(8, 11, zt + 14, x=x * a, y=L / 2 + y * b))
+        S.append(cyl(.035 * W, 60, zt + 14, x=-.25 * a, y=L / 2).union(cyl(.055 * W, 30, zt + 72, x=-.25 * a, y=L / 2)))
+        for s in (-1, 1):
+            for y, d in ((-12, 26), (L + 12, 26)):                       # 端面のリブ（主軸受の外側）
+                x = max(.4 * W, v["db"] / 2 + 50)
+                if x < W / 2 - 14:
+                    S.append(box(22, d, .86 * H, x=s * x, y=y, z=z0 + 10))
+            for y in (18, L - 18):                                       # 側面のリブ
+                S.append(box(22, 20, .86 * H, x=s * (W / 2 + 10), y=y, z=z0 + 10))
+        for i in range(v["n"]):                                          # 案内穴の反対側の点検ふた
+            s, y = -1 if i % 2 == 0 else 1, v["z1"] + i * v["pitch"]
+            near = [abs(y - (v["z1"] + k * v["pitch"])) - dc / 2 - 40 for k in range(v["n"]) if k != i and (k - i) % 2]
+            h = min([.42 * dc, y - 40, L - y - 40, *near])
+            if h > 35:
+                S.append(box(14, 2 * h, .8 * dc, x=s * (W / 2 + 6), y=y, z=-.4 * dc))
+                S += [cyl_dir(7, 10, (s * (W / 2 + 12), y + p * .82 * h, q * .33 * dc), (s, 0, 0)) for p in (-1, 1) for q in (-1, 1)]
+        S.append(cyl_dir(max(16, .04 * W), 14, (.3 * W, L - 1, z0 + .22 * H), (0, 1, 0)))      # 油面計
+        return S
 
     @classmethod
     def views(cls, v):
