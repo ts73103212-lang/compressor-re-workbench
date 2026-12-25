@@ -6,6 +6,7 @@ import numpy as np
 from ..core import REGISTRY
 from ..geom import feature_edges, fine_mesh
 from ..render import depth, intrinsics, project
+from . import lens
 from .linmodel import LinModel
 
 
@@ -14,23 +15,34 @@ def rodr(r):
 
 
 class Photo:
-    """照合用に縮小した写真とこう配画像。pose は (rvec, tvec)、f は元画像の画素単位"""
+    """照合用に縮小した写真とこう配画像。pose は (rvec, tvec)、f は元画像の画素単位。
+    d はレンズのゆがみの補正係数 k1（lens.py）。こう配画像はゆがみを直してから作るので、照合の計算はゆがみの無い写真と同じになる"""
 
-    def __init__(s, img, f, rvec, tvec, f_sigma=.03, max_px=1400, mask=None):
+    def __init__(s, img, f, rvec, tvec, f_sigma=.03, max_px=1400, mask=None, k=None):
         h, w = img.shape[:2]
         s.k = min(1.0, max_px / max(h, w))
         s.W, s.H = w, h
         im = cv2.resize(img, None, fx=s.k, fy=s.k, interpolation=cv2.INTER_AREA) if s.k < 1 else img
         s.h, s.w = im.shape[:2]
-        lab = cv2.GaussianBlur(cv2.cvtColor(im, cv2.COLOR_BGR2LAB).astype("f4"), (0, 0), 1.1)
+        s.lab = cv2.GaussianBlur(cv2.cvtColor(im, cv2.COLOR_BGR2LAB).astype("f4"), (0, 0), 1.1)
+        s.ds = 1e-9                                                      # k1 の事前の σ（ほぼ 0 = 動かさない）
+        s.set_lens(k[0] if k else 0.0)
+        s.f, s.fs = f * s.k, f_sigma
+        s.r, s.t = np.asarray(rvec, float).ravel().copy(), np.asarray(tvec, float).ravel().copy()
+
+    def set_lens(s, d):
+        """ゆがみの補正係数を変えて、こう配画像を作り直す"""
+        s.d, lab = float(d), s.lab
+        if s.d:
+            y, x = np.mgrid[0:s.h, 0:s.w]
+            m = lens.redo(np.stack([x + .5, y + .5], -1), (s.d, 0), s.w, s.h) - .5
+            lab = cv2.remap(lab, np.nan_to_num(m, nan=-1).astype("f4"), None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         gx = np.stack([cv2.Scharr(lab[..., c], cv2.CV_32F, 1, 0) / 32 for c in range(3)], -1)
         gy = np.stack([cv2.Scharr(lab[..., c], cv2.CV_32F, 0, 1) / 32 for c in range(3)], -1)
         c = (gx ** 2 + gy ** 2).argmax(-1)[..., None]                        # 3 成分のうち最も変化の大きいもの
         s.gx, s.gy = np.take_along_axis(gx, c, -1)[..., 0], np.take_along_axis(gy, c, -1)[..., 0]
         g = np.hypot(s.gx, s.gy)
         s.thr = max(float(np.percentile(g, 70)), 1.0)
-        s.f, s.fs = f * s.k, f_sigma
-        s.r, s.t = np.asarray(rvec, float).ravel().copy(), np.asarray(tvec, float).ravel().copy()
 
     def K(s, f=None):
         K = intrinsics(f or s.f, s.w, s.h)
@@ -38,7 +50,7 @@ class Photo:
 
     def pose_full(s):
         """元画像の座標系での姿勢と焦点距離"""
-        return dict(rvec=s.r.tolist(), tvec=s.t.tolist(), f=float(s.f / s.k), w=s.W, h=s.H)
+        return dict(rvec=s.r.tolist(), tvec=s.t.tolist(), f=float(s.f / s.k), w=s.W, h=s.H, k=[s.d, 0.0] if s.d else None)
 
 
 def samples(ph, mesh, edge, step=3.0):
@@ -144,7 +156,7 @@ def match_rate(ph, mesh, edge, w=6, tol=2.0):
 
 
 def _jac(ph, P, N):
-    """姿勢 6 + log f の画像法線方向ヤコビアンと、3D 変位→画素の係数(n,3)"""
+    """姿勢 6 + log f + ゆがみ k1 の画像法線方向ヤコビアンと、3D 変位→画素の係数(n,3)"""
     R = rodr(ph.r)
     c = P @ R.T
     p = c + ph.t
@@ -153,7 +165,8 @@ def _jac(ph, P, N):
     A = np.c_[N[:, 0] * f / z, N[:, 1] * f / z, -f * (N[:, 0] * p[:, 0] + N[:, 1] * p[:, 1]) / z ** 2]     # d(px)/d(カメラ座標)
     Jw = np.cross(c, A)                                                  # 左から微小回転
     Jf = f * (N[:, 0] * p[:, 0] + N[:, 1] * p[:, 1]) / z
-    return np.c_[Jw, A, Jf], A @ R
+    q = p[:, :2] / z[:, None] * f
+    return np.c_[Jw, A, Jf, -(q * N).sum(1) * (q ** 2).sum(1) / ((ph.w ** 2 + ph.h ** 2) / 4)], A @ R
 
 
 def _apply_pose(ph, d):
@@ -162,13 +175,15 @@ def _apply_pose(ph, d):
     # 回転は物体原点まわり（t は回転しない）
     ph.t += d[3:6]
     ph.f *= math.exp(max(-.2, min(.2, d[6])))
+    if abs(d[7]) * math.hypot(ph.w, ph.h) / 2 > .02:                     # 画面の隅で 0.02 画素より小さい変化は無視
+        ph.set_lens(np.clip(ph.d + d[7], -lens.KMAX, lens.KMAX))
 
 
 def _solve(photos, geo, keys, x, x0, sx, lm, w, sig, fix_f, f0):
     """全写真をまとめて 1 回分の Gauss-Newton。戻り: 姿勢更新, 寸法更新, H, 残差統計"""
     mesh, edge = geo
     nk = len(keys)
-    nv = 7 * len(photos) + nk
+    nv = 8 * len(photos) + nk
     H, g = np.zeros((nv, nv)), np.zeros(nv)
     res_all = []
     for i, ph in enumerate(photos):
@@ -191,17 +206,19 @@ def _solve(photos, geo, keys, x, x0, sx, lm, w, sig, fix_f, f0):
             J = np.c_[J, np.einsum("na,kna->nk", A, D)]
         c = max(2.5 * 1.4826 * np.median(np.abs(e)), 1.2)
         W = np.where(np.abs(e) < c * 2, (1 - (e / (2 * c)) ** 2) ** 2, 0) * np.minimum(st / (ph.thr * 4), 1)
-        ix = np.r_[np.arange(7 * i, 7 * i + 7), np.arange(7 * len(photos), nv)]
+        ix = np.r_[np.arange(8 * i, 8 * i + 8), np.arange(8 * len(photos), nv)]
         JW = J * W[:, None]
         H[np.ix_(ix, ix)] += JW.T @ J / sig ** 2
         g[ix] += JW.T @ e / sig ** 2
-        k = 7 * i + 6
+        H[8 * i + 7, 8 * i + 7] += 1 / ph.ds ** 2
+        g[8 * i + 7] -= ph.d / ph.ds ** 2 if ph.ds > 1e-6 else 0
+        k = 8 * i + 6
         sf = 1e-6 if fix_f else ph.fs
         H[k, k] += 1 / sf ** 2
         g[k] += -math.log(ph.f / f0[i]) / sf ** 2
         res_all.append((e[W > .1], W[W > .1], len(ok), int(ok.sum())))
     for j in range(nk):
-        k = 7 * len(photos) + j
+        k = 8 * len(photos) + j
         H[k, k] += 1 / sx[j] ** 2
         g[k] += (x0[j] - x[j]) / sx[j] ** 2
     lam = np.diag(H) * 1e-4 + 1e-12
@@ -209,9 +226,9 @@ def _solve(photos, geo, keys, x, x0, sx, lm, w, sig, fix_f, f0):
     return d, H, res_all
 
 
-def refine(type_, values, photos, keys=(), prior=None, pool=None, progress=None, iters=4, windows=(28, 18, 12, 8, 6), fix_f=False, ints=()):
-    """photos: [Photo]。keys: 逆算する寸法。prior: {key: (値, σ)}。
-    戻り: 寸法と σ、姿勢、一致率"""
+def refine(type_, values, photos, keys=(), prior=None, pool=None, progress=None, iters=4, windows=(28, 18, 12, 8, 6), fix_f=False, ints=(), lens_=True):
+    """photos: [Photo]。keys: 逆算する寸法。prior: {key: (値, σ)}。lens_: レンズのゆがみも推定し、誤差に対して十分大きければ補正する。
+    戻り: 寸法と σ、姿勢、一致率、ゆがみの扱い"""
     say = progress or (lambda f, s: None)
     cls = REGISTRY[type_]
     full = cls.clean(values)
@@ -230,7 +247,7 @@ def refine(type_, values, photos, keys=(), prior=None, pool=None, progress=None,
         for _ in range(iters):
             d, H, R = _solve(photos, G, [], [], [], [], None, max(w, 4), 1.0, fix_f, f0)
             for i, p in enumerate(photos):
-                _apply_pose(p, d[7 * i:7 * i + 7])
+                _apply_pose(p, d[8 * i:8 * i + 8])
     pose_only = [match_rate(p, *G) for p in photos]
     say(.25, "整数・選択寸法を照合しています")
     chosen = {}
@@ -264,8 +281,7 @@ def refine(type_, values, photos, keys=(), prior=None, pool=None, progress=None,
             if gap > .004:
                 v = cls.clean({**v, k: sc[0][1]})
                 G = geo(v)
-    out = {}
-    H = None
+    out, st = {}, None
     if keys:
         x = np.array([v[k] for k in keys], float)
         x0 = np.array([prior.get(k, (v[k], 0))[0] for k in keys], float)
@@ -287,9 +303,9 @@ def refine(type_, values, photos, keys=(), prior=None, pool=None, progress=None,
             for _ in range(2 if it < n - 1 else 3):
                 d, H, R = _solve(photos, G, keys, x, x0, sx, lm, w, sig, fix_f, f0)
                 if _ == 0:
-                    dx = d[7 * len(photos):]
+                    dx = d[8 * len(photos):]
                     for i, p in enumerate(photos):
-                        _apply_pose(p, d[7 * i:7 * i + 7])
+                        _apply_pose(p, d[8 * i:8 * i + 8])
                     nx = x + np.clip(dx, -.12 * np.abs(x) - 1, .12 * np.abs(x) + 1)
                     ok = False
                     for sc in (1, .5, .25):
@@ -306,20 +322,14 @@ def refine(type_, values, photos, keys=(), prior=None, pool=None, progress=None,
                 else:                                                    # 姿勢だけ追従
                     d, _, _ = _solve(photos, G, [], [], [], [], None, w, sig, fix_f, f0)
                     for i, p in enumerate(photos):
-                        _apply_pose(p, d[7 * i:7 * i + 7])
+                        _apply_pose(p, d[8 * i:8 * i + 8])
             say(.3 + .6 * (it + 1) / n, f"寸法を逆算しています {it + 1}/{n}")
+        st = dict(v=v, G=G, x=x)
+    ln = _lens(type_, photos, st or dict(v=v, G=G, x=None), keys if st else [], (x0, sx, lm) if st else ([], [], None), geo, cls, PP, big, fix_f, f0, min(match_rate(p, *G) for p in photos)) if lens_ else [dict(state="off", why="補正しない設定です")] * len(photos)
+    if st:
+        v, G, x = st["v"], st["G"], st["x"]
         d, H, R = _solve(photos, G, keys, x, x0, sx, lm, 5 * max(big / 1400, .8), 1.0, fix_f, f0)
-        # 残差の大きさと、隣り合う輪郭点の相関（約 5 点分）を見込んだ共分散
-        rms = math.sqrt(sum((w_ * e ** 2).sum() for e, w_, *_ in R) / max(sum(w_.sum() for _, w_, *_ in R), 1))
-        s2 = max(rms, .25) ** 2 * 5
-        nP = 7 * len(photos)
-        Hd = H.copy()
-        pri = np.zeros(len(H))
-        pri[nP:] = 1 / sx ** 2
-        for i, p in enumerate(photos):
-            pri[7 * i + 6] = 1 / (1e-6 if fix_f else p.fs) ** 2
-        Hd = (Hd - np.diag(pri)) / s2 + np.diag(pri)
-        C = np.linalg.pinv(Hd)
+        C, nP = _cov(photos, H, R, sx, fix_f), 8 * len(photos)
         sg = np.sqrt(np.maximum(np.diag(C)[nP:], 0))
         for j, k in enumerate(keys):
             s_ = math.hypot(sg[j], .0025 * abs(x[j]))
@@ -328,7 +338,91 @@ def refine(type_, values, photos, keys=(), prior=None, pool=None, progress=None,
     say(1, "完了")
     if "ext" in full:
         v = {**v, "ext": full["ext"]}
-    return dict(values=v, dims=out, ints=chosen, photos=[p.pose_full() for p in photos], rate=dict(before=before, pose=pose_only, after=after))
+    return dict(values=v, dims=out, ints=chosen, photos=[p.pose_full() | dict(lens=z) for p, z in zip(photos, ln)], rate=dict(before=before, pose=pose_only, after=after))
+
+
+def _cov(photos, H, R, sx, fix_f):
+    """残差の大きさと、隣り合う輪郭点の相関（約 5 点分）を見込んだ共分散"""
+    rms = math.sqrt(sum((w_ * e ** 2).sum() for e, w_, *_ in R) / max(sum(w_.sum() for _, w_, *_ in R), 1))
+    s2 = max(rms, .25) ** 2 * 5
+    pri = np.zeros(len(H))
+    pri[8 * len(photos):] = 1 / np.square(sx)
+    for i, p in enumerate(photos):
+        pri[8 * i + 6] = 1 / (1e-6 if fix_f else p.fs) ** 2
+        pri[8 * i + 7] = 1 / p.ds ** 2
+    return np.linalg.pinv((H - np.diag(pri)) / s2 + np.diag(pri))
+
+
+def _lens(type_, photos, st, keys, pr, geo, cls, PP, big, fix_f, f0, rate):
+    """レンズのゆがみ k1 を、姿勢・寸法と一緒に解き直す。どの写真でも誤差の範囲なら、元の解のまま変えない。
+    写真ごとの扱い（state と理由）を返し、採用した時は st の寸法と写真の姿勢を更新する"""
+    x0, sx, lm = pr
+    keep = [(p.r.copy(), p.t.copy(), p.f, p.d) for p in photos]
+    s0 = dict(st)
+    given = [p.d for p in photos]
+
+    def step(w):
+        d, H, R = _solve(photos, st["G"], keys, st["x"] if keys else [], x0, sx, lm, w, 1.0, fix_f, f0)
+        for i, p in enumerate(photos):
+            _apply_pose(p, d[8 * i:8 * i + 8])
+        if keys:
+            y = st["x"] + np.clip(d[8 * len(photos):], -.03 * np.abs(st["x"]) - 1, .03 * np.abs(st["x"]) + 1)
+            q = cls.clean({**st["v"], **{k: float(min(max(a, PP[k].lo), PP[k].hi)) for k, a in zip(keys, y)}})
+            st.update(v=q, G=geo(q), x=np.array([q[k] for k in keys], float))
+        return H, R
+
+    def back():
+        for p, (r, t, f, d) in zip(photos, keep):
+            p.r, p.t, p.f, p.ds = r, t, f, 1e-9
+            if p.d != d:
+                p.set_lens(d)
+        st.clear()
+        st.update(s0)
+    if rate < .35:
+        return [dict(state="few", why="写真と輪郭が十分に合っていないため、ゆがみは調べていません")] * len(photos)
+    use = set(range(len(photos)))
+    c = [math.hypot(p.W, p.H) for p in photos]
+
+    def none(i, a, b):
+        o = dict(k1=a, s=b, px=a * c[i] / 2, spx=b * c[i], own=[a, b])
+        if given[i]:
+            return o | dict(state="shared", k1=given[i], px=given[i] * c[i] / 2)
+        return o | (dict(state="none", why=f"ゆがみは誤差の範囲です（隅で {o['px']:+.0f} ± {o['spx']:.0f} 画素）") if b < .03 else dict(state="few", why=f"部品が画面の中央だけに写っているため、ゆがみの大きさが決まりません（隅で ±{o['spx']:.0f} 画素）"))
+    try:                                                                 # まず今の解のまわりで 1 回だけ見積もり、明らかに無い時は時間をかけない
+        for p in photos:
+            p.ds = .1
+        d, H, R = _solve(photos, st["G"], keys, st["x"] if keys else [], x0, sx, lm, 5 * max(big / 1400, .8), 1.0, fix_f, f0)
+        C = _cov(photos, H, R, sx, fix_f)
+        e = [(given[i] + float(d[8 * i + 7]), math.hypot(math.sqrt(max(C[8 * i + 7, 8 * i + 7], 0)), .002)) for i in range(len(photos))]
+        back()
+        if all(abs(a - g) < 2 * b for (a, b), g in zip(e, given)):
+            return [none(i, *q) for i, q in enumerate(e)]
+        while True:
+            for i, p in enumerate(photos):
+                p.ds = .1 if i in use else 1e-9
+            for w in (12, 9, 7, 6, 5, 5):
+                H, R = step(max(w * big / 1400, 4))
+            H, R = step(5 * max(big / 1400, .8))
+            C = _cov(photos, H, R, sx, fix_f)
+            s = [math.hypot(math.sqrt(max(C[8 * i + 7, 8 * i + 7], 0)), .002) for i in range(len(photos))]     # 0.002: 形の簡略化などの系統誤差
+            now = [p.d for p in photos]
+            ok = {i for i in use if abs(now[i]) > 3.5 * s[i] and s[i] < .03}
+            if ok == use or not ok:
+                break
+            back()                                                       # ゆがみの決まる写真だけに絞って解き直す
+            use, first = ok, (now, s) if use == set(range(len(photos))) else first
+    except (ValueError, np.linalg.LinAlgError):
+        back()
+        return [dict(state="few", why="ゆがみを含めた計算がまとまりませんでした")] * len(photos)
+    full = len(use) == len(photos)
+    n0, s1 = (now, s) if full else first
+    if not ok:
+        back()
+    out = []
+    for i, p in enumerate(photos):
+        p.ds = 1e-9
+        out.append(dict(state="fit", k1=now[i], s=s[i], px=now[i] * c[i] / 2, spx=s[i] * c[i], own=[now[i], s[i]]) if i in ok else none(i, n0[i], s1[i]))
+    return out
 
 
 def pnp(P3, P2, w, h, f=None):

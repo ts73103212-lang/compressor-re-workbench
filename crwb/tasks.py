@@ -328,16 +328,16 @@ def identify(progress, img, rect, candidates, mask_out):
     return clean(dict(types=r[:6], box=[xs.min(), ys.min(), xs.max(), ys.max()], cover=float(m.mean())))
 
 
-def autopose(progress, img, mask, f, type, values, fs=.02):
+def autopose(progress, img, mask, f, type, values, fs=.02, k=None):
     from .rev import identify as I
     progress(.1, "向きの候補を調べています")
-    return clean(I.auto_pose(_img(img), f, (_img(mask)[..., 0] > 127).astype("u1"), type, values, fs=fs))
+    return clean(I.auto_pose(_img(img), f, (_img(mask)[..., 0] > 127).astype("u1"), type, values, fs=fs, k=k))
 
 
-def photo_fit(progress, type, values, photos, keys, ints, prior, fix_f=False):
+def photo_fit(progress, type, values, photos, keys, ints, prior, fix_f=False, lens=True):
     from .rev import fit
-    ph = [fit.Photo(_img(p["img"]), p["pose"]["f"], p["pose"]["rvec"], p["pose"]["tvec"], p.get("fs", .03)) for p in photos]
-    return clean(fit.refine(type, values, ph, keys, prior, pool(), progress, ints=ints, fix_f=fix_f))
+    ph = [fit.Photo(_img(p["img"]), p["pose"]["f"], p["pose"]["rvec"], p["pose"]["tvec"], p.get("fs", .03), k=p["pose"].get("k")) for p in photos]
+    return clean(fit.refine(type, values, ph, keys, prior, pool(), progress, ints=ints, fix_f=fix_f, lens_=lens))
 
 
 def cloud_fit(progress, pts, type, values, keys, prior, out):

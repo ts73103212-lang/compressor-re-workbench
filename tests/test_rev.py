@@ -78,6 +78,46 @@ def test_photo():
     assert abs(x / v["L"] - 1) < .01
 
 
+def test_photo_with_lens():
+    """スマホの広角のゆがみを付けた写真でも、ゆがみを補正してシリンダの内径と高さを逆算する。ゆがみの無い写真では、補正の計算を入れても結果が変わらない。
+    測った誤差（内径 / 高さ）: 補正なし +0.8 / +1.1 mm、補正あり 0.0 / -0.1 mm（隅で約 4% のゆがみ）"""
+    import os
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    keep = os.environ["CRWB_DATA"]
+    from make_samples import photo
+    os.environ["CRWB_DATA"] = keep
+    from crwb.rev import photo as F
+    from crwb.rev.fit import Photo, refine
+    t, K = "cylinder", (-.06, .01)
+    b = REGISTRY[t].clean({**REGISTRY[t].defaults(), "ext": "あり"})
+    v = REGISTRY[t].clean({**b, "B": b["B"] + 8, "H": b["H"] + 6})
+    A = []
+    for i, e in enumerate([(1.0, -1.1, .8), (-.9, -1.0, 1.0)]):
+        j, R, tt, f = photo(t, v, np.array(e) * .72, i, f35=26)
+        A.append((F.load(j)[0], f, np.asarray(R).ravel() + .003, np.asarray(tt).ravel() * 1.002))
+    out = {}
+    for name, use, ln in (("元のまま", A, False), ("元＋推定", A, True), ("ゆがみ＋推定", [(_warp(im, f, K), f, r, x) for im, f, r, x in A], True)):
+        out[name] = r = refine(t, b, [Photo(*p, f_sigma=.02) for p in use], ["B", "H"], prior=dict(fo=(v["fo"], .05)), lens_=ln)
+        print(name, {k: round(d["value"] - v[k], 2) for k, d in r["dims"].items()}, [(q["lens"]["state"], round(q["lens"].get("k1", 0), 3)) for q in r["photos"]])
+    assert all(q["lens"]["state"] == "none" for q in out["元＋推定"]["photos"])
+    assert out["元＋推定"]["dims"]["B"]["value"] == pytest.approx(out["元のまま"]["dims"]["B"]["value"], abs=1e-6)
+    r = out["ゆがみ＋推定"]
+    assert all(q["lens"]["state"] == "fit" and .03 < q["k"][0] < .06 for q in r["photos"])
+    assert all(abs(d["value"] - v[k]) < .5 for k, d in r["dims"].items())
+
+
+def _warp(im, f, K):
+    """ゆがみの無い写真に、一般的な式のゆがみを付ける"""
+    from crwb.render import intrinsics
+    h, w = im.shape[:2]
+    y, x = np.mgrid[0:h, 0:w].astype("f8")
+    A = intrinsics(f, w, h)
+    m = cv2.undistortPoints(np.stack([x + .5, y + .5], -1).reshape(-1, 1, 2), A, np.array([*K, 0, 0.0]), P=A).reshape(h, w, 2).astype("f4") - .5
+    return cv2.remap(im, m, None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+
 def test_photo_with_exterior_detail():
     """外形の作り込み（弁ふた・ボルト）が写っていても、シリンダ内径を正しく逆算する。設計の「あり」は変えない"""
     import sys

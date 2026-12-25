@@ -150,8 +150,8 @@ def types(mask, candidates, progress=None):
     return r
 
 
-def auto_pose(img, f, mask, type_, values, tries=16, fs=.02):
-    """シルエット候補を粗く合わせて絞り込み、上位だけを精密に合わせる"""
+def auto_pose(img, f, mask, type_, values, tries=16, fs=.02, k=None):
+    """シルエット候補を粗く合わせて絞り込み、上位だけを精密に合わせる。k: 同じカメラの写真で分かっているゆがみの補正係数"""
     from .fit import Photo, match_rate, _solve, _apply_pose
     from ..geom import feature_edges, fine_mesh, mesh_of
     G = (fine_mesh(type_, values), feature_edges(type_, values))
@@ -161,8 +161,8 @@ def auto_pose(img, f, mask, type_, values, tries=16, fs=.02):
         for w in ws:
             for _ in range(n):
                 d, *_ = _solve([p], g, [], [], [], [], None, w, 1.0, True, [p.f])
-                _apply_pose(p, d[:7])
-    base = Photo(img, f, [0, 0, 0], [0, 0, 1], f_sigma=.02, max_px=640)
+                _apply_pose(p, d[:8])
+    base = Photo(img, f, [0, 0, 0], [0, 0, 1], f_sigma=.02, max_px=640, k=k)
     c = []
     for sc, r, t in poses(mask, f, type_, values, tries):
         p = copy.copy(base)
@@ -173,7 +173,7 @@ def auto_pose(img, f, mask, type_, values, tries=16, fs=.02):
         except Exception:
             continue
     c.sort(key=lambda x: -x[0])
-    base = Photo(img, f, [0, 0, 0], [0, 0, 1], f_sigma=.02, max_px=1000)
+    base = Photo(img, f, [0, 0, 0], [0, 0, 1], f_sigma=.02, max_px=1000, k=k)
     best = None
     for m0, sc, r, t in c[:3]:
         p = copy.copy(base)
@@ -198,7 +198,7 @@ def auto_pose(img, f, mask, type_, values, tries=16, fs=.02):
                 for w, n in ((22, 3), (14, 3), (9, 3), (6, 3)):
                     for _ in range(n):
                         d, *_ = _solve([p], G, [], [], [], [], None, w, 1.0, False, f0)
-                        _apply_pose(p, d[:7])
+                        _apply_pose(p, d[:8])
                 m = match_rate(p, *G, w=5, tol=2)
             except Exception:
                 continue

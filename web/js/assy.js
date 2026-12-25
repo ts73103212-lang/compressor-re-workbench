@@ -1,5 +1,5 @@
 // 組立: 部品の追加・取り外し・配置、経路の編集
-import { S, h, fill, btn, num, unitOf, run, api, P, setP, part, edit, tag, toast, pathLen } from './ui.js';
+import { S, h, fill, btn, num, unitOf, run, api, P, setP, part, edit, src, tag, toast, pathLen } from './ui.js';
 
 /* 画面に残す状態。add=追加の下書き、move=3D で配置し直している部品の iid、paths=経路の下書き（iid ごと） */
 export const A = { add: null, move: null, paths: new Map(), center: false };
@@ -163,7 +163,8 @@ export function assyCard(ctx, q) {
   if (!q.extra && !q.std) return h('div.row', { style: { marginTop: '9px' } }, h('span.small.mut', null, '機種の本体部品です。位置はほかの寸法と連動して決まります。'), h('span.sp'), btn('同じ物を追加…', () => startAdd(ctx, i), { cls: 'sm' }));
   if (q.std) return [h('h4', null, '組立'), h('p.small.mut', null, '標準で付く部品です。位置は機器に連動して決まります。位置を自由に変えたい時は「動かせる部品にする」を押してください。'), h('div.row', { style: { marginTop: '6px' } }, btn('動かせる部品にする', async e => { const p = await go({ op: 'free', iid: i }, `「${q.name}」を動かせる部品にしました`, e); if (p) { S.sel = p.iid; setP(p, 'edit'); } }, { cls: 'sm', title: '同じ形・同じ位置の追加部品に置き換えます。機器との連動はなくなります' }), btn('同じ物を追加…', () => startAdd(ctx, i), { cls: 'sm' }), h('span.sp'), btn('外す', rm, { cls: 'sm dan', title: '左の一覧の「外した部品」から戻せます' }))];
   const st = placeOf(i), path = hasPath(q.type);
-  return [h('h4', null, '組立（追加した部品）'), h('div.pf', { style: { marginBottom: '6px' } }, h('span', null, '名前'), h('input', { 'data-k': 'rname', maxLength: 60, value: q.name, onchange: async e => { const p = await post({ op: 'rename', iid: i, name: e.target.value }); if (p) setP(p, 'edit'); else e.target.value = q.name; }, onkeydown: e => { if (e.key === 'Enter') e.target.blur(); } })),
+  const ps = q.place?.src; // 位置の根拠（写真から置いた部品だけにある。動かすと消える）
+  return [h('h4', null, '組立（追加した部品）'), ps && h('p.small', { style: { margin: '0 0 6px' } }, '位置の根拠 ', src(ps.src), ' ', h('span.mut', null, ps.detail)), h('div.pf', { style: { marginBottom: '6px' } }, h('span', null, '名前'), h('input', { 'data-k': 'rname', maxLength: 60, value: q.name, onchange: async e => { const p = await post({ op: 'rename', iid: i, name: e.target.value }); if (p) setP(p, 'edit'); else e.target.value = q.name; }, onkeydown: e => { if (e.key === 'Enter') e.target.blur(); } })),
     !path && h('div.row', { style: { margin: '0 0 7px' } }, btn('📍 3D の面をクリックして動かす', () => { A.move = A.move === i ? null : i; ctx.render(); }, { cls: 'sm' + (A.move === i ? ' on' : ''), 'aria-pressed': A.move === i }), centerBox(ctx)),
     path ? h('div.pf', null, parentForm(st, () => place(st), 'mv')) : placeForm(st, () => place(st), { parent: true, id: 'mv' }),
     h('div.row', { style: { marginTop: '8px' } }, btn('同じ物を追加…', () => startAdd(ctx, i), { cls: 'sm' }), h('span.sp'), btn('外す', rm, { cls: 'sm dan', title: '「元に戻す」で取り戻せます' }))];

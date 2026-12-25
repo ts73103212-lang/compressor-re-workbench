@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from crwb.parts.unit import UNITS, get_unit, matrix, resolve
 from crwb.render import depth, look_at
-from crwb.rev import trace as T
+from crwb.rev import lens, trace as T
 
 W, H, PX = 4000, 3000, 1.5
 
@@ -151,3 +151,61 @@ def test_elbows():
     assert T.elbows([[0, 0, 0], [0, 0, 400], [170, 0, 400], [170, 0, 900]], 80)["el"][0] == "シ"
     assert T.elbows([[0, 0, 0], [0, 0, 400], [60, 0, 400], [60, 0, 900]], 80)["err"]
     assert T.simplify([[0, 0, 0], [100, 1, 0], [200, 0, 0], [200, 200, 0]]) == [0, 2, 3]
+
+
+# ---------------- レンズのゆがみ ----------------
+def test_lens_inverse():
+    """補正と逆変換が元に戻る。別の式（Brown）で付けたゆがみを、1 係数で 3 画素以内に戻せる（画面 4000×3000、隅で約 6%）"""
+    rng = np.random.default_rng(0)
+    q = rng.uniform((0, 0), (W, H), (500, 2))
+    for k in ((.06, 0), (-.05, 0), (.08, -.02)):
+        assert np.abs(lens.redo(lens.undo(q, k, W, H), k, W, H) - q).max() < 1e-3
+    assert lens.none(None) and lens.undo(q, None, W, H) is q
+    f = 26 / 43.2666 * math.hypot(W, H)
+    u = (W / 2, H / 2) + np.linspace(0, .97, 200)[:, None] * (W / 2, H / 2)
+    d = lens.distort(u, (-.10, .03), f, W, H)
+    r, r0 = np.linalg.norm(d - (W / 2, H / 2), axis=1), np.linalg.norm(u - (W / 2, H / 2), axis=1)
+    x = np.linalg.lstsq(np.c_[r, r ** 3], r0, rcond=None)[0]              # 焦点距離の分（1 次）と k1（3 次）
+    assert np.abs(np.c_[r, r ** 3] @ x - r0).max() < 3 and np.abs(r - r0).max() > 80
+
+
+def close(box, az, el, C):
+    """対応点が画面いっぱいに写るまで近づいたカメラ"""
+    a = cam(box, az, el)
+    for _ in range(12):
+        uv = a.px(C)[0] - (W / 2, H / 2)
+        m = max(np.abs(uv[:, 0]).max() / (W / 2), np.abs(uv[:, 1]).max() / (H / 2)) / .94
+        c = np.mean(box, axis=0)
+        a = T.Cam(a.r, a.t + np.array([0, 0, (a.R @ c + a.t)[2]]) * (m - 1) * .8, a.f, W, H)
+    return a
+
+
+def test_lens_estimate():
+    """対応点 12 点・誤差 1.5 画素、画面いっぱいの写真 12 枚: ゆがみのある写真は補正で位置のずれが半分以下になり、無い写真では結果が変わらない。
+    点が少ない時は推定せず、まっすぐな縁をなぞれば推定できる"""
+    _, C, box = unit("unit_screw")
+    base = np.array([(x, y, z) for x in (C[:8, 0].min(), C[:8, 0].max()) for y in (C[:8, 1].min(), C[:8, 1].max()) for z in (C[:8, 2].min(), C[:8, 2].max())])
+    for K in ((0, 0), (-.10, .03)):
+        rng, e0, e1, st, few, bow = np.random.default_rng(4), [], [], [], [], []
+        for i in range(12):
+            c = close(box, rng.uniform(0, 360), rng.uniform(15, 30), C)
+            shot = lambda X, s=PX: lens.distort(c.px(X)[0], K, c.f, W, H) + rng.normal(0, s, (len(X), 2))
+            k = rng.choice(len(C), 12, replace=False)
+            q = shot(C[k])
+            a, b = T.pose(C[k], q, W, H, c.f, spx=2.4, k=(0, 0)), T.pose(C[k], q, W, H, c.f, spx=2.4)
+            st.append(b["lens"]["state"])
+            if st[-1] != "fit":
+                assert a["rvec"] == b["rvec"] and "k" not in b            # 補正しない時は、今までと同じ計算になる
+            for r, e in ((a, e0), (b, e1)):
+                m = T.Cam(r["rvec"], r["tvec"], r["f"], W, H)
+                e.append(np.linalg.norm(m.C - c.C))
+            r = T.pose(C[k[:6]], q[:6], W, H, c.f, spx=2.4)["lens"]
+            few.append(r["state"] == "few" and "対応点" in r["why"])
+            L = [shot(base[j] + (base[n] - base[j]) * np.linspace(0, 1, 6)[:, None]) for j, n in ((0, 4), (2, 6), (1, 5), (0, 2), (4, 6), (3, 7))]
+            bow.append(T.pose(C[k[:6]], q[:6], W, H, c.f, spx=2.4, bows=L)["lens"]["state"])
+        print(f"ゆがみ {K}: カメラ位置のずれ 中央値 補正なし {np.median(e0):.1f} → あり {np.median(e1):.1f} mm、{st.count('fit')}/12 枚で補正。6 点＋縁 6 本では {bow.count('fit')}/12 枚")
+        assert all(few)
+        if any(K):
+            assert st.count("fit") >= 9 and np.median(e1) < .5 * np.median(e0) and bow.count("fit") >= 5
+        else:
+            assert st.count("fit") <= 1 and bow.count("fit") <= 1 and np.median(e1) < 1.05 * np.median(e0)

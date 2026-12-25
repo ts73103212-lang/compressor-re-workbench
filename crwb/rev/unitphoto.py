@@ -42,13 +42,69 @@ def path_of(p, iid, V=None):
     return np.array(v["path"], float) @ M[:3, :3].T + M[:3, 3]
 
 
-def pose(q):
-    """ユニットの写真の姿勢を、対応点と軸に平行な縁から求める"""
-    from . import trace as T
+def camera_of(q):
+    """同じカメラで撮った写真か（レンズのゆがみを使い回せるか）の見分け。機種名が写真に無ければ None"""
+    return (q["camera"], round(q["f35"], 1), max(q["w"], q["h"]), min(q["w"], q["h"])) if q.get("camera") and q.get("f35") else None
+
+
+def pose(q, pool=()):
+    """ユニットの写真の姿勢を、対応点と軸に平行な縁から求める。レンズのゆがみは、この写真と、
+    同じカメラの写真で求めた値 pool [(k1, σ)] を重み付きで平均し、誤差に対して十分大きい時だけ補正する"""
+    from . import lens as Z, trace as T
     c = q["points"]
-    r = T.pose([a["p3"] for a in c], [a["p2"] for a in c], q["w"], q["h"], q["f"] if q["f_known"] else None, [(a["k"], a["a"], a["b"]) for a in q.get("lines", [])], spx(q))
+    a = ([a["p3"] for a in c], [a["p2"] for a in c], q["w"], q["h"], q["f"] if q.get("f_known") else None, [(a["k"], a["a"], a["b"]) for a in q.get("lines") or []], spx(q))
+    if q.get("lens") == "off":
+        r = T.pose(*a, k=(0, 0))
+        z = dict(state="off", why="補正しない設定です")
+    else:
+        r = T.pose(*a, bows=q.get("bows") or ())
+        z = r["lens"]
+        own = [z["k1"], z["s"]] if "s" in z else None
+        E = [e for e in [own, *pool] if e and e[1] < .2]
+        if pool and E:
+            w = np.array([1 / e[1] ** 2 for e in E])
+            k1, s = float(w @ [e[0] for e in E] / w.sum()), float(w.sum() ** -.5)
+            if len(E) > 1:                                               # 写真どうしで食い違う分も誤差に入れる
+                s *= max(1.0, math.sqrt(float(w @ (np.array([e[0] for e in E]) - k1) ** 2) / (len(E) - 1)))
+            o = dict(k1=k1, s=s, px=Z.corner((k1, 0), q["w"], q["h"]), spx=s * math.hypot(q["w"], q["h"]))
+            if abs(k1) >= T.K1MIN * s and s < .03:
+                r = T.pose(*a, k=(k1, 0), sk=s)
+                z = o | dict(state="shared", n=len(E))
+            elif z["state"] == "fit":                                    # この写真だけなら「ある」、ほかの写真と合わせると「誤差の範囲」
+                r = T.pose(*a, k=(0, 0))
+                z = o | dict(state="none", why=f"同じカメラの写真 {len(E)} 枚を合わせると、ゆがみは誤差の範囲です（隅で {o['px']:+.0f} ± {o['spx']:.0f} 画素）")
+        z = z | dict(own=own)
     n = f"対応点 {sum(r['inl'])} 点" + (f"と縁 {len(q['lines'])} 本" if q.get("lines") else "")
-    return {k: r[k] for k in ("rvec", "tvec", "f", "rms", "err", "inl", "lerr", "cov", "sf", "warn")} | dict(how=n)
+    return {k: r[k] for k in ("rvec", "tvec", "f", "rms", "err", "inl", "lerr", "cov", "sf", "warn")} | dict(how=n, k=r.get("k"), lens=z)
+
+
+def known_lens(p, q):
+    """同じカメラの写真で分かっている、レンズのゆがみの補正係数（無ければ None）"""
+    cam = camera_of(q)
+    L = [x["pose"] for x in p["photos"] if x is not q and cam and camera_of(x) == cam and (x.get("pose") or {}).get("k") and x["pose"].get("lens")]
+    return min(L, key=lambda o: o["lens"]["s"])["k"] if L else None
+
+
+def solve_pose(p, q):
+    """写真 q の向きを合わせる。同じカメラのゆがみが変わる時は、その写真も合わせ直す。戻り: 合わせ直した写真の名前"""
+    cam = camera_of(q)
+    same = [x for x in p["photos"] if x is not q and cam and camera_of(x) == cam and x.get("pose")]
+    est = lambda L: [(x["pose"].get("lens") or {}).get("own") for x in L if x.get("lens") != "off"]
+    q["pose"] = pose(q, est(same))
+    out = []
+    for x in same:
+        if x["iid"] != UNIT or x.get("lens") == "off":
+            continue
+        a, b = x["pose"].get("k"), q["pose"]["k"] if q.get("lens") != "off" else x["pose"].get("k")
+        if bool(a) == bool(b) and (not a or abs(a[0] - b[0]) < q["pose"]["lens"].get("s", 1)):
+            continue
+        try:
+            x["pose"] = pose(x, est([y for y in [q, *same] if y is not x]))
+        except ValueError:
+            continue
+        drop_photo(p, x["id"])
+        out.append(x["name"])
+    return out
 
 
 def nums(q, n, what):
@@ -140,7 +196,7 @@ def edit(p, b):
 
 def drop_photo(p, fid):
     """写真を消した時・姿勢を変えた時に、それを使った結果を消す"""
-    for r in p["routes"]:
+    for r in p["routes"] + p.get("mounts", []):
         if fid in r["pts"]:
             r["res"] = None
 
@@ -179,7 +235,7 @@ def gap(A, B, n=400):
 
 def _turn(cam, uv, st, en):
     """なぞった向きが、始点・終点と逆なら True"""
-    a, b = np.asarray(uv[0], float), np.asarray(uv[-1], float)
+    a, b = cam.und(uv[0]), cam.und(uv[-1])
     d = lambda e, q: float(np.linalg.norm(cam.px([e["p"]])[0][0] - q))
     f = g = 0.0
     if st:
@@ -296,7 +352,7 @@ def measure(p, r, q, a, b):
     cam = T.Cam.of(q)
     P = np.array(s["path"], float)
     uv, z = cam.px(P)
-    m = (np.array(a) + b) / 2
+    m = (cam.und(a) + cam.und(b)) / 2
     d = np.where((z[1:] > 1) & (z[:-1] > 1), T._seg_dist(m, uv), np.inf)
     k = int(d.argmin())
     if not np.isfinite(d[k]) or d[k] > max(.6 * math.dist(a, b), 6 * spx(q)):
