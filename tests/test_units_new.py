@@ -222,3 +222,16 @@ def test_multistage_parts():
     v = REGISTRY["vrecip"].clean(dict(n=2))
     r = system.core("recip", dict(comp=v), dict(OPR, pd=.8))
     assert len(r["stages"]) == 2 and r["stages"][1]["p2"] == pytest.approx(.8, rel=1e-9) and r["P"] > r["P_ind"] > 0
+
+
+def test_pulsation_advice():
+    """脈動が目安の内側（注意）の時に「1 倍より大きく下げる」「容積を 1 倍より小さくする」という逆の対策を出さない"""
+    from crwb.layout import checks
+    u = "unit_vrecip"
+    V, op = resolve(u, {})[0], {k: x for k, x in get_unit(u).spec.items() if k != "kind"}
+    I = [q for q in checks.evaluate(u, V, op, clash=False)["items"] if q["name"].endswith("の脈動") and q["state"] != "ok"]
+    assert I
+    for q in I:
+        t = q["fix"]
+        assert all(float(x) < 1 for x in re.findall(r"今の約 ([\d.]+) 倍", t)) and all(float(x) >= 1 for x in re.findall(r"容積を約 ([\d.]+) 倍", t)), t
+        assert ("目安の内側" in t) == (q["val"] <= q["lim"])
