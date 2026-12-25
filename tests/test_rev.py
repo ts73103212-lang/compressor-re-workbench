@@ -76,3 +76,27 @@ def test_photo():
     x = r["dims"]["L"]["value"] if "dims" in r else r["values"]["L"]
     print("中心間距離 真値", v["L"], "復元", x)
     assert abs(x / v["L"] - 1) < .01
+
+
+def test_photo_with_exterior_detail():
+    """外形の作り込み（弁ふた・ボルト）が写っていても、シリンダ内径を正しく逆算する。設計の「あり」は変えない"""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    import os
+    keep = os.environ["CRWB_DATA"]
+    from make_samples import photo
+    os.environ["CRWB_DATA"] = keep
+    from crwb.rev import photo as F
+    from crwb.rev.fit import Photo, refine
+    t = "cylinder"
+    b = REGISTRY[t].clean({**REGISTRY[t].defaults(), "ext": "あり"})
+    v = REGISTRY[t].clean({**b, "B": b["B"] + 8})
+    ph = []
+    for i, e in enumerate([(1.0, -1.1, .8), (-.9, -1.0, 1.0)]):
+        j, R, tt, f = photo(t, v, e, i)
+        ph.append(Photo(F.load(j)[0], f, np.asarray(R).ravel() + .003, np.asarray(tt).ravel() * 1.002, f_sigma=.02))
+    r = refine(t, b, ph, ["B"])
+    d = r["dims"]["B"]
+    assert abs(d["value"] - v["B"]) < 2 * d["sigma"] and abs(d["value"] - v["B"]) < .5, d
+    assert r["values"]["ext"] == "あり"

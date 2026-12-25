@@ -214,7 +214,8 @@ def refine(type_, values, photos, keys=(), prior=None, pool=None, progress=None,
     戻り: 寸法と σ、姿勢、一致率"""
     say = progress or (lambda f, s: None)
     cls = REGISTRY[type_]
-    v = cls.clean(values)
+    full = cls.clean(values)
+    v = cls.clean(cls.solver_values(full))                               # リブ・弁ふたなどの作り込みは仮定の形。細かい縁が寸法と一緒に動き、写真の隣の縁を取り違えるので、照合に使わない
     PP = {p.key: p for p in cls.params}
     keys = [k for k in keys if PP[k].kind == "float"]
     prior = prior or {}
@@ -325,6 +326,8 @@ def refine(type_, values, photos, keys=(), prior=None, pool=None, progress=None,
             out[k] = dict(value=float(x[j]), sigma=float(s_), prior=float(x0[j]), prior_sigma=float(sx[j]), info=float(max(0.0, 1 - (sg[j] / sx[j]) ** 2)))
     after = [match_rate(p, *G) for p in photos]
     say(1, "完了")
+    if "ext" in full:
+        v = {**v, "ext": full["ext"]}
     return dict(values=v, dims=out, ints=chosen, photos=[p.pose_full() for p in photos], rate=dict(before=before, pose=pose_only, after=after))
 
 
