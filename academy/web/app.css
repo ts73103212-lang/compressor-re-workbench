@@ -1,6 +1,6 @@
 /* KOBELCO Quality ACADEMY。色: 夕暮れの工場の青緑を主に、灯（黄）は学びの進み、朱は検印だけに使う */
 :root{color-scheme:light;--ink:#12303a;--sub:#4b6670;--teal:#0f6073;--teal2:#0a4857;--pale:#e8f1f1;--pale2:#d3e3e4;--line:#c9d8da;--shu:#c5341f;--shu2:#fdeeeb;--lamp:#ffcf70;--lamp2:#fff4db;--haz:#f4c21f;--bg:#fff;--nav:64px;--safe:env(safe-area-inset-bottom,0px);--r:10px}
-*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+*,::before,::after{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html{height:100%;font-size:16px;-webkit-text-size-adjust:100%}html.big{font-size:18.5px}
 body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:"Meiryo UI",Meiryo,"Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif;line-height:1.62;overflow:hidden;overscroll-behavior:none;font-feature-settings:"palt" 0;line-break:strict;overflow-wrap:anywhere}
 button,input,textarea{font:inherit;color:inherit;letter-spacing:inherit}button{cursor:pointer;touch-action:manipulation}

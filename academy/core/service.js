@@ -80,7 +80,7 @@ export function createService({ content: C, store, now = Date.now, id, hash, sha
 
   // ---- 公開する機能。a=入力、x={ u: 利用者, ip } ----
   const open = {
-    info: () => ({ demo: cfg.demo, subjects: C.subjects }),
+    info: () => ({ demo: cfg.demo, trial: !!cfg.trial, subjects: C.subjects }),
     async register(a, x) {
       const emp = empOf(a.emp), name = nameOf(a.name), pw = String(a.pw ?? ''); block('r' + x.ip); check(emp, name);
       if (!cfg.entryCode || String(a.code ?? '').normalize('NFKC').trim() !== cfg.entryCode) { miss('r' + x.ip); no('入館パスワードが違います。社内の案内を確認してください', 403); }

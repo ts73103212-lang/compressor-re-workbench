@@ -47,6 +47,7 @@ function gate(mode) {
     ${reg ? html`<p class="regname"><span>登録名</span><b id="rn">—</b></p><label><span>入館パスワード <small>社内の案内にあります</small></span><input name="code" type="password" autocomplete="off"></label><label><span>自分のパスワード <small>8 文字以上で、新しく決める</small></span><input name="pw" type="password" autocomplete="new-password"></label>` : html`<label><span>パスワード</span><input name="pw" type="password" autocomplete="current-password"></label>`}
     <p class="err" role="alert"></p><button class="btn main">${reg ? '登録して入る' : '入る'}</button>
     ${app.info?.demo && !reg ? html`<button type="button" class="btn quiet" data-a="demo">体験用の社員（900001 灘）で入る</button>` : ''}
+    ${app.info?.trial ? html`<p class="sub"><b>1 ファイル体験版</b>：記録は、この端末の中だけに残ります。ほかの人の点は届きません。新規登録の入館パスワードは <b>hinode-2026</b>。ふだん使うパスワードは入れないでください。</p>` : ''}
     <p class="sub">神戸製鋼所の社員専用です。成績や弱点は、本人だけに表示します。順位で公開するのは、上位 10 人の苗字と点だけです。</p></form></div>`);
   const f = $('form', main), rn = () => { const e = $('#rn', main); if (e) e.textContent = f.emp.value.trim() || f.name.value.trim() ? `${f.emp.value.trim()} ${f.elements.name.value.trim()}` : '—'; };
   main.oninput = () => { if (reg) { const e = $('#rn', main); e.textContent = `${f.emp.value.trim()} ${f.elements.name.value.trim()}`.trim() || '—'; } $('.err', main).textContent = ''; }; rn();

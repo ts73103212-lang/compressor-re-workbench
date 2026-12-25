@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { randomInt } from 'node:crypto';
 import { loadContent } from './load.js';
 import { openDb } from './db.js';
-import { createApp } from './app.js';
-import { seedDemo, DEMO_CODE, DEMO_PW, DEMO_USERS } from './seed.js';
+import { createApp, crypto } from './app.js';
+import { seedDemo, DEMO_CODE, DEMO_PW, DEMO_USERS } from '../core/demo.js';
 
 const arg = n => { const i = process.argv.indexOf('--' + n); return i < 0 ? undefined : process.argv[i + 1]?.startsWith('--') || process.argv[i + 1] === undefined ? true : process.argv[i + 1]; }, E = process.env;
 const demo = !!arg('demo'), port = Number(arg('port') || E.ACADEMY_PORT || 8700), host = arg('lan') ? '0.0.0.0' : E.ACADEMY_HOST || '127.0.0.1';
@@ -17,7 +17,7 @@ if (demo) entryCode = DEMO_CODE; else if (!entryCode) { if (existsSync(cf)) entr
 const rf = join(dir, 'roster.csv'), roster = !demo && existsSync(rf) ? new Map(readFileSync(rf, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/).map(l => l.split(',').map(x => x.normalize('NFKC').trim())).filter(l => l[0] && l[1])) : null;
 const tls = E.ACADEMY_TLS_KEY && E.ACADEMY_TLS_CERT ? { key: readFileSync(E.ACADEMY_TLS_KEY), cert: readFileSync(E.ACADEMY_TLS_CERT) } : null;
 const content = await loadContent(), store = openDb(join(dir, 'academy.db')); store.tidy(); setInterval(() => store.tidy(), 6 * 3600e3).unref();
-if (demo) await seedDemo(store);
+if (demo) await seedDemo(store, crypto);
 const { server } = createApp({ content, store, tls, dev: !!arg('dev'), trustProxy: E.ACADEMY_TRUST_PROXY === '1', config: { demo, entryCode, roster, rankDaily: E.ACADEMY_RANK_DAILY === '1' } });
 server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `ポート ${port} は使用中です。--port で別の番号を指定してください` : e.message); process.exit(1); });
 server.listen(port, host, () => {

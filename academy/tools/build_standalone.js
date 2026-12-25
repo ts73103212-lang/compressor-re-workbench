@@ -1,0 +1,15 @@
+// 1 ファイル体験版を作る: node tools/build_standalone.js [出力先]
+// 画面・教材・3D・採点のすべてを 1 つの HTML に入れる。esbuild は npx で固定版を使い、アプリ本体の依存には加えない
+import { execFileSync } from 'node:child_process'; import { mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync, mkdirSync } from 'node:fs'; import { dirname, join, resolve } from 'node:path'; import { fileURLToPath } from 'node:url';
+const R = fileURLToPath(new URL('..', import.meta.url)), out = resolve(process.argv[2] || join(R, 'dist', 'KOBELCO-Quality-ACADEMY-体験版.html')), T = mkdtempSync(join(R, '.build-')), P = f => JSON.stringify(join(R, f));
+try {
+  const ls = d => readdirSync(join(R, 'content', d)).filter(f => f.endsWith('.js')).sort().map(f => `content/${d}/${f}`), G = { lessons: ls('lessons'), questions: ls('questions'), cases: ls('cases') }; let n = 0, imp = '', use = '';
+  for (const [k, l] of Object.entries(G)) { const v = l.map(f => { const x = `m${n++}`; imp += `import ${x} from ${P(f)};\n`; return x; }); use += `${k}: [${v}]${k === 'cases' ? '' : '.flat()'}, `; }
+  writeFileSync(join(T, 'content.js'), `${imp}import subjects from ${P('content/subjects.js')};\nimport traps from ${P('content/traps.js')};\nimport { makeContent } from ${P('core/content.js')};\nexport default makeContent({ subjects, traps, ${use} });\n`);
+  const models = Object.fromEntries(readdirSync(join(R, 'web/models')).filter(f => f.endsWith('.bin')).map(f => [f.slice(0, -4), readFileSync(join(R, 'web/models', f)).toString('base64')]));
+  writeFileSync(join(T, 'entry.js'), `import ${P('tools/standalone_local.js')};\nimport ${P('web/js/main.js')};\n`);
+  execFileSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['--yes', 'esbuild@0.28.2', join(T, 'entry.js'), '--bundle', '--format=iife', '--minify', '--charset=utf8', '--target=es2022', '--legal-comments=inline', `--alias:virtual:content=${join(T, 'content.js')}`, `--outfile=${join(T, 'o.js')}`], { stdio: ['ignore', 'ignore', 'inherit'], shell: process.platform === 'win32' });
+  const safe = s => s.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--'), js = safe(readFileSync(join(T, 'o.js'), 'utf8')), css = readFileSync(join(R, 'web/app.css'), 'utf8'), ico = `data:image/svg+xml;base64,${readFileSync(join(R, 'web/icon.svg')).toString('base64')}`, lic = readFileSync(join(R, 'web/vendor/THREE_LICENSE'), 'utf8').replace(/--/g, '- -');
+  let h = readFileSync(join(R, 'web/index.html'), 'utf8').replace(/<link rel="(manifest|apple-touch-icon)"[^>]*>\n/g, '').replace(/href="\/icon\.svg"/, () => `href="${ico}"`).replace(/<link rel="stylesheet"[^>]*>/, () => `<style>${css}</style>`).replace(/<script type="module"[^>]*><\/script>/, () => `<!-- three.js\n${lic}-->\n<script>globalThis.KQA_MODELS=${JSON.stringify(models)}</script>\n<script>${js}</script>`).replace('</title>', '（体験版）</title>');
+  if (/(src|href)="\//.test(h.slice(0, h.indexOf('<style>')))) throw Error('外のファイルへの参照が残っています'); mkdirSync(dirname(out), { recursive: true }); writeFileSync(out, h); console.log(`${out}  ${(h.length / 1048576).toFixed(1)} MB`);
+} finally { rmSync(T, { recursive: true, force: true }); }

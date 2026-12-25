@@ -1,11 +1,10 @@
 // 社内デモ用の架空データ。実在の社員・製品とは関係ない
-import { crypto } from './app.js';
-import { rng } from '../core/rng.js';
-import { weekKey, DAY } from '../core/time.js';
+import { rng } from './rng.js';
+import { weekKey, DAY } from './time.js';
 export const DEMO_CODE = 'hinode-2026', DEMO_PW = 'academy-demo';
 export const DEMO_USERS = [['900001', '灘'], ['900002', '須磨'], ['900003', '垂水']];
 const NAMES = ['明石', '加古', '高砂', '播磨', '淡路', '舞子', '塩屋', '長田', '岡本', '住吉', '御影', '石屋', '六甲', '摩耶', '王子', '春日', '花隈', '湊川', '夢野', '北野', '生田', '布引', '東灘', '西代'];
-export async function seedDemo(store) {
+export async function seedDemo(store, crypto) {
   if (store.getUserByEmp(DEMO_USERS[0][0])) return;
   const t = Date.now(), mk = async (emp, name, pw) => { const salt = crypto.id(16); return store.addUser({ emp, name, salt, hash: await crypto.hash(pw, salt), at: t }); };
   for (const [e, n] of DEMO_USERS) await mk(e, n, DEMO_PW);

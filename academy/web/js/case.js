@@ -3,7 +3,7 @@ import { html, raw, put, $, $$, on, api, run, ask, toast, src, sheet, closeSheet
 import { face, scene, stamp, today } from './art.js';
 import { ic, F, wanted, gain, fore, LV, KIND } from './bits.js';
 import { viewer } from './view3d.js';
-import { go } from './main.js';
+import { app, go } from './main.js';
 import { begin } from './screens.js';
 
 const KI = { doc: 'doc', meas: 'gauge', look: 'eye', mark: 'eye', scene: 'eye', talk: 'talk', ask: 'talk', cross: 'check', tool: 'gauge', event: 'talk' }, HOW = { open: '開いた聞き方', fact: '事実を聞く', closed: 'はい・いいえで聞く', lead: '答えを誘う聞き方', accuse: '決めつける聞き方' };
@@ -78,7 +78,7 @@ export async function play(m, [id], ok) {
     if (!v.looked) { drop3(); put(E.in, html`<h2>現品の外観を見る</h2><p>3D の現品を、回して、近づいて、光の向きを変えて調べます。浅いきずは、光を斜めに当てないと見えません。</p><button class="btn main" data-a="look">外観を見る（${v.lookCost} 分）</button>`); return; }
     if (three_ !== 'look') {
       drop3(); three_ = 'look'; put(E.in, html`<div class="v3d"><p class="tip">なぞって回す・2 本指で近づく・怪しい所を押す</p><div class="z"><button data-a="zi" aria-label="近づく">＋</button><button data-a="zo" aria-label="離れる">−</button><button data-a="zr" aria-label="全体に戻す">↺</button></div></div><label class="torch"><b>${ic('light')}光の向き</b><input type="range" min="-100" max="100" value="${light * 100}" data-light aria-label="光の向き。中央が正面、端が斜め"><span class="t"><span>斜め</span><span>正面</span><span>斜め</span></span></label><div id="mk" class="col"></div>`);
-      const host = $('.v3d', E.in); viewer(host, v.model, { marks: v.marks, onMark, onMiss: () => {} }).then(x => { if (three_ !== 'look' || !x) { x?.dispose(); return; } three = x; x.setLight(light); window.__v = x; }).catch(e => { console.error(e); if (!host.isConnected) return; three_ = 'flat'; put(host, html`<div class="in" style="padding:14px;overflow:auto;height:100%"><p>この端末では 3D を表示できません。気になる所を、名前で選んでください。</p>${v.marks.map((k, i) => html`<button class="btn small" data-a="flat" data-id="${k.id}">気になる所 ${i + 1}${k.done ? '（確認済み）' : ''}</button>`)}</div>`); });
+      const host = $('.v3d', E.in); viewer(host, v.model, { marks: v.marks, onMark, onMiss: () => {} }).then(x => { if (three_ !== 'look' || !x) { x?.dispose(); return; } three = x; x.setLight(light); if (app.info?.demo) window.__v = x; }).catch(e => { console.error(e); if (!host.isConnected) return; three_ = 'flat'; put(host, html`<div class="in" style="padding:14px;overflow:auto;height:100%"><p>この端末では 3D を表示できません。気になる所を、名前で選んでください。</p>${v.marks.map((k, i) => html`<button class="btn small" data-a="flat" data-id="${k.id}">気になる所 ${i + 1}${k.done ? '（確認済み）' : ''}</button>`)}</div>`); });
     }
     const d = v.marks.filter(x => x.done); put($('#mk', E.in), d.length ? d.map(k => html`<section class="fact"><h3>見立て：${k.done.g}</h3><p>${k.done.t}</p>${pinB(k.done.ev)}</section>`) : html`<p class="sub">怪しい所を見つけたら、押して見立てます。</p>`);
   }
