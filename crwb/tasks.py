@@ -265,7 +265,7 @@ def _bbox(t, v, M):
 # ---- 配置検討 ----
 def slim(p):
     """配置の計算に要る項目だけ"""
-    return {k: p[k] for k in ("unit", "extra", "off", "values", "unlocked", "materials", "op")}
+    return {k: p[k] for k in ("unit", "extra", "off", "values", "unlocked", "materials", "op", "layout") if k in p}
 
 
 def layout_plan(p, lay):

@@ -17,9 +17,10 @@ def solved(p, lay=None):
 
 def check(p, lay, clash="exact", prog=lambda f, s: None):
     """配置案 1 つの判定"""
-    ref0, V0 = solved(p)
+    from .added import before
+    ref0, V0 = solved(before(p))
     ref, V = solved(p, lay)
-    return checks.evaluate(ref, V, p["op"], p["materials"], ref0, V0, clash, prog)
+    return checks.evaluate(ref, V, p["op"], p["materials"], ref0, V0, clash, prog, lay and lay.get("cond"))
 
 
 def over(q):
@@ -68,10 +69,13 @@ def _key(lay):
 def run(progress, pool, p, lay, move=None, reach=300, turn=True, keep=4):
     """今の案から始めて、機器の位置を 1 つずつ → 組合せ → 重なりをほどく・支持の追加 の順に試す。
     制御盤は性能や応力に影響しないので、重なった時にだけずらす"""
-    base = {"mv": {}, "sp": [], "fx": {}} | copy.deepcopy({k: v for k, v in (lay or {}).items() if k != "rt"})
+    base = {"mv": {}, "sp": [], "fx": {}} | copy.deepcopy({k: v for k, v in (lay or {}).items() if k not in ("rt", "fo", "at")})
     U = get_unit(p["unit"])
-    names, ty = {q[0]: q[2] for q in U.parts}, {q[0]: q[1] for q in U.parts}     # 立形の容器は回しても変わらない
-    move = [i for i in (move or [i for i in U.base.movable]) if i in U.base.movable]
+    from .added import movable
+    ex = [q for q in movable(p["extra"]) if q[3]]
+    ok = [*U.base.movable, *(q[0] for q in ex)]                          # 初めは標準の機器だけを動かす。追加した機器は指定した時だけ
+    names, ty = {q[0]: q[2] for q in [*U.parts, *ex]}, {q[0]: q[1] for q in [*U.parts, *ex]}     # 立形の容器は回しても変わらない
+    move = [i for i in (move or [i for i in U.base.movable]) if i in ok]
     push, move = move, [i for i in move if i != "panel"] or move
     done, n = {}, [0, 1]
 

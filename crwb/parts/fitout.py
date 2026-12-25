@@ -61,13 +61,14 @@ class Fit:
                 best = (e, q)
         return best[1]
 
-    def supports(s, L, zt):
-        """配置案で追加する支持。L: [[配管, 位置 0〜1], ...]。水平部にだけ付く"""
+    def supports(s, L, zt, ex={}):
+        """配置案で追加する支持。L: [[配管, 位置 0〜1], ...]。水平部にだけ付く。
+        ex: 追加した配管 {iid: (名称, 呼び径, 点列)}。部品の一覧と数が変わらないよう、付けられない所でも省かない（配置案を作る時に除く）"""
         W = s.V["base"]
         for k, (i, t) in enumerate(L):
-            if i not in s.path:
+            if i not in s.path and i not in ex:
                 continue
-            P = [A(p, float) for p in s.path[i]]
+            P = [A(p, float) for p in (ex[i][2] if i in ex else s.path[i])]
             ln = [np.linalg.norm(b - a) for a, b in zip(P, P[1:])]
             r = min(max(float(t), 0), 1) * sum(ln)
             for a, b, l in zip(P, P[1:], ln):
@@ -81,6 +82,11 @@ class Fit:
                 q = [a + u * t for t in sorted(np.arange(40, l - 40, 10), key=lambda t: abs(t - r)) if abs(t - r) <= 260]
                 c = next((x for x in q if not edge(x)), c)
             z = zt if abs(c[0]) <= W["L"] / 2 and abs(c[1]) <= W["W"] / 2 else 0.0
+            if i in ex:
+                s.sup += 1
+                h = A((u[0], u[1], 0)) if abs(u[2]) < .99 else A(X, float)
+                s.add(f"sp_{k + 1}_{i}", "support", f"追加サポート {k + 1}（{ex[i][0]}）", (tp(c), Z, tp(h / np.linalg.norm(h))), {}, on=(i,), dn=ex[i][1], H=round(min(max(float(c[2] - z), 60), 4000), 1))
+                continue
             if abs(u[2]) > .1 or not 60 <= c[2] - z <= 4000:
                 continue
             dn = next((q[4]["dn"] for q in s.items if q[0] == i), None) or s.V[i]["dn"]

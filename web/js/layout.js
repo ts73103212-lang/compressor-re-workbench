@@ -6,8 +6,8 @@ const CL = { ng: '#d2342a', warn: '#e39a1b', na: '#7d6bb0', ok: '#2e9e5b' }, RK 
 let D = null, pid = null, tab = 'move', C = null, cur = null, hist = [], sending = null, drag = null, off = null, opts = null, step = 10, grab = true, bend = false, showOk = false, seeTest = null, tests = null, assume = {}, sMove = null, reach = 300, turn = true;
 
 const V = () => C?.V, vp = i => D?.view.parts.find(q => q.iid === i), nm = i => vp(i)?.name || S.p.parts.find(q => q.iid === i)?.name || i;
-const mvOf = i => D.lay.mv[i] || [0, 0, 0, 0], isMv = i => D?.movable.some(m => m.iid === i), isLine = i => !!D?.lines.includes(i);
-const payload = () => structuredClone({ mv: D.lay.mv, sp: D.lay.sp, fx: D.lay.fx });
+const mvOf = i => D.lay.mv[i] || [0, 0, 0, 0], mvb = i => D?.movable.find(m => m.iid === i), isMv = i => { const m = mvb(i); return !!m && (!m.extra || m.main || i === S.sel); }, isLine = i => !!D?.lines.includes(i);
+const payload = () => structuredClone({ mv: D.lay.mv, sp: D.lay.sp, fx: D.lay.fx, cond: D.lay.cond || {} });
 const sg = v => `${v > 0 ? '+' : ''}${num(v, 1)}`;
 const paint = () => S.step === 'layout' && C?.render();
 
@@ -21,10 +21,11 @@ function marks() {
   const w = V(); if (!w || !D) return; const c = D.check && !D.check.stale ? D.check : null, on = tab === 'check' && c, pt = [], ln = [], tint = {};
   if (on) { for (const [i, s] of Object.entries(c.tint)) tint[i] = CL[s]; let n = 0; for (const q of c.items) if (q.state !== 'ok') { n++; if (q.pos) pt.push({ p: q.pos, text: String(n), color: cur === q.id ? '#0b3d91' : CL[q.state] }); } }
   if (on && bend) { const m = Math.max(...c.shape.flatMap(q => q.u.map(u => Math.hypot(...u))), 1e-9), k = Math.min(60 / m, 2000); for (const q of c.shape) ln.push({ pts: q.P.map((a, j) => a.map((x, i) => x + q.u[j][i] * k)), color: '#7a2fd0', r: 9 }); bend = { k, m }; }
-  if (tab === 'move') { for (const m of D.movable) if (m.iid !== S.sel) tint[m.iid] = '#6fa3dc'; for (const [i, t] of D.lay.sp) { const p = at(i, t); if (p) pt.push({ p, text: '支', color: '#17683a' }); } }
+  if (tab === 'move') { for (const m of D.movable) if (m.iid !== S.sel && (!m.extra || m.main)) tint[m.iid] = '#6fa3dc'; for (const [i, t] of D.lay.sp) { const p = at(i, t); if (p) pt.push({ p, text: '支', color: '#17683a' }); } }
   w.overlay('lay', { tint, points: pt, lines: ln });
 }
-const pathOf = i => D.view.V[i]?.path || null;
+// 経路点（ユニット座標）。取付先のある追加部品は、部品座標で持っている
+const pathOf = i => { const L = D.view.V[i]?.path, M = vp(i)?.matrix; return Array.isArray(L) ? L.map(q => [0, 1, 2].map(j => M[j] * q[0] + M[4 + j] * q[1] + M[8 + j] * q[2] + M[12 + j])) : null; };
 function at(i, t) { const L = pathOf(i); if (!L) return null; const d = L.slice(1).map((q, k) => Math.hypot(...q.map((x, j) => x - L[k][j]))); let s = t * d.reduce((a, b) => a + b, 0); for (let k = 0; k < d.length; k++) { if (s <= d[k] || k === d.length - 1) return L[k].map((x, j) => x + (L[k + 1][j] - x) * Math.min(s / (d[k] || 1), 1)); s -= d[k]; } }
 
 /* 案を変えて配管を引き直す。続けて操作した時は前の処理が終わってから送る */
@@ -37,8 +38,8 @@ async function plan(f, o = {}) {
 let rt = 0; function recheck() { clearTimeout(rt); if (auto()) rt = setTimeout(() => S.step === 'layout' && !busy('layout_check') && check(), 700); }
 const auto = () => localStorage.getItem('layauto') === '1';
 const check = () => job(() => api(P('/layout/check'), { method: 'POST' }), async () => { await load(); if (D?.check?.stale && auto()) recheck(); }, '配置の検証');
-const undo = async () => { const b = hist.pop(); if (b) await plan(q => { q.mv = b.mv; q.sp = b.sp; q.fx = b.fx; }, { back: true }); };
-function hint() { C?.hint(tab !== 'move' ? '' : grab ? '青い機器は、つかんで動かせます（Shift を押しながらで上下）。配管は、クリックで選んでから途中の区間をつかみます' : '「つかんで動かす」が切れています'); }
+const undo = async () => { const b = hist.pop(); if (b) await plan(q => { q.mv = b.mv; q.sp = b.sp; q.fx = b.fx; q.cond = b.cond; }, { back: true }); };
+function hint() { C?.hint(tab !== 'move' ? '' : grab ? '青い機器は、つかんで動かせます（Shift を押しながらで上下）。配管と追加した付属品は、クリックで選んでからつかみます' : '「つかんで動かす」が切れています'); }
 
 // ---------------- 3D でつかんで動かす ----------------
 const UX = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(a => new THREE.Vector3(...a)), snap = x => Math.round(x / step) * step;
@@ -91,11 +92,14 @@ async function adopt(e) {
 }
 function moveTab() {
   const F = (i, k) => h('input', { 'data-k': `lay.${i}.${k}`, inputmode: 'decimal', value: String(mvOf(i)[k]), 'aria-label': `${nm(i)} ${'XYZ'[k]} の移動量`, onfocus: e => e.target.select(), onkeydown: e => { if (e.key === 'Enter') e.target.blur(); }, onchange: e => { const v = e.target.value.trim(); if (v === '' || !Number.isFinite(+v)) { e.target.classList.add('err'); toast('移動量は数値で入力してください', 'ng'); return; } plan(b => { const m = [...(b.mv[i] || [0, 0, 0, 0])]; m[k] = +v; b.mv[i] = m; }).then(ok => ok || paint()); } });
-  return [h('div.card', null, h('h3', null, '機器の位置', h('span.mut.small', null, '標準の位置からの移動量 mm')),
-    D.movable.map(m => h('div', { style: { padding: '6px 0', borderTop: '1px solid var(--line2)', background: S.sel === m.iid ? 'var(--sel)' : '' } }, h('div.row', null, h('button.btn.link', { onclick: () => C.select(m.iid) }, m.name), h('span.sp'), m.turn && btn('↻ 90°', () => plan(b => { const q = [...(b.mv[m.iid] || [0, 0, 0, 0])]; q[3] = (q[3] + 90) % 360; b.mv[m.iid] = q; }), { cls: 'sm', title: '上から見て 90° 回します', 'aria-label': `${m.name} を 90° 回す` }), m.turn && h('span.small.mut', null, `${mvOf(m.iid)[3]}°`), btn('戻す', () => plan(b => { delete b.mv[m.iid]; }), { cls: 'sm', disabled: !D.lay.mv[m.iid], 'aria-label': `${m.name} を標準の位置へ戻す` })),
-      h('div.xyz', { style: { marginTop: '4px' } }, [0, 1, 2].map(k => h('label', null, 'XYZ'[k], F(m.iid, k)))))),
+  const mrow = m => h('div', { style: { padding: '6px 0', borderTop: '1px solid var(--line2)', background: S.sel === m.iid ? 'var(--sel)' : '' } }, h('div.row', null, h('button.btn.link', { onclick: () => C.select(m.iid) }, m.name), h('span.sp'), m.turn && btn('↻ 90°', () => plan(b => { const q = [...(b.mv[m.iid] || [0, 0, 0, 0])]; q[3] = (q[3] + 90) % 360; b.mv[m.iid] = q; }), { cls: 'sm', title: '上から見て 90° 回します', 'aria-label': `${m.name} を 90° 回す` }), m.turn && h('span.small.mut', null, `${mvOf(m.iid)[3]}°`), btn('戻す', () => plan(b => { delete b.mv[m.iid]; }), { cls: 'sm', disabled: !D.lay.mv[m.iid], 'aria-label': `${m.name} を元の位置へ戻す` })),
+      m.on ? h('div.small.mut', null, `取付先「${nm(m.on)}」と一緒に動きます`) : null, h('div.xyz', { style: { marginTop: '4px' } }, [0, 1, 2].map(k => h('label', null, 'XYZ'[k], F(m.iid, k)))));
+  const ex = D.movable.filter(m => m.extra), sub = ex.filter(m => !m.main);                  // 付属品（弁・計器など）は数が多くなるので、たたんでおく
+  return [h('div.card', null, h('h3', null, '機器の位置', h('span.mut.small', null, '標準の位置からの移動量 mm')), D.movable.filter(m => !m.extra).map(mrow),
     h('label.row.small', { style: { marginTop: '6px' } }, '3D で動かす時の刻み', h('select', { onchange: e => { step = +e.target.value; } }, [1, 5, 10, 50, 100].map(x => h('option', { value: x, selected: x === step }, `${x} mm`)))),
-    h('p.small.mut', null, '圧縮機本体と電動機は軸のつながりで位置が決まるため、動かせません。')), pipe(), logs()];
+    h('p.small.mut', null, '圧縮機本体と電動機は軸のつながりで位置が決まるため、動かせません。')),
+    ex.length ? h('div.card', { 'data-added': 1 }, h('h3', null, '追加した機器の位置', h('span.mut.small', null, '今の設計の位置からの移動量 mm')), ex.filter(m => m.main).map(mrow), sub.length ? h('details', { open: sub.some(m => m.iid === S.sel) }, h('summary', null, `追加した付属品 ${sub.length} 点`), sub.map(mrow)) : null,
+      h('p.small.mut', { style: { marginTop: '6px' } }, 'つながった弁やガスケットは一緒に動き、配管（自由経路）は端を合わせて引き直します。採用すると「モデル」の位置に書き込み、移動量は 0 に戻ります。')) : null, pipe(), logs()];
 }
 function pipe() {
   const i = isLine(S.sel) ? S.sel : null, sp = D.lay.sp.map((q, k) => [q, k]);
@@ -114,15 +118,25 @@ function focus(q) {
   if (q.iid) S.sel = q.iid; w?.style(); marks(); paint();
 }
 const item = (q, n) => h('div', { 'data-item': q.id, style: { borderTop: '1px solid var(--line2)', padding: '7px 4px', background: cur === q.id ? 'var(--sel)' : '' } }, h('div.row', null, n && h('span.tag', null, n), stag(q.state), h('button.btn.link', { style: { textAlign: 'left', whiteSpace: 'normal', fontWeight: 600 }, title: '3D でこの場所へ寄ります', onclick: () => focus(q) }, q.name)), h('div.small', null, q.why), q.fix ? h('div.note', null, h('b', null, 'どうするか: '), q.fix, q.act?.sp ? [' ', btn('ここに支持を足す', () => plan(b => { b.sp.push(q.act.sp); }), { cls: 'sm' })] : q.act?.mv ? [' ', btn('この分だけ動かす', () => plan(b => { const m = [...(b.mv[q.act.mv[0]] || [0, 0, 0, 0])]; q.act.mv.slice(1).forEach((x, k) => { m[k] += x; }); b.mv[q.act.mv[0]] = m; }), { cls: 'sm' })] : null) : null);
+// 検証の条件。初めの値のままなら、何も加えない
+function condBox() {
+  const cv = D.lay.cond || {}, set = (k, v) => plan(b => { if (v === '') delete b.cond[k]; else b.cond[k] = +v; }).then(ok => ok || paint()), on = k => +(cv[k] ?? D.cond.find(q => q.key === k).val) === 1;
+  const chk = (k, t) => h('label.chk', null, h('input', { type: 'checkbox', 'data-k': 'cd.' + k, checked: on(k), onchange: e => set(k, e.target.checked ? 1 : '') }), t);
+  const fld = q => h('label.dim.nw', null, h('span', null, q.name), h('input', { 'data-k': 'cd.' + q.key, inputmode: 'decimal', placeholder: String(q.val), value: cv[q.key] ?? '', onchange: e => { const v = e.target.value.trim(); if (v !== '' && !Number.isFinite(+v)) { e.target.classList.add('err'); toast('数値を入力してください', 'ng'); return; } set(q.key, v); } }), h('span.u', null, q.unit));
+  const F = L => h('div.dims', null, D.cond.filter(q => L.includes(q.key)).map(fld));
+  return h('details.card', { open: Object.keys(cv).length > 0, 'data-cond': 1 }, h('summary', null, '検証の条件（重さ・支持）'), h('p.small.mut', null, '初めは保温を入れず、支持は U ボルトで上下とも止まるとして計算します。空欄は薄い字の値（仮定値）を使います。'),
+    chk('ins', '保温の重さを入れる'), on('ins') ? F(['t', 'rho', 'clad', 'tmin']) : null, F(['lvl']), chk('sup', '支持は載せるだけ（浮き上がりと摩擦を考える）'), on('sup') ? F(['mu']) : null);
+}
 function checkTab() {
   const c = D.check, b = busy('layout_check'), run1 = h('div.row', null, btn(b ? '検証しています…' : 'この案を検証', check, { cls: 'pri', disabled: b }), h('label.chk.small', null, h('input', { type: 'checkbox', checked: auto(), onchange: e => { localStorage.setItem('layauto', e.target.checked ? '1' : '0'); if (e.target.checked) recheck(); } }), '動かすたびに自動で検証'));
   const intro = h('p.small.mut', null, '配管のつながり、重なり、保守の空間、支持の間隔、応力、ノズルにかかる力、振動、脈動、圧力損失、重心を調べます。');
-  if (!c) return h('div.card', null, h('h3', null, '検証'), run1, intro);
+  if (!c) return [h('div.card', null, h('h3', null, '検証'), run1, intro), condBox()];
   let n = 0; const no = {}; for (const q of c.items) if (q.state !== 'ok') no[q.id] = ++n; const G = c.groups.map(g => [g, c.items.filter(q => q.group === g)]).filter(g => g[1].length), pf = c.perf, sum = L => ['ng', 'warn', 'na', 'ok'].find(s => L.some(q => q.state === s));
   return [h('div.card', null, h('h3', null, '検証', cnt(c.count)), c.stale && h('div.note.warn', null, '案か設計を変える前の結果です。検証し直してください。'), run1,
-    h('div.kpis', { style: { margin: '10px 0 4px' } }, [['配管の延長', num(c.length, 2), 'm'], ['圧力損失で減る風量', num(-pf.dm * 100, 1), '%'], ['軸動力', num(pf.P, 1), 'kW'], c.cog && ['総質量', num(c.cog.m, 0), 'kg']].filter(Boolean).map(([t, v, u]) => h('div.kpi', null, h('span', null, t), h('b', null, v, h('small', null, u))))),
+    h('div.kpis', { style: { margin: '10px 0 4px' } }, [['配管の延長', num(c.length, 2), 'm'], ['圧力損失で減る風量', num(-pf.dm * 100, 1), '%'], ['軸動力', num(pf.P, 1), 'kW'], c.cog && [c.cog.run ? '質量（空）' : '総質量', num(c.cog.m, 0), 'kg'], c.cog?.run && ['質量（運転時）', num(c.cog.run.m, 0), 'kg']].filter(Boolean).map(([t, v, u]) => h('div.kpi', null, h('span', null, t), h('b', null, v, h('small', null, u))))),
     h('label.chk.small', null, h('input', { type: 'checkbox', checked: !!bend, onchange: e => { bend = e.target.checked; marks(); paint(); } }), '運転中の配管の変形を誇張して表示'), bend?.k ? h('span.small.mut', null, `（最大 ${num(bend.m, 2)} mm を ${num(bend.k, 0)} 倍）`) : null),
-  G.map(([g, L]) => { const bad = L.filter(q => q.state !== 'ok').sort((a, b) => RK[b.state] - RK[a.state]), ok = L.filter(q => q.state === 'ok'); return h('div.card', null, h('h3', null, g, stag(sum(L))), bad.map(q => item(q, no[q.id])), ok.length ? h('details', { open: showOk }, h('summary', { onclick: () => { showOk = !showOk; } }, `適合 ${ok.length} 件の内訳`), ok.map(q => item(q))) : null); }),
+  condBox(), G.map(([g, L]) => { const bad = L.filter(q => q.state !== 'ok').sort((a, b) => RK[b.state] - RK[a.state]), ok = L.filter(q => q.state === 'ok'); return h('div.card', null, h('h3', null, g, stag(sum(L))), bad.map(q => item(q, no[q.id])), ok.length ? h('details', { open: showOk }, h('summary', { onclick: () => { showOk = !showOk; } }, `適合 ${ok.length} 件の内訳`), ok.map(q => item(q))) : null); }),
+  c.cog?.items?.length ? h('details.card', null, h('summary', null, '内容物と保温の質量'), table(['部品', '種類', '>質量 kg', '備考'], c.cog.items.slice(0, 16).map(q => [nm(q.iid), q.what, num(q.m, 1), q.note || '']))) : null,
   pf.drops?.length ? h('details.card', null, h('summary', null, '圧力損失の内訳'), table(['区間', '>段', '>損失 kPa'], pf.legs.map(q => [q.leg, q.stage, num(q.dp, 2)])), table(['部品', '区間', '>流速 m/s', '>損失 kPa'], [...pf.drops].sort((a, b) => b.dp - a.dp).slice(0, 14).map(q => [nm(q.iid) + (q.part ? `（口 ${q.part}）` : ''), q.leg, num(q.v, 1), num(q.dp, 2)]))) : null,
   h('p.small.mut', null, '「判定できない」は、計算に必要な情報が無い項目です。問題がないという意味ではありません。')];
 }
@@ -145,10 +159,10 @@ function cmp(L, act) {
     b?.worst?.length ? h('div.small', { style: { color: 'var(--ng)' } }, '不適合: ' + b.worst.join('、')) : null,
     q.tests?.length ? h('details.small', null, h('summary', null, '模擬運転: ' + ['ng', 'warn', 'na', 'ok'].map(k => [k, q.tests.filter(t => t.state === k).length]).filter(x => x[1]).map(([k, n]) => `${STN[k]} ${n}`).join('、')), h('div.row', null, q.tests.map(t => h('span', null, t.name, ' ', stag(t.state))))) : null); });
 }
-const use = (lay, m) => plan(b => { b.mv = lay.mv; b.sp = lay.sp; b.fx = lay.fx || {}; }).then(ok => ok && toast(m, 'ok'));
+const use = (lay, m) => plan(b => { b.mv = lay.mv; b.sp = lay.sp; b.fx = lay.fx || {}; b.cond = lay.cond || {}; }).then(ok => ok && toast(m, 'ok'));
 function searchTab() {
-  const b = busy('layout_search'), R = D.search; sMove ||= D.movable.map(m => m.iid);
-  return [h('div.card', null, h('h3', null, '良い配置を探す'), h('p.small.mut', null, '機器を少しずつ動かした案を数十個作り、同じ検証にかけて比べます。今の案が出発点です。1〜3 分かかります。'), h('div.row', { style: { margin: '7px 0' } }, '動かしてよい機器', D.movable.map(m => h('label.chk', null, h('input', { type: 'checkbox', checked: sMove.includes(m.iid), onchange: e => { sMove = sMove.filter(i => i !== m.iid).concat(e.target.checked ? [m.iid] : []); paint(); } }), m.name + (m.iid === 'panel' ? '（重なった時だけ）' : '')))),
+  const b = busy('layout_search'), R = D.search; const can = D.movable.filter(m => !m.extra || m.main); sMove ||= can.filter(m => !m.extra).map(m => m.iid);
+  return [h('div.card', null, h('h3', null, '良い配置を探す'), h('p.small.mut', null, '機器を少しずつ動かした案を数十個作り、同じ検証にかけて比べます。今の案が出発点です。1〜3 分かかります。'), h('div.row', { style: { margin: '7px 0' } }, '動かしてよい機器', can.map(m => h('label.chk', null, h('input', { type: 'checkbox', checked: sMove.includes(m.iid), onchange: e => { sMove = sMove.filter(i => i !== m.iid).concat(e.target.checked ? [m.iid] : []); paint(); } }), m.name + (m.iid === 'panel' ? '（重なった時だけ）' : '')))),
     h('div.row', null, '動かす範囲 ±', h('input', { 'data-k': 'layreach', inputmode: 'decimal', value: reach, style: { width: '70px', textAlign: 'right' }, onchange: e => { reach = +e.target.value || 300; } }), 'mm', h('label.chk', null, h('input', { type: 'checkbox', checked: turn, onchange: e => { turn = e.target.checked; } }), '回転も試す'), h('span.sp'), btn(b ? '探しています…' : '探す', () => job(() => api(P('/layout/search'), { body: { move: sMove, reach, turn } }), load, '配置案の探索'), { cls: 'pri', disabled: b || !sMove.length }))),
   R && h('div.card', null, h('h3', null, `見つかった案（${R.tried} 回調べた中の上位）`), R.stale && h('div.note.warn', null, '設計を変える前の結果です。探し直してください。'), cmp(R.items.map((q, i) => ({ ...q, name: q.now ? '探し始めの案' : `候補 ${i + 1}`, sub: q.what.join('、') || '動かしていません' })), q => btn('3D で見る', () => use(q.lay, 'この案を検討中の案にしました'), { cls: 'sm' })), h('p.small.mut', null, '重なりは概算で判定しています。採用する前に「検証」で確かめてください。上の案ほど、不適合と注意が少なく配管が短い案です。')),
   h('div.card', null, h('h3', null, '保存した案'), D.saved.length ? cmp(D.saved.map(q => ({ ...q, sub: q.at })), q => h('div.row', { style: { flexWrap: 'nowrap' } }, btn('開く', async () => { const s = await run(() => api(P('/layout/save/' + q.id))); if (s) use(s.lay, `「${q.name}」を開きました`); }, { cls: 'sm' }), btn('消す', async () => { if (await confirmD('案を消す', `「${q.name}」を消します。`, '消す')) { const r = await run(() => api(P('/layout/save/' + q.id), { method: 'DELETE' })); if (r) { D.saved = r.saved; paint(); } } }, { cls: 'sm dan' }))) : h('p.small.mut', null, '「案を保存」で残した案を、ここで並べて比べられます。検証と模擬運転をしてから保存すると、結果も一緒に残ります。'))];

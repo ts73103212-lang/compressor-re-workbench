@@ -7,6 +7,7 @@ from ..parts.piping import bends
 from ..parts.unit import world
 from ..standards import MATERIALS, PIPE, allowable
 from .piping_fe import Frame, _rot, add_line, section
+from . import weight
 from .shape import inertia
 from .state import RHO, of_body
 
@@ -55,9 +56,9 @@ def groups(net):
     return out
 
 
-def model(U, V, pl, net, st, g, materials=None, tie=()):
-    """配管系 g のはりモデル"""
-    f = Frame()
+def model(U, V, pl, net, st, g, materials=None, tie=(), cond=None):
+    """配管系 g のはりモデル。cond: 検証の条件（weight.COND）。保温を入れる時は、その重さを足す"""
+    f, cd = Frame(), weight.cond(cond)
     N, ty = {}, net.types
     mt = lambda i: (materials or {}).get(i) or REGISTRY[ty[i]].material
     info = dict(line={}, anchor={}, support=[], body={}, thrust=[], cold=[])
@@ -99,13 +100,17 @@ def model(U, V, pl, net, st, g, materials=None, tie=()):
             bore = math.pi / 4 * (od - 2 * tw) ** 2
             kw = dict(nu=M["nu"], rho=M["rho"] * 1e-12, w=RHO[s.fluid] * 1e-12 * bore if s and s.fluid in RHO else 0.0, alpha=M["alpha"] * 1e-6, dT=T - T0)
             E = M["E"] * 1e3
+            lag = weight.lagged(net, st, i, cd)
+            if lag:
+                kw["w"] += weight.sleeve(od, cd) * 1e-6                  # kg/m → t/mm
         if t == "tee":
             c = f.node(world(pl[i], (0, 0, v["L"] / 2)))
             od2, a2, _ = PIPE[int(v["dn2"])]
             for k, sc in (("1", sec), ("2", sec), ("3", section(od2, a2))):
+                kb = dict(kw, w=kw["w"] + (weight.sleeve(od2, cd) - weight.sleeve(od, cd)) * 1e-6) if lag and k == "3" else kw
                 r2 = (od - tw) / 2
                 sif = max(.9 / (tw / r2) ** (2 / 3), 1.0)                 # 補強なし枝管
-                f.beam(at((i, k)), c, sc, E, tag=dict(iid=i, bend=(sif, sif, np.array((1.0, 0, 0)))), **kw)
+                f.beam(at((i, k)), c, sc, E, tag=dict(iid=i, bend=(sif, sif, np.array((1.0, 0, 0)))), **kb)
                 f.mass.append((at((i, k)), _fl(v["dn2"] if k == "3" else v["dn"], v["cls2"] if k == "3" else v["cls"], M["rho"]) / 1000, 0.0))
             info["line"][i] = dict(sec=sec, mat=mt(i), state=s, S=None)
         elif t in ("line", "pipe"):
@@ -131,7 +136,10 @@ def model(U, V, pl, net, st, g, materials=None, tie=()):
                 Es = 2.06e5
                 kz, kh = Es * 12 * a_ / h, 3 * Es * (6 * a_ ** 3 / 12) / h ** 3
                 y = np.cross((0, 0, 1.0), x)
-                f.spring.append((k, kz * np.outer((0, 0, 1.0), (0, 0, 1.0)) + kh * np.outer(y, y)))
+                if cd["sup"]:                                             # 載せるだけ。据付の時に、荷重なしでちょうど触れているとする
+                    f.contact.append(dict(a=k, kz=kz, kh=kh, mu=cd["mu"]))
+                else:
+                    f.spring.append((k, kz * np.outer((0, 0, 1.0), (0, 0, 1.0)) + kh * np.outer(y, y)))
                 info["support"].append(dict(iid=j, node=k, kz=kz, kh=kh))
         elif t == "bellows":
             ka, dm = bellows_k(v)
@@ -152,7 +160,7 @@ def model(U, V, pl, net, st, g, materials=None, tie=()):
             f.rigid(a, b, dict(iid=i))
             f.mass.append((a, (inertia(t, v, None)[0] + bm) / 1000, 0.0))
         else:
-            lump(i)
+            lump(i, weight.insulation(t, v, cd)[0] if weight.lagged(net, st, i, cd) else 0.0)
     # 固定機器との接続
     for i in g:
         for n in net.of(i):
@@ -233,13 +241,13 @@ def r_m(r, n, q):
     return r["ends"][n][q + 4], r["ends"][n][q + 5]
 
 
-def analyze(U, V, pl, net, st, materials=None, tie=(), modes=40):
+def analyze(U, V, pl, net, st, materials=None, tie=(), modes=40, cond=None):
     """全配管系の計算。戻り: [dict(ids, ok, why, stress, nozzle, freq, mode, sag, support)]"""
     out = []
     for g in groups(net):
         nm = [i for i in g if net.types[i] in ("line", "pipe", "tee")]
         r = dict(ids=g, lines=nm, name="・".join(net.names[i] for i in nm[:3]) or net.names[g[0]])
-        f, info = model(U, V, pl, net, st, g, materials, tie)
+        f, info = model(U, V, pl, net, st, g, materials, tie, cond)
         if not f.fix:
             out.append(r | dict(ok=False, why="機器につながっていないため、固定点がありません"))
             continue
@@ -247,7 +255,9 @@ def analyze(U, V, pl, net, st, materials=None, tie=(), modes=40):
             out.append(r | dict(ok=False, why="配管がありません"))
             continue
         try:
-            res, fq, md = f.solve([dict(gravity=1, force=1), dict(thermal=1), dict(gravity=1, force=1, thermal=1), dict(gravity=1)], modes)
+            res, fq, md = f.solve([dict(gravity=1, force=1), dict(thermal=1), dict(gravity=1, force=1, thermal=1, state=1), dict(gravity=1)], modes)
+            if f.contact:                                                # 重ね合わせが使えないので、熱の分は「運転 − 自重と内圧」とする
+                res[1] = {k: res[2][k] - res[0][k] for k in ("u", "ends", "R")}
         except (RuntimeError, np.linalg.LinAlgError, ValueError) as e:
             out.append(r | dict(ok=False, why=f"計算が収束しません（{e}）"))
             continue
@@ -265,7 +275,10 @@ def analyze(U, V, pl, net, st, materials=None, tie=(), modes=40):
             i = next((e["tag"].get("iid") for e in f.E if k in (e["a"], e["b"]) and e["tag"].get("iid")), None)
             mode.append(dict(f=float(fq[a]), pos=f.X[k].tolist(), dir=(md[a][k, :3] / max(u[k], 1e-12)).tolist(), iid=i))
         shape = {i: dict(P=[f.X[k].tolist() for k in L["ns"]], u=[res[2]["u"][k, :3].tolist() for k in L["ns"]]) for i, L in info["line"].items() if L.get("ns")}
-        out.append(r | dict(ok=True, stress=stresses(f, info, res[:2]), nozzle=nz, modes=mode, sag=max(sag, default=None), support=[dict(iid=q["iid"], F=float(q["kz"] * -res[2]["u"][q["node"], 2])) for q in info["support"]], thrust=info["thrust"], cold=info["cold"], shape=shape, n=len(f.X)))
+        sp = [dict(iid=q["iid"], F=float(q["kz"] * -res[2]["u"][q["node"], 2])) for q in info["support"]]
+        if f.contact:
+            sp = [dict(iid=q["iid"], F=a["N"], T=a["T"], slip=a["slip"], gap=a["gap"], move=a["move"], cold=b["on"], N0=b["N"], pos=f.X[q["node"]].tolist()) for q, a, b in zip(info["support"], res[2]["contact"], res[0]["contact"])]
+        out.append(r | dict(ok=True, stress=stresses(f, info, res[:2]), nozzle=nz, modes=mode, sag=max(sag, default=None), support=sp, thrust=info["thrust"], cold=info["cold"], shape=shape, n=len(f.X)))
     return out
 
 

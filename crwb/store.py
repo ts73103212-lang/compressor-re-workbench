@@ -46,7 +46,7 @@ def _compat(p):
 
 def uref(p):
     """構成を表す文字列（unit.get_unit に渡す）"""
-    return make_ref(p["unit"], p["extra"], p["off"], {k: v for k, v in p["layout"].items() if k != "fx"})
+    return make_ref(p["unit"], p["extra"], p["off"], {k: v for k, v in p["layout"].items() if k not in ("fx", "at", "cond")})
 
 
 def unit_of(p):
@@ -149,14 +149,17 @@ def settle(p):
             return
     except (ValueError, KeyError, IndexError):
         pass
-    p["layout"], _ = route.refresh(p, L, space=False)
+    p["layout"], _ = route.refresh(p, L, space=False, follow=False)
 
 
 def layout_of(p, b):
     """画面から来た配置案を検査して整える"""
     import math
+    from .layout.added import movable
     U = get_unit(p["unit"])
     ids = {q[0]: q[1] for q in unit_of(p).parts}
+    ok = {*U.base.movable, *(q[0] for q in movable(p["extra"]))}
+    gone = lambda i: re.fullmatch(r"x\d+", str(i)) and i not in ids      # 案を作った後で外した追加部品
 
     def nums(q, n, lim):
         try:
@@ -168,7 +171,9 @@ def layout_of(p, b):
         return q
     out = dict(mv={}, rt={}, sp=[], fx={})
     for i, m in (b.get("mv") or {}).items():
-        if i not in U.base.movable:
+        if gone(i):
+            continue
+        if i not in ok:
             raise ValueError("この機器は動かせません")
         m = nums(m, 4, 10000)
         m[3] = m[3] % 360
@@ -176,15 +181,19 @@ def layout_of(p, b):
             raise ValueError("回転は 90° 刻みで指定してください")
         if any(m):
             out["mv"][i] = [round(x, 1) + 0.0 for x in m]
-    for a in (b.get("sp") or [])[:60]:
+    for a in [a for a in b.get("sp") or [] if not (isinstance(a, (list, tuple)) and a and gone(a[0]))][:60]:
         if not isinstance(a, (list, tuple)) or len(a) != 2 or a[0] not in ids:
             raise ValueError("支持を付ける配管がありません")
         out["sp"].append([a[0], round(min(max(nums([a[1]], 1, 1)[0], 0), 1), 4)])
     for i, P in (b.get("fx") or {}).items():
+        if gone(i):
+            continue
         if len(P) > 30:
             raise ValueError("経路の点が多すぎます")
         out["fx"][i] = [nums(q, 3, 30000) for q in P]
-    return out
+    from .layout.weight import clean
+    c = clean(b.get("cond"))
+    return dict(out, cond=c) if c else out
 
 
 def with_layout(p, lay):
@@ -193,7 +202,7 @@ def with_layout(p, lay):
 
 def lay_digest(p, lay):
     """検証と模擬運転の結果が、どの配置・設計に対するものかの印"""
-    return digest(lay.get("mv"), lay.get("rt"), lay.get("sp"), p["values"], p["unlocked"], p["op"], p["materials"], p["extra"], p["off"])
+    return digest(lay.get("mv"), lay.get("rt"), lay.get("sp"), p["values"], p["unlocked"], p["op"], p["materials"], p["extra"], p["off"], *([lay["fo"]] if lay.get("fo") else []), *([dict(cond=lay["cond"])] if lay.get("cond") else []))
 
 
 def update(pid, fn):
@@ -279,6 +288,11 @@ def rev_diff(pid, a, b=None):
                 out.append(dict(part=nm, iid=i, key=q.key, label=q.label, unit=q.unit, a=x, b=y))
         if material(A, i) != material(B, i):
             out.append(dict(part=nm, iid=i, key="material", label="材質", unit="", a=material(A, i), b=material(B, i)))
+    ea, eb = ({e["iid"]: e for e in x["extra"]} for x in (A, B))
+    at = lambda q: "X {:.0f}、Y {:.0f}、Z {:.0f} mm、{:g}° 回転".format(*q["p"], q.get("rot") or 0) + (f"（取付先 {nb.get(q['on'], q['on'])} から）" if q.get("on") else "")
+    for i in ea:
+        if i in eb and ea[i]["place"] != eb[i]["place"]:
+            out.append(dict(part=eb[i]["name"], iid=i, key="place", label="位置", unit="", a=at(ea[i]["place"]), b=at(eb[i]["place"])))
     st = {q[0]: q[2] for q in get_unit(p["unit"]).parts}
     ma, mb = A["layout"].get("mv") or {}, B["layout"].get("mv") or {}
     say = lambda m: "標準の位置" if not m else f"X {m[0]:+g}、Y {m[1]:+g}、Z {m[2]:+g} mm、{m[3]:g}° 回転"

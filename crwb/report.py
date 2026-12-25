@@ -7,7 +7,7 @@ from .parts.unit import get_unit
 from .perf.gas import GASES
 
 FONT = "Meiryo UI"
-ST = {"ok": "適合", "warn": "注意", "ng": "不適合", "none": "—"}
+ST = {"ok": "適合", "warn": "注意", "ng": "不適合", "na": "判定できない", "none": "—"}
 OPL = dict(gas="ガス", ps="吸込圧力", pd="吐出圧力", ts="吸込温度", q_req="要求風量", rpm="回転数", power_rated="電動機定格", oil="油冷", r_load="昇圧に占める管路抵抗の割合", t_cool="中間冷却後温度", vi="内部容積比", cal_q="風量の補正係数", cal_p="動力の補正係数", dt_room="室温上昇の許容", rod_allow="許容ロッド荷重")
 OPU = dict(ps="MPa(abs)", pd="MPa(abs)", ts="℃", q_req="m³/min", rpm="rpm", power_rated="kW", t_cool="℃", dt_room="℃", rod_allow="kN")
 
@@ -28,8 +28,8 @@ def n(x, d=2):
     return str(x)
 
 
-def collect(s, compare_rows):
-    """画面の状態から報告書の内容を作る。s = store.view(...)"""
+def collect(s, compare_rows, lay=None):
+    """画面の状態から報告書の内容を作る。s = store.view(...)、lay: 配置検討の結果 dict(check, test)（layout/summary.py）"""
     U = get_unit(s["ref"])
     nm = {p["iid"]: p["name"] for p in s["parts"]}
     R = s["results"]
@@ -89,10 +89,10 @@ def collect(s, compare_rows):
         tb("照合結果", ("部品", "寸法", "図面", "現物", "現物の根拠", "差", "判定"), rows, (2, 2, 1, 1.6, 1.2, 1, 3))
     X = [q for q in s["parts"] if q["type"] in ("hvessel", "utube", "pfhx")]
     if X:
-        from .layout import added
+        from .layout import addhx
         h1("追加した機器の計算")
         try:
-            C = added.coolers(s["ref"], s["V"], s["op"])
+            C = addhx.coolers(s["ref"], s["V"], s["op"])
         except (ValueError, ArithmeticError) as e:
             C = []
             p_(f"熱交換器の能力は判定できません（運転条件から流量が決まりません: {e}）。")
@@ -101,10 +101,12 @@ def collect(s, compare_rows):
             p_(f"【{c['name']}】" + ("能力は判定できません。" if r is None else "") + c["why"] + "。" + (c["fix"] + "。" if c["fix"] else "") + ("計算の方法: " + c["method"] + "。" if r else ""))
         if any(c["r"] for c in C):
             tb("熱交換器の能力", ("機器", "熱量 kW", "ガス入口 ℃", "ガス出口 ℃", "水量 m³/h", "水出口 ℃", "ガス側 kPa", "水側 kPa", "判定"), [(c["name"], *(n(c["r"][k], d) for k, d in (("Q", 1), ("T1", 1), ("T2", 1), ("qw", 1), ("tw2", 1), ("dp", 2), ("dpw", 2))), ST[c["state"]]) for c in C if c["r"]], (2.4, 1, 1.1, 1.1, 1.1, 1.1, 1.1, 1.1, 1))
-        F = added.strength(X, s["V"], s["op"], lambda i: next(q["material"] for q in X if q["iid"] == i))
+        F = addhx.strength(X, s["V"], s["op"], lambda i: next(q["material"] for q in X if q["iid"] == i))
         if F:
             tb("公式による強度", ("機器", "項目", "計算値", "基準", "単位", "判定"), [(nm_, q["name"], n(q["val"]), n(q["lim"]), q["unit"], ST[q["state"]]) for nm_, q in F], (2, 3.4, 1.1, 1.1, .8, .9))
             p_("必要板厚・応力は基準以下、反力は基準以上で適合とします。板厚は腐れ代を含みません。管板は周辺を単純支持した円板の式、サドルは Zick の方法（満水、接触角 120°）による概算です。製作前に適用規格で確認してください。")
+    from .layout import summary
+    summary.blocks(s, lay, h1, p_, tb, lambda *a: B.append(("chart", *a)))
     nc = [(q["name"], REGISTRY[q["type"]].nocalc) for q in s["parts"] if REGISTRY[q["type"]].nocalc]
     if nc:
         h1("強度を計算していない機器")
@@ -157,6 +159,72 @@ def scene_png(unit, V, w=1500, h=900):
     return cv2.imencode(".png", np.clip(im, 0, 255).astype("u1"))[1].tobytes()
 
 
+def _mpl_font():
+    """グラフの書体。Meiryo UI が PC にあれば使う（.ttc の 3 番目なので、取り出してから渡す）。無ければ代替書体"""
+    import tempfile
+    from pathlib import Path
+    from matplotlib.font_manager import FontProperties
+    from .draw.export import _find
+    r = _find(["meiryo.ttc"])
+    if r:
+        f = Path(tempfile.gettempdir()) / "crwb_meiryoui.ttf"
+        try:
+            if not f.exists():
+                from fontTools.ttLib import TTCollection
+                TTCollection(str(r)).fonts[2].save(str(f))
+            return FontProperties(fname=str(f))
+        except Exception:
+            pass
+    r = _find(["ipagp.ttf", "ipag.ttf"])
+    return FontProperties(fname=str(r)) if r else FontProperties()
+
+
+COL = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac")            # 画面のグラフと同じ順
+DASH = ("-", (0, (5, 1.6)), (0, (1.4, 1.4)), (0, (6, 1.5, 1.4, 1.5)), "-")      # 白黒で印刷しても見分けられるようにする
+
+
+def chart_png(xl, x, panels, w=1500, h=930):
+    """小さなグラフを 2 列に並べる。panels: [(縦軸名, [(名前, 値の列)], 基準線 (値, 名前) か None)]"""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+    fp = _mpl_font()
+    F = lambda z, **k: dict(fontproperties=fp, fontsize=z, color="#33404d", **k)
+    g = Figure(figsize=(w / 200, h / 200), dpi=200, facecolor="white")
+    FigureCanvasAgg(g)
+    for j, (yl, L, ref) in enumerate(panels):
+        a = g.add_subplot((len(panels) + 1) // 2, 2, j + 1)
+        for k, (nm, y) in enumerate(L):
+            a.plot(x, y, color=COL[k % 5], ls=DASH[k % 5], lw=1.4, label=nm, solid_capstyle="round")
+        if ref:
+            a.axhline(ref[0], color="#666666", lw=.9, ls=(0, (4, 3)), label=ref[1])
+        lo, hi = a.get_ylim()
+        if hi - lo < 1e-3 * max(abs(hi), abs(lo)):                       # ほとんど変わらない値を、大きく揺れて見せない
+            m = (hi + lo) / 2
+            a.set_ylim(m - .05 * abs(m), m + .05 * abs(m))
+        a.set_title(yl, loc="left", pad=4, **F(8))
+        a.grid(axis="y", color="#e3e8ee", lw=.6)
+        a.set_axisbelow(True)
+        for s in ("top", "right", "left"):
+            a.spines[s].set_visible(False)
+        a.spines["bottom"].set_color("#9aa5b1")
+        a.tick_params(length=0, labelsize=6.5, labelcolor="#5b6773")
+        a.yaxis.get_major_formatter().set_useOffset(False)
+        for q in (*a.get_xticklabels(), *a.get_yticklabels()):
+            q.set_fontproperties(fp)
+            q.set_fontsize(6.5)
+        a.margins(x=.01)
+        if j >= len(panels) - 2:
+            a.set_xlabel(xl, **F(7))
+        if len(L) + bool(ref) > 1:
+            q = fp.copy()
+            q.set_size(6.3)
+            a.legend(prop=q, frameon=False, loc="upper center", bbox_to_anchor=(.5, -.1 if j < len(panels) - 2 else -.24), ncol=2 if len(L) + bool(ref) > 3 or any(len(z[0]) > 9 for z in L) else 4, handlelength=2.6, columnspacing=1.2, labelcolor="#33404d", borderaxespad=0)
+    g.subplots_adjust(left=.07, right=.985, top=.945, bottom=.155, hspace=.62, wspace=.17)
+    b = io.BytesIO()
+    g.savefig(b, format="png")
+    return b.getvalue()
+
+
 def _num(x):
     return str(x).split(" ±")[0].replace(",", "").replace(".", "").lstrip("+-±").rstrip("%").isdigit()
 
@@ -171,7 +239,7 @@ def sign(i):
 
 
 def _shade(st):
-    return {"適合": "E3F4E6", "一致": "E3F4E6", "注意": "FFF2D1", "不適合": "FBE0E0"}.get(st) or ("FBE0E0" if str(st).startswith("不一致") else "FFF2D1" if str(st).startswith("差あり") else None)
+    return {"判定できない": "ECE8F6", "適合": "E3F4E6", "一致": "E3F4E6", "注意": "FFF2D1", "不適合": "FBE0E0"}.get(st) or ("FBE0E0" if str(st).startswith("不一致") else "FFF2D1" if str(st).startswith("差あり") else None)
 
 
 # ---------------- Excel ----------------
@@ -246,6 +314,14 @@ def xlsx(progress, d, out):
             im = Image(io.BytesIO(scene_png(b[1], b[2])))
             im.width, im.height = 600, 360
             ws.add_image(im, "F4")
+        elif b[0] == "chart":
+            progress(.6, "グラフを作成しています")
+            r += 1
+            ws.cell(r, 1, b[1]).font = F(size=11, bold=True)
+            im = Image(io.BytesIO(chart_png(*b[2:])))
+            im.width, im.height = 750, 465
+            ws.add_image(im, f"A{r + 1}")
+            r += 25
     wb.save(out)
 
 
@@ -315,6 +391,9 @@ def docx(progress, d, out):
         elif b[0] == "scene":
             D.add_picture(io.BytesIO(scene_png(b[1], b[2])), width=Mm(150))
             D.paragraphs[-1].alignment = AL.CENTER
+        elif b[0] == "chart":
+            D.add_heading(b[1], 2)
+            D.add_picture(io.BytesIO(chart_png(*b[2:])), width=Mm(168))
         else:
             D.add_heading(b[1], 2)
             hd, rows = b[2], b[3]
@@ -377,6 +456,8 @@ def pdf(progress, d, out):
             E.append(Paragraph(escape(b[1]), P))
         elif b[0] == "scene":
             E.append(Image(io.BytesIO(scene_png(b[1], b[2])), 140 * mm, 84 * mm))
+        elif b[0] == "chart":
+            E += [CondPageBreak(120 * mm), Paragraph(escape(b[1]), H2), Image(io.BytesIO(chart_png(*b[2:])), 172 * mm, 172 * 930 / 1500 * mm)]
         else:
             hd, rows = b[2], b[3]
             w = b[4] or [1] * len(hd)
