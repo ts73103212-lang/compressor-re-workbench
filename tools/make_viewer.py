@@ -1,5 +1,5 @@
 """閲覧版（計算プログラムなしで開ける静的ページ）のデータを書き出す。
-使い方: python tools/make_viewer.py 出力フォルダ [--unit unit_recip ...] [--steps model,draw,calc] [--jobs 2] [--project 保存.crwb.zip ...] [--single フォルダ]
+使い方: python tools/make_viewer.py 出力フォルダ [--unit unit_recip ...] [--steps model,draw,calc,lay] [--jobs 2] [--project 保存.crwb.zip ...] [--single フォルダ]
 --unit を省くと登録済みの全機種。1 機種ずつ別々に実行しても、出力フォルダにある機種の一覧はまとめ直される。
 出力フォルダは Web サーバーに置いて開く。--single は、1 機種を 1 つの HTML にまとめ、ダブルクリックで開けるようにする（viewer-機種.html）。"""
 import argparse, base64, datetime, hashlib, json, re, shutil, sys, time, zipfile, zlib
@@ -13,6 +13,7 @@ from crwb.parts.unit import UNITS, get_unit, matrix, resolve              # noqa
 
 CHUNK = 800_000                                                           # 1 ファイルの目安（文字数）
 FEM_FIRST = ("screw_casing", "impeller", "cylinder", "volute", "vessel", "crankshaft")   # 応力の代表に選ぶ順
+FEM_MAX, FEM_BYTES = 5, 1_500_000                                         # 応力を載せる部品の数と、合計の大きさの上限（文字数）
 
 
 # ---- 三角形の詰め込み ----
@@ -328,26 +329,79 @@ def do_calc(D, d, ex, say):
         say(f"最適化 {o['n_eval']} 案")
     except Exception as e:
         out["opt"] = _fail(e)
-    (d / "fem.json").unlink(missing_ok=True)
-    out["fem"] = _fail(None)
+    for f in d.glob("fem*.json"):
+        f.unlink()
+    out["fem"], out["fems"], seen, tot = _fail(None), [], set(), 0
     cand = [(FEM_FIRST.index(t) if t in FEM_FIRST else 9, n, i, t, nm) for n, (i, t, nm, _) in enumerate(D.U.parts) if i in D.U.core and not REGISTRY[t].aux]
     for _, _, i, t, nm in sorted(cand):
+        if len(out["fems"]) >= FEM_MAX:
+            break
+        if t in seen:                                                    # 同じ種類は 1 つだけ
+            continue
         try:
             a = system.loads_for(D.kind, r["run"], D.op, i) if r else dict(D.op)
             if not REGISTRY[t].load_cases(REGISTRY[t].clean(D.V[i]), a):
                 continue
             mat = D.material(i, t)
-            x = _disk("vf" + digest(t, D.V[i], a, mat, code("fem", "parts", "core.py", "standards.py")), lambda: ex.submit(_fem, t, D.V[i], a, mat).result())
+            q = ("coarse",) if out["fems"] else ()                           # 2 つ目からは粗いメッシュ（大きさと時間を抑える）
+            x = _disk("vf" + digest(t, D.V[i], a, mat, *q, code("fem", "parts", "core.py", "standards.py")), lambda: ex.submit(_fem, t, D.V[i], a, mat, *q).result())
             s = pack_fem(x)
-            (d / "fem.json").write_text(s, encoding="utf-8")
-            out["fem"] = dict(iid=i, name=nm, f="fem.json", b=len(s), s=clean(x["summary"]))
-            say(f"応力 {nm} 最大 {x['summary']['vmax']:.0f} MPa")
-            break
+            if out["fems"] and tot + len(s) > FEM_BYTES:
+                say(f"応力 {nm} は大きさの上限を超えるため載せない（{len(s) / 1e3:.0f} kB）")
+                continue
+            n = f"fem-{len(out['fems'])}.json"
+            (d / n).write_text(s, encoding="utf-8")
+            out["fems"].append(dict(iid=i, name=nm, f=n, b=len(s), coarse=bool(q), s=clean(x["summary"])))
+            seen.add(t)
+            tot += len(s)
+            say(f"応力 {nm} 最大 {x['summary']['vmax']:.0f} MPa、{len(s) / 1e3:.0f} kB")
         except Exception as e:
             say(f"応力 {nm} は計算できず: {type(e).__name__} {e}")
             out["fem"] = _fail(e)
+    if out["fems"]:
+        out["fem"] = {}
     (d / "calc.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    return "計算 " + "、".join(f"{n}{'なし' if 'none' in out[k] else 'あり'}" for k, n in (("perf", "性能"), ("opt", "最適化"), ("fem", "応力")))
+    return "計算 " + "、".join(f"{n}{'なし' if 'none' in out[k] else 'あり'}" for k, n in (("perf", "性能"), ("opt", "最適化"), ("fem", "応力"))) + f"（応力 {len(out['fems'])} 部品、{tot / 1e6:.2f} MB）"
+
+
+def do_lay(D, d, ex, say):
+    """配置の検証と模擬運転。どちらも書き出した配置（標準か、保存した案）に対する結果"""
+    from crwb.geom import _disk
+    k = digest(D.ref, D.V, D.op, D.mats, code("layout", "perf", "parts", "core.py", "standards.py"))
+    out = {}
+    for n, fn in (("check", _check), ("test", _test)):
+        try:
+            out[n] = _disk("vl" + n + k, lambda: ex.submit(fn, D.ref, D.V, D.op, D.mats).result())
+        except Exception as e:
+            say(f"{n} は計算できず: {type(e).__name__} {e}")
+            out[n] = _fail(e)
+    s = json.dumps(out, ensure_ascii=False, separators=(",", ":"))
+    (d / "lay.json").write_text(s, encoding="utf-8")
+    return f"配置の検証 {out['check'].get('count', 'なし')}、模擬運転 {[t['state'] for t in out['test'].get('tests', [])]}、{len(s.encode()) / 1e6:.2f} MB"
+
+
+_ITEM = ("group", "state", "name", "why", "iid", "val", "lim", "unit", "fix")
+
+
+def _check(ref, V, op, mats):
+    from crwb.layout import checks
+    r = checks.evaluate(ref, V, op, mats)
+    return dict(count=r["count"], groups=r["groups"], items=[{k: q.get(k) for k in _ITEM} for q in r["items"]])
+
+
+def _test(ref, V, op, mats):
+    from crwb.layout import optest
+    P = optest.Plant(get_unit(ref), V, op, mats, {})
+    L = []
+    for n in optest.TESTS:
+        r, s = optest._one(P, n), None
+        if r["series"]:                                                  # グラフは圧力・軸動力・回転数だけを、点を減らして載せる
+            q = r["series"]
+            j = np.unique(np.linspace(0, len(q["t"]) - 1, 120).astype(int))
+            f = lambda a: [a[i] for i in j]
+            s = dict(t=f(q["t"]), p=[dict(name=a["name"], y=f(a["y"])) for a in q["p"]], P=f(q["P"]), w=f(q["w"]))
+        L.append(dict(key=n, name=r["name"], state=r["state"], items=[{k: a.get(k) for k in _ITEM if k != "group"} for a in r["items"]], series=s))
+    return dict(tests=L, assume=optest.info(P)["assume"])
 
 
 def _opt(D):
@@ -355,9 +409,9 @@ def _opt(D):
     return engine.perf(D.type, D.vals, D.op, D.unlocked)
 
 
-def _fem(t, v, op, mat):
+def _fem(t, v, op, mat, quality="normal"):
     from crwb.fem.run import analyze
-    r = analyze(t, v, op, mat)
+    r = analyze(t, v, op, mat, quality=quality)
     return {k: r[k] for k in ("X", "T", "vm", "u", "summary")}
 
 
@@ -430,7 +484,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out", type=Path)
     ap.add_argument("--unit", nargs="*", help="機種（省略時は全機種）。空の --unit なら画面と一覧だけを更新")
-    ap.add_argument("--steps", default="model,draw,calc")
+    ap.add_argument("--steps", default="model,draw,calc,lay")
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--project", nargs="*", default=[], help="保存したプロジェクト（.crwb.zip）。その機種は保存内容の寸法・出所・運転条件を使う")
     ap.add_argument("--single", type=Path, metavar="フォルダ", help="1 機種 1 ファイルの HTML も作る（ダブルクリックで開ける）")
@@ -452,7 +506,7 @@ if __name__ == "__main__":
                 d = a.out / "data" / D.slug
                 d.mkdir(parents=True, exist_ok=True)
                 for st in a.steps.split(","):
-                    say(do_model(D, d) if st == "model" else do_draw(D, d, ex, say) if st == "draw" else do_calc(D, d, ex, say))
+                    say(do_model(D, d) if st == "model" else dict(draw=do_draw, calc=do_calc, lay=do_lay)[st](D, d, ex, say))
             except Exception as e:                                       # 1 機種の失敗で全体を止めない
                 bad += 1
                 import traceback
