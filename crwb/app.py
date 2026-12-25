@@ -440,7 +440,10 @@ def interference(pid: str):
 # ---------------- 配置検討 ----------------
 def _draft(p):
     """検討中の案。無ければ採用済みの配置から始める"""
-    return p.get("draft") or dict(lay=dict(p["layout"]), log=[])
+    from .layout import added
+    d = p.get("draft") or dict(lay=dict(p["layout"]), log=[])
+    lay, cut = added.valid(p, d["lay"])
+    return dict(d, lay=lay, log=d.get("log", []) + [dict(iid=None, name="追加した部品", why="案を作った後で「モデル」の画面で変わったため、この案での移動を取り消しました", gap=None, ok=False)]) if cut else d
 
 
 def _lay_file(pid, k):
@@ -470,10 +473,15 @@ def _lay_state(pid, p, heavy=True):
     d = _draft(p)
     q = store.with_layout(p, d["lay"])
     v = store.view(q)
+    from .layout import added
+    mx, lk = added.movable(p["extra"]), None
+    if mx:
+        lk = added.Links(p)
     U = get_unit(p["unit"])
     dg = store.lay_digest(p, d["lay"])
     out = dict(lay=dict(mv={}, rt={}, sp=[], fx={}) | d["lay"], log=d.get("log", []), adopted=p["layout"], same=store.lay_digest(p, p["layout"]) == dg, view={k: v[k] for k in ("parts", "V", "ref", "kind", "flow", "id")},
-               movable=[dict(iid=i, name=nm, turn=t != "bottle", **{"with": _with(p, d["lay"], i)}) for i, t, nm, _ in U.parts if i in U.base.movable], saved=[{k: x for k, x in s.items() if k != "lay"} for s in p.get("layouts", [])], lines=[i for i, t, *_ in store.unit_of(q).parts if t == "line" or i in sum(U.base.swap.values(), ())])
+               movable=[dict(iid=i, name=nm, turn=t != "bottle", **{"with": _with(p, d["lay"], i)}) for i, t, nm, _ in U.parts if i in U.base.movable]
+               + [dict(iid=i, name=nm, turn=True, extra=True, main=m, on=next(e["place"].get("on") for e in p["extra"] if e["iid"] == i) or "", **{"with": lk.group(i)}) for i, t, nm, m in mx], saved=[{k: x for k, x in s.items() if k != "lay"} for s in p.get("layouts", [])], lines=[i for i, t, *_ in store.unit_of(q).parts if t == "line" or i in sum(U.base.swap.values(), ())])
     if heavy:
         for k in ("check", "test", "search"):
             r = _lay_file(pid, k)
@@ -546,8 +554,10 @@ def layout_test(pid: str, b: dict = Body(...)):
 
 @app.post("/api/p/{pid}/layout/search")
 def layout_search(pid: str, b: dict = Body(...)):
-    U = get_unit(store.load(pid)["unit"])
-    mv = [i for i in b.get("move") or [] if i in U.base.movable]
+    from .layout import added
+    p = store.load(pid)
+    ok = {*get_unit(p["unit"]).base.movable, *(q[0] for q in added.movable(p["extra"]) if q[3])}
+    mv = [i for i in b.get("move") or [] if i in ok]
     if not mv:
         raise ValueError("動かしてよい機器を 1 つ以上選んでください")
     reach = float(b.get("reach") or 300)
@@ -584,7 +594,10 @@ def _saved(p, i):
 
 @app.get("/api/p/{pid}/layout/save/{i}")
 def layout_open(pid: str, i: str):
-    return _saved(store.load(pid), i)
+    from .layout import added
+    p = store.load(pid)
+    s = _saved(p, i)
+    return dict(s, lay=added.rebase(p, s["lay"]))
 
 
 @app.delete("/api/p/{pid}/layout/save/{i}")
@@ -597,9 +610,23 @@ def layout_del(pid: str, i: str):
 async def layout_adopt(pid: str):
     """検討中の案を設計に採用する（図面・全体図・計装図に反映される。元に戻せる）"""
     p = store.load(pid)
+    from .layout import added
     lay = _draft(p)["lay"]
-    q = store.mutate(pid, "配置案を採用" if lay.get("mv") or lay.get("sp") or lay.get("fx") else "標準の配置に戻す", lambda x: x.update(layout=lay))
+    d0 = store.lay_digest(p, lay)
+
+    def put(x):
+        x.update(layout=lay)
+        added.bake(x)                                                    # 追加した部品の分は、部品の位置と経路に書き込む
+    q = store.mutate(pid, "配置案を採用" if lay.get("mv") or lay.get("sp") or lay.get("fx") else "標準の配置に戻す", put)
     store.update(pid, lambda x: x.update(draft=None))
+    d1 = store.lay_digest(q, q["layout"])
+    if d1 != d0:                                                         # 形は同じで持ち方だけが変わったので、検証と模擬運転の結果は有効のまま
+        for k in ("check", "test"):
+            r = _lay_file(pid, k)
+            if r and r["digest"] == d0:
+                store._write(fpath(pid, f"layout_{k}.json"), dict(r, digest=d1))
+        store.update(pid, lambda x: x["results"].get("layout", {}).get("ldigest") == d0 and x["results"]["layout"].update(ldigest=d1) or None)
+        q = store.load(pid)
     return store.view(q)
 
 

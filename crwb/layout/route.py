@@ -216,9 +216,19 @@ def heal(P, d):
     return P
 
 
-def refresh(p, lay, space=True):
+def refresh(p, lay, space=True, follow=True):
     """配置案 lay（mv, sp, fx）に対して、引き直す配管の経路 rt を決める。fx: 利用者が決めた経路 {配管: 途中の点列}（そのまま使う）
-    p: プロジェクト（unit, extra, off, values, unlocked）。戻り: (新しい lay, 引き直した配管の一覧)"""
+    p: プロジェクト（unit, extra, off, values, unlocked、あれば layout）。follow: 追加した部品も、つながりに合わせて動かす（fo）。戻り: (新しい lay, 引き直した配管の一覧)"""
+    lay, log = _refresh(p, lay, space)
+    if follow and p["extra"]:
+        from . import added
+        fo, q = added.follow(p, lay, space)                              # 支持を付けられない所の sp は除かれる
+        lay["fo"], log = fo, log + q
+        lay["at"] = added.stamp(p, lay)
+    return lay, log
+
+
+def _refresh(p, lay, space):
     lay = {"mv": {i: m for i, m in (lay.get("mv") or {}).items() if any(m)}, "rt": {}, "sp": list(lay.get("sp") or []), "fx": dict(lay.get("fx") or {})}
     if not lay["mv"] and not lay["fx"]:
         return lay, []
@@ -251,7 +261,10 @@ def refresh(p, lay, space=True):
     nm = {q[0]: q[2] for q in U.parts}
     todo.sort(key=lambda q: -q[2])                                       # 太い配管から決める
     done = {}
+    ex = {e["iid"] for e in p["extra"]}
     for i, mid in list(lay["fx"].items()):                               # 利用者が決めた経路
+        if i in ex:                                                      # 追加した配管は added.follow で決める
+            continue
         if i not in L:
             lay["fx"].pop(i)
             continue
@@ -295,12 +308,13 @@ def refresh(p, lay, space=True):
 
 def options(p, lay, iid, n=6):
     """配管 iid の別の経路の候補（短い順、互いに 60 mm 以上違うもの）。[dict(mid, L, gap, bends)]"""
-    U = get_unit(make_ref(p["unit"], p["extra"], p["off"], dict(mv=lay.get("mv") or {}, rt=({iid: []} if iid in sum(get_unit(p["unit"]).base.swap.values(), ()) else {}) | (lay.get("rt") or {}))))
+    U = get_unit(make_ref(p["unit"], p["extra"], p["off"], dict(mv=lay.get("mv") or {}, fo=lay.get("fo") or {}, rt=({iid: []} if iid in sum(get_unit(p["unit"]).base.swap.values(), ()) else {}) | (lay.get("rt") or {}))))
     V, _ = _solve(U, p["values"], p["unlocked"])
-    L = lines_of(U, V)
+    L, pl = lines_of(U, V), U.place(V)
+    if any(e["iid"] == iid and e["type"] == "line" for e in p["extra"]):  # 追加した配管
+        L |= {i: (P, dn, (V[i]["e1"], V[i]["e2"]), [(b - a) / np.linalg.norm(b - a) for a, b in ((P[0], P[1]), (P[-1], P[-2]))]) for i, (_, dn, P) in U.xlines(V, pl).items()}
     if iid not in L:
         raise ValueError("この配管の経路は変えられません。機器に直付けの配管か、付属配管ではない部品です")
-    pl = U.place(V)
     sp = Space(U, V, pl)
     for i, (P, dn, *_) in L.items():
         if i != iid:

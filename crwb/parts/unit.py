@@ -436,10 +436,11 @@ def pivot(type_, v):
 
 class Assembly:
     """機種の本体に、標準の付属品（配管・弁・ガスケット・計装）と、利用者が追加した部品を合わせたもの。
-    lay: 配置案 {mv: {機器: [dx,dy,dz,回転]}, rt: {配管: 途中の点列}, sp: [[配管, 位置 0〜1], ...]（追加する支持）}"""
+    lay: 配置案 {mv: {機器: [dx,dy,dz,回転]}, rt: {配管: 途中の点列}, sp: [[配管, 位置 0〜1], ...]（追加する支持）,
+    fo: {追加部品: {place, path}}（動かした機器に合わせた追加部品の位置と経路。layout/added.py が決める）}"""
 
     def __init__(s, base, core, extra, off, lay=None):
-        s.lay = {"mv": {}, "rt": {}, "sp": []} | (lay or {})
+        s.lay = {"mv": {}, "rt": {}, "sp": [], "fo": {}} | (lay or {})
         s.mv = {i: m for i, m in s.lay["mv"].items() if any(m)}
         s.base, s.off = base, frozenset(off)
         s.type, s.name, s.desc, s.spec = base.type, base.name, base.desc, base.spec
@@ -469,8 +470,17 @@ class Assembly:
 
     def _items(s, V, pl):
         f = s.fit(V, pl, s.lay)
-        f.supports(s.lay["sp"], base_top(V["base"]))
+        f.supports(s.lay["sp"], base_top(V["base"]), s.xlines(V, pl | {q[0]: q[5] for q in f.items}, {i for i, _ in s.lay["sp"]}))
         return f
+
+    def xlines(s, V, pl, only=None):
+        """追加した自由経路の配管 {iid: (名称, 呼び径, ユニット座標の点列)}"""
+        ids = [i for i, e in s.extra.items() if e["type"] == "line" and (only is None or i in only)]
+        if not ids:
+            return {}
+        W = {i: V.get(i) or REGISTRY["line"].defaults() for i in ids}    # 構成を作る時は、まだ寸法が無い
+        q = s._extra({i: V.get(i) or REGISTRY[e["type"]].defaults() for i, e in s.extra.items()}, pl)
+        return {i: (s.extra[i]["name"], int(W[i]["dn"]), [world(q[i], a) for a in W[i]["path"]]) for i in ids}
 
     def _fit(s, V, pl):
         f = s._items(V, pl)
@@ -490,6 +500,9 @@ class Assembly:
         if s.fit:
             for q in s._fit(V, s._base(V))[1]:
                 L[q[0]] = q[4]
+        for i, q in s.lay["fo"].items():
+            if i in V and i in s.extra and "path" in q:
+                L[i] = dict(path=q["path"])
         return L
 
     def place(s, V):
@@ -497,6 +510,11 @@ class Assembly:
         if s.fit:
             for q in s._fit(V, dict(pl))[1]:
                 pl[q[0]] = q[5]
+        return pl | s._extra(V, pl)
+
+    def _extra(s, V, pl):
+        """追加した部品の配置。取付先と一緒に動き、その上で自分の移動量を足す"""
+        out = {}
         for i, e in s.extra.items():
             o = e["place"]
             q = (o["p"], o["z"], o["x"])
@@ -504,8 +522,13 @@ class Assembly:
                 P = pl[o["on"]]
                 r = world(P, (0, 0, 0))
                 q = (world(P, o["p"]), world(P, o["z"]) - r, world(P, o["x"]) - r)
-            pl[i] = tuple(tuple(float(a) for a in k) for k in q)
-        return pl
+            q = tuple(tuple(float(a) for a in k) for k in q)
+            if i in s.lay["fo"]:
+                q = tuple(tuple(float(a) for a in k) for k in s.lay["fo"][i]["place"])
+            elif i in s.mv:
+                q = shift(q, s.mv[i], pivot(e["type"], V[i]))
+            out[i] = q
+        return out
 
     def flow(s, V, pl):
         out = s.base.flow(V, pl)

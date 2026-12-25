@@ -13,6 +13,7 @@ from .route import INNER, SOFT, fault, lines_of
 from .shape import cloud, inertia, seg_points, to_world, upkeep
 
 ADDED = ("hvessel", "utube", "pfhx", "boxmotor", "oilpump", "igturbo", "ohturbo", "vrecip")              # 追加で置ける大きな機器
+SHAFT = ("motor", "boxmotor", "gearbox", "coupling", "igturbo", "ohturbo", "vrecip", "oilpump", "screw_casing", "crankcase")   # 軸でつなぐ機器どうしは、近くて当たり前
 GROUPS = ("つながり", "干渉・すきま", "保守空間", "支持", "応力", "ノズル荷重", "振動", "脈動", "圧力損失", "重心・架台")
 SPAN = {15: 2.1, 20: 2.1, 25: 2.1, 32: 2.5, 40: 2.7, 50: 3.0, 65: 3.4, 80: 3.7, 90: 4.0, 100: 4.3, 125: 4.8, 150: 5.2, 200: 5.8, 250: 6.7, 300: 7.0, 350: 7.6, 400: 8.2}    # 水平管の支持間隔の目安 m（水入り・一般値）
 SAG = 3.0                                                                # 自重たわみの目安 mm
@@ -362,6 +363,12 @@ def _loss(B, net, V, st, op, kind, r0):
     return dict(m0=r0["m"], P0=r0["P"], m=None, P=None, dm=None, dP=None, legs=[dict(leg=a, stage=b, **o) for (a, b), o in g.items()], drops=[])
 
 
+def _able(U):
+    """位置を変えられる機器。標準の機種の可動機器と、追加した機器"""
+    from .added import movable
+    return [*U.base.movable, *(q[0] for q in movable(U.extra.values()) if q[3])]
+
+
 SMALL = {"cable", "tubing", "gauge", "thermo"}
 
 
@@ -482,7 +489,7 @@ def _gap(B, U, V, pl, changed, clash, ref, prog, old=None):
         c = [q for q in c if (q[0] in U.mv or q[1] in U.mv) and ty[q[0]] in h and ty[q[1]] in h]
     prog(.6, f"部品どうしの重なりを調べています（{len(c)} 組）")
     hit = pairs(ref, U, V, pl, c, jn, clash == "exact")
-    nq = 0
+    nq, able = 0, _able(U)
     for a, b, v, est in sorted(hit, key=lambda q: -q[2])[:40]:
         lo, hi = np.maximum(bb[a][0], bb[b][0]), np.minimum(bb[a][1], bb[b][1])
         e = hi - lo
@@ -491,9 +498,9 @@ def _gap(B, U, V, pl, changed, clash, ref, prog, old=None):
         if soft:
             fx = "計器の導圧管と電線は、据付の時に現物に合わせて通し直せます"
         else:
-            m = next((x for x in (a, b) if x in U.mv), None) or next((x for x in (a, b) if x in U.base.movable), None) or (a if a in changed else b)
+            m = next((x for x in (a, b) if x in U.mv), None) or next((x for x in (a, b) if x in able), None) or (a if a in changed else b)
             q = _part(ty, V, pl, m, b if m == a else a, U.mv) if nq < (8 if clash == "exact" else 3) else None
-            act = {"mv": [m, *(q[1] if k == q[0] else 0 for k in range(3))]} if q and m in U.base.movable else None
+            act = {"mv": [m, *(q[1] if k == q[0] else 0 for k in range(3))]} if q and m in able else None
             nq += 1
             fx = f"「{nm[m]}」を {'XYZ'[q[0]]} 方向へ {q[1]:+.0f} mm ずらすと離れます" if q else f"「{nm[m]}」か「{nm[b if m == a else a]}」の位置を変えてください"
         B.add("干渉・すきま", "warn" if soft else "ng", f"{nm[a]} と {nm[b]} の重なり", ("約 " if est else "") + f"{v:.0f} cm³ 重なっています", a if a in changed else b, _r(v), 1 if frozenset((a, b)) not in jn else 60, "cm³", fx, (lo + hi) / 2, also=[b if a in changed else a], act=act)
@@ -502,10 +509,10 @@ def _gap(B, U, V, pl, changed, clash, ref, prog, old=None):
     # 機器どうしの通路
     tr = {}
     solid = [i for i in ids if ty[i] in ("vessel", "hx", *ADDED, "panel", "motor", "gearbox", "screw_casing", "volute", "cylinder", "crankcase", "frame", "stairs", "steelframe", "enclosure")]
-    mv = [i for i in U.mv if i in solid]
+    mv = [i for i in solid if i in U.mv or i in U.extra]
     for a in mv:
         for b in solid:
-            if a == b or (b in mv and b < a):
+            if a == b or (b in mv and b < a) or ty[a] in SHAFT and ty[b] in SHAFT:
                 continue
             for i in (a, b):
                 tr.setdefault(i, to_world(pl[i], cloud(ty[i], V[i])))
@@ -579,8 +586,34 @@ def _cog(B, U, V, pl, materials, changed):
             B.add("重心・架台", "ng" if ov[k] > w / 3 else "warn", f"{B.names[i]} が架台からはみ出しています", f"脚（幅 {w:.0f} mm）が架台の {'XY'[k]} 方向の端から {ov[k]:.0f} mm 出ています", i, _r(ov[k], 0), 0, "mm", f"{'XY'[k]} 方向へ {ov[k]:.0f} mm 戻すか、架台を広げてください", f.mean(0))
         elif z0 > zt + 8 or z0 < zt - 8 and ov.max() <= 5:
             B.add("重心・架台", "warn", f"{B.names[i]} の据付面", f"架台の上面から {z0 - zt:+.0f} mm の高さにあります", i, _r(z0 - zt, 0), 0, "mm", "高さに合わせた台か脚を用意してください" if z0 > zt else "架台に食い込んでいます。上へ動かしてください", f.mean(0))
+    _floor(B, U, V, pl, o)
     B.add("重心・架台", "na", "地震・風・輸送時の荷重", "設置場所の条件が決まらないため計算していません", fix="設置場所の設計震度をもとに、基礎ボルトの計算をしてください")
     return dict(m=float(m), p=[float(q) for q in c])
+
+
+def _floor(B, U, V, pl, o):
+    """追加した機器の据付面。架台の上か、床に載っているか"""
+    b = V["base"]
+    zt, h = base_top(b), np.array((b["L"], b["W"])) / 2
+    for i in _able(U):
+        t = U_t(U, i)
+        if i not in U.extra or t in ("coupling", "bundle") or pl[i][1][2] < .9 and t not in ("hx",):
+            continue                                                     # 横倒しの物は脚の位置が分からない
+        q = to_world(pl[i], cloud(t, V[i]))
+        z0 = q[:, 2].min()
+        f = q[q[:, 2] < z0 + 40]
+        d = np.abs(f - o)[:, :2] - h
+        k = (d < 0).all(1)
+        if k.any() and not k.all() and z0 > 40:
+            j = int(np.maximum(d, 0).max(0).argmax())
+            B.add("重心・架台", "ng", f"{B.names[i]} が架台の縁に掛かっています", "脚の一部だけが架台に載っています", i, fix=f"{'XY'[j]} 方向へ動かして、架台の上か、架台の外の床に全部の脚を載せてください", pos=f.mean(0))
+            continue
+        z = zt if k.all() else 0.0
+        if abs(z0 - z) > 8:
+            nm = "架台の上面" if k.all() else "床"
+            up = z0 > z
+            m = [i, 0, 0, round(float(z - z0), 1)]
+            B.add("重心・架台", "warn", f"{B.names[i]} の据付面", f"{nm}から {z0 - z:+.0f} mm の高さにあります", i, _r(z0 - z, 0), 0, "mm", (f"{nm}に下ろすか、高さに合わせた台を用意してください" if up else f"{nm}に食い込んでいます。上へ動かしてください"), f.mean(0), dict(mv=m))
 
 
 def U_t(U, i):
