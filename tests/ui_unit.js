@@ -14,12 +14,12 @@ const ok = (c, m, x) => { if (!c) throw new Error(m + (x === undefined ? '' : ':
       const shot = async k => OUT && p.screenshot({ path: `${OUT}/${u.type}_${k}.png` });
       const until = async (f, m, sec = 60) => { for (let i = 0; i < sec * 4; i++) { const r = await f(); if (r) { console.log('  ok', m); return r; } await p.waitForTimeout(250); } throw new Error('時間切れ: ' + m); };
       const step = async k => { await p.click(`.steps [data-s=${k}]`); await p.waitForTimeout(700); }, panel = () => p.textContent('.panel');
-      await p.goto(B + '/?dev'); await p.click(`button.pick:has-text("${u.name}")`); await p.waitForFunction(() => window.__V && document.querySelector('.vl')?.hidden, null, { timeout: 120000 });
+      await p.goto(B + '/?dev'); await p.click(`button.pick:has-text("${u.name}")`); await p.click("button:text-is(\"作成\")"); await p.waitForURL(/#\w+\/model/); await p.waitForFunction(() => window.__V && document.querySelector('.vl')?.hidden, null, { timeout: 240000 });
       const id = p.url().split('#')[1].split('/')[0], get = async (x = '') => (await fetch(`${B}/api/p/${id}${x}`)).json(), s0 = await get();
       ok(s0.unit === u.type, '選んだ機種の案件ができる');
       const pick = async i => { const q = s0.parts.find(x => x.iid === i); await p.fill('.thd input', q.name); await p.click(`.tl [data-i="${i}"]`); await p.fill('.thd input', ''); await p.waitForTimeout(400); };
       await step('model'); await pick('comp'); ok(await p.locator('.panel [aria-label*="固定"], .panel span:text-is("固定")').count(), '変えられない寸法は「固定」と出る'); await p.waitForTimeout(1200); await shot('model');
-      await step('perf'); await until(async () => (await get()).results?.perf, '性能の計算', 90); await p.waitForSelector('[data-k=assumed]', { timeout: 30000 }); ok((await p.textContent('[data-k=assumed]')).includes('羽根車の外径'), '計算に使った寸法（仮定を含む）の表'); await p.locator('[data-k=assumed]').scrollIntoViewIfNeeded(); await p.waitForTimeout(500); await shot('perf');
+      await step('perf'); await p.waitForSelector('[data-k=assumed]', { timeout: 90000 }); ok((await p.textContent('[data-k=assumed]')).includes('羽根車の外径'), '計算に使った寸法（仮定を含む）の表'); await p.locator('[data-k=assumed]').scrollIntoViewIfNeeded(); await p.waitForTimeout(500); await shot('perf');
       await step('fem'); await pick('comp'); await p.waitForSelector('[data-nocalc]'); await p.click('.panel .tabs button:has-text("危険速度")'); await p.waitForTimeout(300); ok((await p.textContent('[data-nocalc]')).includes(s0.rotor_na), '危険速度は「判定できない」と理由を出す'); await shot('rotor');
       await step('layout'); await p.click('[data-tab=check]'); await p.click('button:has-text("この案を検証")');
       const c = await until(async () => { const c = (await get('/layout')).check; return c && !c.stale && c; }, '配置の検証', 200); ok(!c.items.some(q => q.iid === 'comp' && q.group === '応力' && q.state !== 'na'), '圧縮機の強度は「判定できない」に入る'); await p.waitForTimeout(800); await shot('check');

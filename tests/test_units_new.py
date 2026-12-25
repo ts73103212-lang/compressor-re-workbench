@@ -181,3 +181,16 @@ def test_rotor_reason():
         V, _ = resolve(u, {})
         with pytest.raises(ValueError, match="判定できません"):
             from_unit(UNITS[u].spec["kind"], V, dict(UNITS[u].spec))
+
+
+def test_multistage_parts():
+    """多段ターボと竪型レシプロの部品型からも、段ごとの寸法を取り出して計算できる（機種としての組立はまだ無い）"""
+    v = REGISTRY["igturbo"].clean(dict(n=3))
+    V = dict(comp=v)
+    st = system.turbo_stages(V)
+    assert [a["D2"] for a, _ in st] == [v["D1"], v["D2"], v["D3"]] and [a["shaft"] for a, _ in st] == [0, 0, 1] and st[2][0]["rr"] == 1.5
+    r = turbo.machine(st, OPT, 3.0, 15000)
+    assert r and len(r["stages"]) == 3 and r["pd"] > r["stages"][0]["p2"]
+    v = REGISTRY["vrecip"].clean(dict(n=2))
+    r = system.core("recip", dict(comp=v), dict(OPR, pd=.8))
+    assert len(r["stages"]) == 2 and r["stages"][1]["p2"] == pytest.approx(.8, rel=1e-9) and r["P"] > r["P_ind"] > 0
