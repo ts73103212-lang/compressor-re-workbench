@@ -46,7 +46,7 @@ def _trace(net, V, st, n0, drops):
         s = segs[-1]
         s.ids.append(i)
         d = sum(q["dp"] for q in dp.get(i, []) if q["leg"] not in ("油", "冷却水"))
-        if b.role == "cooler":
+        if b.role == "cooler" and i == state.MAIN:                       # 追加した冷却器は、容積と抵抗だけを見込む
             s.V += b.vol / 2
             s.dp += d
             cuts.append(i)
@@ -59,7 +59,7 @@ def _trace(net, V, st, n0, drops):
         else:
             s.V += b.vol if t != "pipe" else 0
             s.dp += d
-            if b.role not in ("vessel", "filter"):
+            if b.role not in ("vessel", "filter", "cooler"):
                 L = run_length(t, v)
                 s.L += L
                 s.LA += L / (math.pi / 4 * bore(net.nodes[n].port.dn) ** 2)
@@ -98,7 +98,7 @@ class Plant:
         pl = U.place(V)
         s.net = net = network.build(U, V, pl, materials)
         s.r0 = system.run(s.kind, V, op)
-        s.st = state.assign(net, s.kind, op, s.r0)
+        s.st = state.assign(net, s.kind, op, s.r0, V)
         s.D = flow.drop(net, V, s.st, op["gas"])
         q, dpi = flow.corrected(s.kind, op, s.D)
         if s.kind != "screw":

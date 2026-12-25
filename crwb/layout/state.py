@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from ..perf import gas as G
 
 WATER_IN, WATER_OUT, WATER_P = 32.0, 42.0, .4                             # 冷却水（性能計算と同じ温度。圧力は仮定、MPa abs）
+MAIN = "cooler"                                                          # 性能計算の対象の冷却器（標準の機器の iid）
 RHO = {"油": 870.0, "水": 995.0}
 MU = {"油": .02, "水": 7.7e-4}
 
@@ -44,15 +45,25 @@ def sources(kind, op, r):
     return out
 
 
-def assign(net, kind, op, r):
-    """各部品・各口の状態。戻り: {(iid, 口): State}。つながっていない部品は入らない"""
+def assign(net, kind, op, r, V=None):
+    """各部品・各口の状態。戻り: {(iid, 口): State}。つながっていない部品は入らない。
+    V: 寸法（油ポンプの昇圧に使う）"""
     out = {}
+    if r.get("cooler"):
+        more = [i for i, b in net.bodies.items() if b.role == "cooler" and i != MAIN]
+    else:
+        more = []
     q = [(n, s) for n, s in sources(kind, op, r).items() if n in net.nodes]
     for i, b in net.bodies.items():
-        if b.role == "cooler":
+        if b.role == "cooler" and i not in more:
             mw = r.get("cooler", {}).get("water") or 0
             q += [((i, "T1"), State(WATER_P, WATER_IN, "水", mw * 995 / 3600, "冷却水")), ((i, "T2"), State(WATER_P, WATER_OUT, "水", mw * 995 / 3600, "冷却水"))]
+    q += [((i, k), None) for i in more for k in ("T1", "T2")]              # 主流をたどり終えてから、追加した冷却器の水側を決める
     for n0, s0 in q:
+        if s0 is None:
+            if (n0[0], "S1") not in out and (n0[0], "S2") not in out:
+                continue                                                 # 圧縮機とつながっていない
+            s0 = State(WATER_P, WATER_IN if n0[1] == "T1" else WATER_OUT, "水", 0.0, "冷却水")      # 水量は計算していない
         todo = [(n0, s0)]
         while todo:
             n, s = todo.pop()
@@ -64,15 +75,18 @@ def assign(net, kind, op, r):
                 continue
             out[m] = s
             b = net.bodies[m[0]]
-            if b.role in ("compressor", "inst"):
+            if b.role in ("compressor", "inst", "motor"):
                 continue
             if b.role == "cooler" and m[1][0] == "T":
                 continue
             for x in net.across(m):
                 t, u = s, next(k.use for k in b.ports if k.key == x[1])
-                if b.role == "cooler":
+                if b.role == "pump":
+                    dp = (V or {}).get(m[0], {}).get("dp", 0.0)
+                    t = replace(s, p=max(s.p + (dp if x[1] == "dis" else -dp), .0013))
+                elif b.role == "cooler":
                     t = replace(s, T=s.T - 20 if s.fluid == "油" else op.get("t_cool", 40), p=s.p if s.fluid == "油" else s.p * (1 - op.get("dp_cool", .02)), leg=s.leg)
-                elif net.types[m[0]] == "vessel" and u == "liq" and kind == "screw":
+                elif net.types[m[0]] in ("vessel", "hvessel") and u == "liq" and kind == "screw":
                     t = State(s.p, s.T, "油", r.get("m_oil") or 0, "油")
                 elif u == "vent":
                     t = replace(s, p=.1013, T=20.0, dead=True, m=0)

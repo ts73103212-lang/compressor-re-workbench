@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from ..core import REGISTRY
 from ..standards import MATERIALS, PIPE, flange
-from ..parts import static, turbo
+from ..parts import exchanger, machine, static, turbo
 from ..parts.piping import Bottle, Valve, bends
 
 PI = math.pi
@@ -25,7 +25,7 @@ class Port:
 
 @dataclass
 class Body:
-    role: str                    # compressor / vessel / cooler / filter / pipe / joint / inst
+    role: str                    # compressor / vessel / cooler / filter / pipe / joint / inst / pump / motor
     ports: list = field(default_factory=list)
     links: list = field(default_factory=list)      # 通り抜けできる口の組
     mass: float = 0.0
@@ -159,6 +159,53 @@ def _hx(v, rho):
     po = [Port(k, *map(tuple, static.HeatExchanger.port(v, k)), int(v["dn1" if k[0] == "S" else "dn2"]), "10K", "gas" if k[0] == "S" else "cw") for k in ("S1", "S2", "T1", "T2")]
     vt = v["nt"] * PI / 4 * v["do"] ** 2 * L * 1e-9
     return Body("cooler", po, [("S1", "S2"), ("T1", "T2")], 0.0, a * L * 1e-9 - vt, vt * .7 + 2 * a * v["Lc"] * 1e-9, True)
+
+
+@body_of("hvessel")
+def _hvessel(v, rho):
+    C = exchanger.HVessel
+    N = C.nozzles(v)
+    m = shell_mass(v["Di"], v["t"], v["th"], v["TL"], rho) + sum(nozzle_mass(n[1], n[5], v["proj"], rho) for n in N)
+    ro, w = v["Di"] / 2 + v["t"], v["wb"]
+    W = 1.74 * (ro + 9)
+    web = W * (v["hs"] - ro / 2) - ro ** 2 * (PI / 3 - math.sqrt(3) / 4)      # 立板: 胴に隠れる弓形を除く
+    m += 2 * rho * 1e-9 * (web * 12 + (W + 40) * w * 16 + 2 * PI / 3 * ro * (w + 60) * 9 + 10 * w * .85 * (2 * (v["hs"] - ro / 2) + v["hs"] - ro))
+    if v["dn6"]:
+        fo, *_, tf = flange(v["dn6"], "10K")
+        m += PI / 4 * fo ** 2 * tf * rho * 1e-9
+    return Body("vessel", [Port(n[0], *C.port(v, n[0]), int(n[1]), n[5], n[6]) for n in N], [("N1", "N2"), ("N1", "N3")], m, shell_vol(v["Di"], v["TL"]), ground=True)
+
+
+@body_of("utube")
+def _utube(v, rho):
+    C = exchanger.UTube
+    po = [Port(k, *C.port(v, k), int(v["dn1" if k[0] == "S" else "dn2"]), v["cls"], "gas" if k[0] == "S" else "cw") for k in ("S1", "S2", "T1", "T2")]
+    a, R = PI / 4 * v["Di"] ** 2, C.rows(v)
+    Lt = v["nt"] * (2 * v["L"] + PI * sum(R) / len(R))
+    vt = PI / 4 * v["do"] ** 2 * Lt * 1e-9
+    return Body("cooler", po, [("S1", "S2"), ("T1", "T2")], 0.0, shell_vol(v["Di"], C.geo(v)["L1"]) - PI / 24 * v["Di"] ** 3 * 1e-9 - vt, vt * (1 - 2 * v["tw"] / v["do"]) ** 2 + a * v["Lc"] * 1e-9, True)
+
+
+@body_of("pfhx")
+def _pfhx(v, rho):
+    C = exchanger.PlateFin
+    po = [Port(k, *C.port(v, k), int(v["dn1" if k[0] == "S" else "dn2"]), "10K", "gas" if k[0] == "S" else "cw") for k in ("S1", "S2", "T1", "T2")]
+    core = v["n"] * v["L"] * (v["W"] - 24) * (v["hf"] - v["tf"] * (1 + v["hf"] / v["pf"])) * 1e-9 / 2      # 層は 2 つの流体で半分ずつとみなす
+    H = C.height(v)
+    return Body("cooler", po, [("S1", "S2"), ("T1", "T2")], 0.0, core + PI / 4 * (H - 2 * v["th"]) ** 2 * (v["W"] - 2 * v["th"]) * 1e-9, core + PI / 4 * (v["Dh"] - 2 * v["th"]) ** 2 * H * 1e-9, True)
+
+
+# ---- 補機 ----
+@body_of("boxmotor")
+def _boxmotor(v, rho):
+    C = machine.BoxMotor
+    return Body("motor", [Port(k, *C.port(v, k), int(v["dn"]), "10K", "cw") for k in ("T1", "T2")] if v["cool"] == machine.COOL[1] else [], [], 0.0, ground=True)
+
+
+@body_of("oilpump")
+def _oilpump(v, rho):
+    C = machine.OilPump
+    return Body("pump", [Port("suc", *C.port(v, "suc"), int(v["dns"]), v["cls"], "liq"), Port("dis", *C.port(v, "dis"), int(v["dnd"]), v["cls"], "liq")], [("suc", "dis")], 0.0, ground=True)
 
 
 @body_of("levelgauge")

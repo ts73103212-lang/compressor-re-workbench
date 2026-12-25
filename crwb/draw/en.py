@@ -93,6 +93,18 @@ N1 入口 呼び径=N1 inlet DN|N1 高さ=N1 height|N1 方位=N1 azimuth|N2 上�
 長手 柱心間=Long. column centers|幅 柱心間=Trans. column centers|長手の柱間数=Long. bays|幅の柱間数=Trans. bays|床の段数=No. of floors|1 段目の床高さ=1st floor level|2 段目以上の階高=Upper storey height|柱 H形鋼=Column H-section|大ばり H形鋼=Girder H-section|小ばり H形鋼=Beam H-section|小ばり間隔（上限）=Max. beam spacing|床=Floor|柱脚ベース板厚=Base plate thk.|長手の筋かい=Long. bracing|長手の筋かい 面=Long. brace faces|幅方向の筋かい=Trans. bracing|筋かい 山形鋼=Brace angle section
 手すり 前(-Y)=Handrail front (-Y)|手すり 右(+X)=Handrail right (+X)|手すり 後(+Y)=Handrail rear (+Y)|手すり 左(-X)=Handrail left (-X)|手すりを付ける床=Handrail floors|手すり高さ=Handrail height|はしご=Ladder|はしごの面=Ladder face|はしごの位置（面の中央から）=Ladder offset|降り口の床高さ=Landing level|踏ざんの幅=Rung width|踏ざん〜床の縁=Rung to floor edge|手掛かり高さ（床から）=Grab rail height|背かご=Cage|背かごの下端=Cage bottom level|壁つなぎの段数=No. of wall ties
 昇り高さ=Rise|傾き=Slope|踏板の幅=Tread width|蹴上げ（目標）=Riser (target)|側板のせい=Stringer depth|手すり=Handrail|手すり高さ（段鼻から）=Handrail height (nosing)|支柱間隔（上限）=Max. post spacing|手すり管 呼び径=Handrail pipe DN|つま先板の高さ=Toe board height|つま先板の側=Toe board side|高さ（屋根上面）=Height (roof top)|パネル厚=Panel thickness|土台みぞ形鋼の高さ=Base channel height|パネル幅（上限）=Max. panel width|正面の扉=Front doors|扉の幅=Door width|扉ののぞき窓=Door window|給気ルーバ=Inlet louver|屋根の排気フード=Roof exhaust hood|配管貫通口 径=Pipe penetration dia.
+N2 出口 呼び径=N2 outlet DN|サドル幅=Saddle width|コア側板厚=Side plate thickness|横置き容器=Horizontal Vessel|U字管式熱交換器=U-tube Heat Exchanger|プレートフィン熱交換器=Plate-fin Heat Exchanger|箱形電動機=Box-frame Motor|油ポンプ（電動機付き）=Oil Pump with Motor|油ポンプ=Oil Pump
+軸心高さ(底面から)=Centerline height (from base)|サドル間隔=Saddle spacing|N1 位置(左 TL から)=N1 location (from left TL)|N2 位置(左 TL から)=N2 location (from left TL)|N3 位置(左 TL から)=N3 location (from left TL)|N4 位置(左 TL から)=N4 location (from left TL)
+N3 底部 呼び径=N3 bottom nozzle size|液面計座 位置(左 TL から)=Level gauge connection location (from left TL)|サドルの片側は長穴とし、熱伸びを拘束しないこと=Slot the holes of one saddle to allow thermal expansion
+伝熱管 直管長さ=Tube straight length|伝熱管肉厚=Tube wall thickness|U 字管本数=Number of U-tubes|バッフル間隔=Baffle spacing|伝熱管は中心断面の列だけを図示し、質量は全数で計算=Only tubes in the center plane are shown. Mass includes all tubes
+管束を引き抜く空間を水室側に確保すること=Provide tube bundle removal space at channel end|コア長さ=Core length|コア幅=Core width|層数(両流体の合計)=Number of layers (both fluids)|フィン高さ=Fin height|フィンピッチ=Fin pitch|フィン板厚=Fin thickness
+仕切板厚=Parting sheet thickness|ヘッダ板厚=Header thickness|冷却側ヘッダ直径=Coolant header diameter|ガス側ノズル 呼び径=Gas nozzle size|冷却側ノズル 呼び径=Coolant nozzle size|コア中心高さ(底面から)=Core center height (from base)
+アルミニウム合金製、真空ろう付け=Aluminum alloy, vacuum brazed|コアは中実で図示し、質量はフィン・仕切板から計算=Core is shown solid. Mass is calculated from fins and parting sheets
+フランジ JIS B 2220 10K（ルーズフランジとし、異種金属の絶縁を行う）=Flanges: JIS B 2220 10K, loose type with dissimilar metal insulation|ノズルに配管荷重を掛けないこと=Do not apply piping loads to nozzles
+フレーム幅=Frame width|フレーム高さ(底面から)=Frame height (from base)|上部冷却器の高さ=Top cooler height|冷却方式=Cooling method|冷却水口 呼び径=Cooling water connection size|空気冷却器付き=With air-to-air cooler|水冷却器付き=With air-to-water cooler|開放形（吸気フード付き）=Open type with intake hood
+端子箱の向きは配線側に合わせる=Terminal box orientation to suit wiring side|基礎ボルト穴は概略位置を示す=Foundation bolt holes are approximate
+ポンプ胴の高さ=Pump body height|ポンプ長さ=Pump length|吸込口〜吐出口の面間=Face-to-face, suction to discharge|電動機 外径=Motor diameter|電動機 長さ=Motor length|電動機 定格出力=Motor rated power|昇圧=Differential pressure
+据付後に軸継手の心出しを行うこと=Align coupling after installation|吸込配管にストレーナを設けること=Provide strainer in suction piping
 """
 WORDS = dict(q.split("=", 1) for l in _W.strip().splitlines() for q in l.split("|") if q)
 
@@ -141,6 +153,9 @@ RULES = [(re.compile(a + r"\Z"), b) for a, b in (
     (rf"寸法の出所（±は 95% 区間）  他 {N} 件は報告書を参照", "DIMENSION SOURCES (± = 95% INTERVAL)  {0} more: see report"),
     (r"([1-9])段目?(.*)", lambda m, T_: f"{_st(m[1])} {T_(m[2].strip())}".strip()),
     (r"追加支持 (.+)", "Added Support {0}"),
+    (rf"管側 {N}A", "Tube side {0}A"), (rf"冷却側 {N}A", "Coolant side {0}A"), (rf"冷却水口 {N}A", "Cooling water {0}A"), (rf"吸込 {N}A", "Suction {0}A"), (rf"吐出 {N}A", "Discharge {0}A"),
+    (rf"U字管 φ{N}×{N} {N} 本", "U-tubes φ{0}×{1}, {2} pcs"), (rf"ガス側 {N}A、ヘッダ t{N}", "Gas side {0}A, header t{1}"),
+    (rf"層数 {N}、フィン 高さ {N}×ピッチ {N}×板厚 {N}", "{0} layers, fin height {1} × pitch {2} × thickness {3}"),
     (rf"配管（写真から）{N}", "Pipe {0} (from Photo)"), (rf"チューブ（写真から）{N}", "Tubing {0} (from Photo)"), (rf"ケーブル（写真から）{N}", "Cable {0} (from Photo)"),
     (r"(.+?)[（(]([^（(）)]+)[）)]", "{0} ({1})"),
     (r"(.+)〜(.+)", "{0} to {1}"),

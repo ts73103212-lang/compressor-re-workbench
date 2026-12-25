@@ -12,6 +12,7 @@ from . import acoustic, flow, mech, network, state
 from .route import INNER, SOFT, fault, lines_of
 from .shape import cloud, inertia, seg_points, to_world, upkeep
 
+ADDED = ("hvessel", "utube", "pfhx", "boxmotor", "oilpump")              # 追加で置ける大きな機器
 GROUPS = ("つながり", "干渉・すきま", "保守空間", "支持", "応力", "ノズル荷重", "振動", "脈動", "圧力損失", "重心・架台")
 SPAN = {15: 2.1, 20: 2.1, 25: 2.1, 32: 2.5, 40: 2.7, 50: 3.0, 65: 3.4, 80: 3.7, 90: 4.0, 100: 4.3, 125: 4.8, 150: 5.2, 200: 5.8, 250: 6.7, 300: 7.0, 350: 7.6, 400: 8.2}    # 水平管の支持間隔の目安 m（水入り・一般値）
 SAG = 3.0                                                                # 自重たわみの目安 mm
@@ -109,10 +110,11 @@ def evaluate(ref, V, op, materials=None, ref0=None, V0=None, clash="exact", prog
     prog(.05, "配管のつながりを調べています")
     net = network.build(U, V, pl, materials)
     r0 = system.run(kind, V, op)
-    st = state.assign(net, kind, op, r0)
+    st = state.assign(net, kind, op, r0, V)
     changed = _changed(U, V, pl, ref0, V0)
     P = Props(U, V, pl)
     _links(B, U, V, net, st)
+    _nocalc(B, net, st)
     prog(.15, "配管の応力と固有振動数を計算しています")
     M = mech.analyze(U, V, pl, net, st, materials)
     _mech(B, M, P, kind, V, op, net)
@@ -170,9 +172,19 @@ def _links(B, U, V, net, st):
     if not net.faults and not bad:
         k = sum(1 for n in net.nodes.values() if n.mate) // 2
         B.add("つながり", "ok", "配管の口", f"{k} か所の継手がすべて合っています（面のずれ {network.TOL_P:g} mm、傾き {network.TOL_A:g}° 以内）。外部との取合いは {len(net.opens)} か所です")
-    cold = [i for i, b in net.bodies.items() if state.of_body(st, net, i) is None and b.role != "inst"]
+    cold = [i for i, b in net.bodies.items() if state.of_body(st, net, i) is None and b.role not in ("inst", "motor")]
     if cold:
         B.add("つながり", "na", "圧縮機とつながっていない部品", f"{'、'.join(B.names[i] for i in cold[:6])}{' など' if len(cold) > 6 else ''}。圧力と温度が決まらないため、常温・大気圧として計算しました", cold[0], also=cold[1:], fix="圧縮機までつながる経路にしてください")
+
+
+def _nocalc(B, net, st):
+    """追加した機器のうち、強度・能力を計算しない物を「判定できない」と出す"""
+    for i, b in net.bodies.items():
+        c = REGISTRY[net.types[i]]
+        if c.nocalc:
+            B.add("応力", "na", f"{B.names[i]} の強度（対象外）", c.nocalc, i, fix="製造者の資料か、専用の計算で確かめてください")
+        if b.role == "cooler" and i != state.MAIN and (i, "S1") in st:
+            B.add("圧力損失", "na", f"{B.names[i]} の冷却能力と水側の圧力損失", "追加した熱交換器の能力は計算していません。ガスの出口温度は運転条件の「冷却後温度」、油は 20 ℃ 下がると仮定し、冷却水量は 0 として扱っています。性能計算と模擬運転の温度には反映されません", i, fix="熱交換器の伝熱計算で、出口温度と水量を確かめてください")
 
 
 def _sup(P, ids, pos, far=None):
@@ -213,6 +225,9 @@ def _mech(B, M, P, kind, V, op, net):
             B.add("応力", "ok", m["name"], f"最大で許容値の {max(w['r_sl'], w['r_se'], w['r_h']) * 100:.0f}%（{B.names[w['iid']]}）", w["iid"], _r(max(w["r_sl"], w["r_se"], w["r_h"]) * 100, 0), 100, "%")
         # ノズル荷重
         for q in m["nozzle"]:
+            if REGISTRY[net.types[q["iid"]]].nozzle_na:
+                B.add("ノズル荷重", "na", f"{q['name']}（口 {q['port']}、{q['dn']}A）", f"力 {q['F']:.0f} N、モーメント {q['M']:.0f} N·m が掛かります。{REGISTRY[net.types[q['iid']]].nozzle_na}", q["iid"], _r(q["val"]), None, "", "荷重の値を製造者に示して、許容できるか確かめてください", q["pos"])
+                continue
             r = q["val"] / q["lim"]
             comp = q["role"] == "compressor"
             s = "ok" if r <= .8 else "warn" if r <= 1 or not comp else "ng"
@@ -463,7 +478,7 @@ def _gap(B, U, V, pl, changed, clash, ref, prog, old=None):
         rel = lambda Q, a, b: np.linalg.solve(Q[a], Q[b])
         c = [(a, b) for a, b in c if not (kin(a) and kin(b) and np.allclose(rel(M, a, b), rel(M0, a, b), atol=.02))]
     if not clash:                                                        # 探索の途中: 動かした機器と大きな物だけを見る
-        h = ("vessel", "hx", "panel", "motor", "gearbox", "screw_casing", "volute", "cylinder", "crankcase", "frame", "coupling", "bottle", "distpiece", "jbox", "tray", "valve")
+        h = ("vessel", "hx", *ADDED, "panel", "motor", "gearbox", "screw_casing", "volute", "cylinder", "crankcase", "frame", "coupling", "bottle", "distpiece", "jbox", "tray", "valve")
         c = [q for q in c if (q[0] in U.mv or q[1] in U.mv) and ty[q[0]] in h and ty[q[1]] in h]
     prog(.6, f"部品どうしの重なりを調べています（{len(c)} 組）")
     hit = pairs(ref, U, V, pl, c, jn, clash == "exact")
@@ -486,7 +501,7 @@ def _gap(B, U, V, pl, changed, clash, ref, prog, old=None):
         B.add("干渉・すきま", "ok", "部品どうしの重なり", f"動いた部品 {len([i for i in changed if big(i)])} 点を含む {len(c)} 組を調べ、重なりはありません" + (f"。位置の関係が元と同じ {n0 - len(c)} 組は省きました" if n0 > len(c) else ""))
     # 機器どうしの通路
     tr = {}
-    solid = [i for i in ids if ty[i] in ("vessel", "hx", "panel", "motor", "gearbox", "screw_casing", "volute", "cylinder", "crankcase", "frame", "stairs", "steelframe", "enclosure")]
+    solid = [i for i in ids if ty[i] in ("vessel", "hx", *ADDED, "panel", "motor", "gearbox", "screw_casing", "volute", "cylinder", "crankcase", "frame", "stairs", "steelframe", "enclosure")]
     mv = [i for i in U.mv if i in solid]
     for a in mv:
         for b in solid:

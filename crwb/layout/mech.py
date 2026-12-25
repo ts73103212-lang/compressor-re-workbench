@@ -23,7 +23,8 @@ def nozzle_limit(dn):
 def anchor(type_, v, k, T):
     """固定された機器の口の熱変位（部品座標 mm）。k: 口の位置（部品座標）"""
     p = np.array(k, float)
-    o = {"vessel": (0, 0, -v.get("hs", 0)), "hx": (0, -v.get("hs", 0), v.get("L", 0) * .22)}.get(type_, (0, 0, 0))
+    o = {"vessel": (0, 0, -v.get("hs", 0)), "hx": (0, -v.get("hs", 0), v.get("L", 0) * .22), "hvessel": (-v.get("ls", 0) / 2, 0, 0), "utube": (-REGISTRY["utube"].geo(v)["ls"] / 2, 0, 0) if type_ == "utube" else 0,
+         "boxmotor": (-v.get("L", 0) * .53, 0, -v.get("hc", 0))}.get(type_, (0, 0, 0))
     return MATERIALS[REGISTRY[type_].material]["alpha"] * 1e-6 * (T - T0) * (p - np.array(o, float))
 
 

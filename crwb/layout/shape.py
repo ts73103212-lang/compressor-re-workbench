@@ -143,6 +143,10 @@ def upkeep(U, V, pl):
             r, e = v["Di"] / 2 + v["t"] + 50, 2 * v["tt"] + v["Lc"] + 20
             for lo, hi in ((-e - v["L"], -e), (v["L"] + e, 2 * v["L"] + e)):
                 put(i, nm, "伝熱管束を引き抜く空間", (-r, -r, lo), (r, r, hi), alt=i)
+        elif t == "utube":
+            C = REGISTRY["utube"]
+            g, r = C.geo(v), v["Di"] / 2 + v["t"] + 50
+            put(i, nm, "U 字管束を引き抜く空間", (g["xs"] - 1.05 * g["L1"], -r, v["hs"] - r), (g["xc"] - 25, r, v["hs"] + r))
         elif t == "panel":
             put(i, nm, "扉を開けて作業する空間", (-v["W"] / 2, -v["D"] / 2 - 800, 0), (v["W"] / 2, -v["D"] / 2 - 40, v["H"]))
         elif t == "filter":

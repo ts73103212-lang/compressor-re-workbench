@@ -31,7 +31,7 @@ def drop(net, V, st, gas):
     out = []
     for i, b in net.bodies.items():
         t, v = net.types[i], V[i]
-        if b.role in ("compressor", "inst") or t == "relief":
+        if b.role in ("compressor", "inst", "pump", "motor") or t == "relief":
             continue
         ps = [(k, st[(i, k.key)]) for k in b.ports if (i, k.key) in st and st[(i, k.key)].m > 0 and not st[(i, k.key)].dead]
         if not ps:

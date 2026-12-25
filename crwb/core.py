@@ -97,6 +97,9 @@ class Part:
     note_lines: tuple = ()
     acc = False                  # 配管・計装などの付属品（性能計算に影響しない）
     fit = True                   # 写真の輪郭照合・寸法逆算の対象にするか
+    nocalc = ""                  # 強度などを計算しない部品の理由。画面と報告書に「判定できない（対象外）」と出す
+    nozzle_na = ""               # 口の許容荷重の目安を当てはめられない理由（鋼製の機器用の目安が使えない物）
+    deps = ()                    # 形を作る時に使う、ほかの部品ファイル
     poly = False                 # 図面の陰線処理を多面体で行う（曲面が多い部品）
 
     @classmethod
@@ -147,7 +150,7 @@ class Part:
     @classmethod
     def spec(cls):
         return dict(type=cls.type, name=cls.name, category=cls.category, material=cls.material, color=cls.color,
-                    aux=cls.aux, acc=cls.acc, fit=cls.fit and not cls.aux, params=[asdict(p) for p in cls.params])
+                    aux=cls.aux, acc=cls.acc, fit=cls.fit and not cls.aux, nocalc=cls.nocalc or ("簡略形状のため、強度を計算していません。" if cls.aux else ""), params=[asdict(p) for p in cls.params])
 
 
 REGISTRY: dict[str, type[Part]] = {}
@@ -168,7 +171,8 @@ def _src(type_):
     from pathlib import Path
     d = Path(__file__).parent
     m = REGISTRY[type_].__module__.split(".")[-1] + ".py" if type_ in REGISTRY else "*.py"
-    fs = sorted({d / "core.py", d / "standards.py", d / "parts" / "piping.py", d / "parts" / "profile.py", *(d / "parts").glob(m)})
+    dep = [d / "parts" / f"{q}.py" for q in REGISTRY[type_].deps] if type_ in REGISTRY else []
+    fs = sorted({*dep, d / "core.py", d / "standards.py", d / "parts" / "piping.py", d / "parts" / "profile.py", *(d / "parts").glob(m)})
     return hashlib.sha1(b"".join(f.read_bytes() for f in fs if f.exists())).hexdigest()[:8]
 
 

@@ -38,6 +38,8 @@ def analyze(type_, values, op, material, case=0, quality="normal", custom=None, 
     say = progress or (lambda f, s: None)
     t0 = time.time()
     cls = REGISTRY[type_]
+    if cls.nocalc:
+        raise ValueError(f"{cls.name}は応力解析の対象外です（判定できない）。{cls.nocalc}")
     v = cls.clean(values)
     mat = MATERIALS[material]
     say(.05, "形状を準備しています")

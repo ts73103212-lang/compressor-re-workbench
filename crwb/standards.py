@@ -48,6 +48,7 @@ MATERIALS = {
     "Ti-6Al-4V": dict(E=110, nu=0.34, rho=4430, sy=830, su=895, sf=450, alpha=8.8, use="高速・軽量インペラ"),
     "SUS304": dict(E=193, nu=0.30, rho=7930, sy=205, su=520, sf=210, alpha=17.3, use="配管・容器"),
     "A7050-T7451": dict(E=71, nu=0.33, rho=2830, sy=440, su=510, sf=150, alpha=23.5, use="空気用インペラ"),
+    "A3003": dict(E=69, nu=0.33, rho=2730, sy=35, su=95, sf=35, alpha=23.2, use="アルミ熱交換器（ろう付け後・焼なまし材）"),
     "FC250": dict(E=110, nu=0.25, rho=7250, sy=165, su=250, sf=100, alpha=10.5, use="鋳鉄ケーシング", brittle=True),
     "FCD450": dict(E=169, nu=0.28, rho=7100, sy=280, su=450, sf=200, alpha=11.5, use="ケーシング・シリンダ"),
     "SCPH2": dict(E=203, nu=0.30, rho=7850, sy=245, su=480, sf=190, alpha=11.7, use="鋳鋼ケーシング"),

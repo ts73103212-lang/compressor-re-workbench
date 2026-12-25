@@ -1,5 +1,5 @@
 // 強度: 荷重条件 → 応力解析 → コンター。面を選んだ任意条件、固有値、危険速度
-import { S, h, fill, btn, num, pct, run, api, P, job, part, table, tag, stag, toast } from './ui.js';
+import { S, h, fill, btn, num, pct, run, api, P, job, part, spec, table, tag, stag, toast } from './ui.js';
 import { cssMap } from './view3d.js';
 import { line, COL } from './chart.js';
 let tab = 'std', cs = null, csk = '', ci = 0, quality = 'normal', shown = null, data = null, D = { field: 'vm', map: 'std', bands: 0, max: null, dx: 1, anim: false, wire: false, cond: false, mode: 0 }, cust = {}, fixAll = true;
@@ -67,7 +67,7 @@ export default {
     const T = [['std', '標準条件'], ['cust', '面を選んで指定'], ['modal', '固有値'], ...(S.p.kind === 'recip' ? [] : [['rotor', '危険速度']])];
     const tabs = h('div.tabs', null, T.map(([k, t]) => h('button', { cls: tab === k ? 'on' : '', onclick: () => { tab = k; if (shown) shape(ctx); else custom(ctx); ctx.render(); } }, t)));
     if (tab === 'rotor') { fill(box, tabs, rotorCard(ctx)); return; }
-    if (q.aux) { fill(box, tabs, h('p.empty', null, `${q.name}は簡略形状のため、応力解析の対象外です。左の一覧から別の部品を選んでください。`)); return; }
+    const nc = spec(i).nocalc; if (nc) { fill(box, tabs, h('div.card', { 'data-nocalc': 1 }, h('h3', null, `${q.name} の強度 `, tag('na', '判定できない（対象外）')), h('p', null, nc), h('p.small.mut', null, '問題がないという意味ではありません。左の一覧から別の部品を選ぶと、解析できます。'))); return; }
     const go = b => async e => { const r = await job(() => run(() => api(P('/fem/' + i), { body: { quality, ...b } }), e.target).then(x => { if (!x) throw new Error('計算を始められませんでした'); return x; })); if (r && S.step === 'fem' && S.sel === i) show(ctx, `${b.modal ? 'modal' : 'fem'}:${i}:${b.custom ? 'c' : b.case || 0}`); };
     const mesh = h('label.row', null, 'メッシュ', h('select', { 'data-k': 'q', onchange: e => { quality = e.target.value; } }, Object.entries(Q).map(([k, t]) => h('option', { value: k, selected: k === quality }, t))));
     const run_ = [...S.jobs.values()].some(j => j.fn === 'fem' && j.label.startsWith(q.name));

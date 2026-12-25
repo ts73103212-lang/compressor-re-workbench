@@ -27,7 +27,7 @@ function perf(ctx) {
   return o;
 }
 function strength(ctx) {
-  const i = S.sel, q = part(i); if (q.aux) return h('p.empty', null, `${q.name}は対象外です。左の一覧から別の部品を選んでください。`);
+  const i = S.sel, q = part(i); const nc = spec(i).nocalc; if (nc) return h('div.card', null, h('h3', null, `${q.name} の軽量化 `, tag('na', '判定できない（対象外）')), h('p', null, nc));
   cases(ctx); const L = spec(i).params.filter(x => x.kind === 'float' && srcOf(i, x.key).src !== 'linked'), K = kf[i] ||= new Set(L.filter(x => /^(t|tb|ts|th|tw|ft|tt|tr)$/.test(x.key)).slice(0, 2).map(x => x.key)), R = rng[i] ||= {}, r = S.p.results['optf:' + i];
   const lim = (x, j) => R[x.key]?.[j] ?? +Math.min(Math.max(S.p.V[i][x.key] * (j ? 1.4 : .6), x.lo), x.hi).toFixed(1);
   const o = [h('div.card', null, h('h3', null, `${q.name} の軽量化`), h('p', null, '応力解析を繰り返し、強度を満たす最も軽い寸法を探します。変える寸法を 1〜4 個選んでください。'), h('div', { style: { maxHeight: '260px', overflow: 'auto', margin: '7px 0' } }, table(['', '寸法', '>現在', '下限', '上限'], L.map(x => [h('input', { type: 'checkbox', checked: K.has(x.key), 'aria-label': x.label, onchange: e => { if (e.target.checked && K.size >= 4) { e.target.checked = false; return toast('選べるのは 4 個までです', 'ng'); } e.target.checked ? K.add(x.key) : K.delete(x.key); ctx.render(); } }), x.label, num(S.p.V[i][x.key]), ...[0, 1].map(j => K.has(x.key) ? h('input', { style: { width: '66px' }, value: lim(x, j), 'aria-label': `${x.label} ${j ? '上限' : '下限'}`, onchange: e => { const a = [lim(x, 0), lim(x, 1)]; a[j] = +e.target.value; R[x.key] = a; } }) : '')]))),

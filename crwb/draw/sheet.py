@@ -443,7 +443,8 @@ def part_sheet(type_, values, meta=None, info=None, paper="A3", scale=None, mark
         if i not in marked:
             t = t.replace("断面 A-A", "断面（中心線を通る面）")
         sh.it.text(cx, dy + l.box[1] - 7, t, h=3.5, l="文字")
-    vol = build_shape(type_, v).Volume()
+    from ..geom import MASS_FACTOR
+    vol = build_shape(type_, v).Volume() * MASS_FACTOR.get(type_, 1.0) * cls.mass_factor(v)      # 画面・部品表と同じ補正
     mat = info.get("material") or cls.material
     info.setdefault("mass", vol * MATERIALS[mat]["rho"] * 1e-9)
     info.update(material=mat, scale=scale_text(sc))

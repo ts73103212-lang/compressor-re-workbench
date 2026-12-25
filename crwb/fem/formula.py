@@ -18,7 +18,7 @@ def check(type_, v, op, material):
     al = allowable(material)
     p = max(op.get("pd", 1) - .1013, 0)
     out = []
-    if type_ == "vessel":
+    if type_ in ("vessel", "hvessel"):
         eta = .85
         D = v["Di"]
         out += [_r("胴の必要板厚", p * D / (2 * al * eta - 1.2 * p), v["t"], "mm", f"t = P·Di/(2σa·η−1.2P)  σa={al:.0f} MPa, η={eta}（腐れ代は含まない）"),

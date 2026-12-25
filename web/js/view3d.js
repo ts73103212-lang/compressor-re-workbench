@@ -44,7 +44,7 @@ function rope(q) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I); return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7, metalness: 0, side: THREE.DoubleSide }));
 }
 // 外側を透かす対象（中に部品が入る物）と、動作が重い時に回転中だけ省く小物
-const SHELL = new Set(['screw_casing', 'screw_cover', 'volute', 'gearbox', 'crankcase', 'cylinder', 'cyl_head', 'distpiece', 'vessel', 'hx', 'bottle']), TINY = new Set(['studs', 'boltset', 'bundle', 'gasket']);
+const SHELL = new Set(['screw_casing', 'screw_cover', 'volute', 'gearbox', 'crankcase', 'cylinder', 'cyl_head', 'distpiece', 'vessel', 'hvessel', 'hx', 'utube', 'bottle']), TINY = new Set(['studs', 'boltset', 'bundle', 'gasket']);
 // 映り込み用の簡単な周囲（上が明るい部屋）
 function surround(r) {
   const s = new THREE.Scene(), g = new THREE.BoxGeometry(1, 1, 1), P = (c, k, p, z) => { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.DoubleSide })); m.position.set(...p); m.scale.set(...z); s.add(m); };
