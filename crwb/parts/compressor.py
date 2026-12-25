@@ -184,15 +184,21 @@ def _blade(v, i, g):
             dict(D3=D3_D2 * D, b3=B3 * b2, dv=od - 2 * t, dns=g.dns, dnd=g.dnd))
 
 
+# 多段ターボと竪型レシプロは、まだ機種として選べず、計算に使わない入力欄を画面に出さないため、比率はここに置く（代表比率の仮定値）
+RATIO = dict(ig={**{f"b2r{i}": b for i, b in enumerate((.055, .042, .040, .032), 1)}, **{f"D1r{i}": b for i, b in enumerate((.53, .47, .48, .44), 1)}, **{f"beta1{i}": 54.0 for i in range(1, 5)}, "beta2": 35.0, "Z": 17, "nr": 1.5},
+             vr=dict(Sr=.45, dr=.15, lr=2.3))
+
+
 def stage_dims(v):
     """性能計算に使う各段の寸法。ターボは [(羽根車, 渦室)]、往復は [dict(cyl, rod, crank, conrod)]。圧縮機本体の部品でなければ空"""
     if "Tg" in v:
-        out = []
+        v, out = RATIO["ig"] | v, []
         for i, g in enumerate(GearedTurbo.stages(v), 1):
             a, b = _blade(v, i, g)
             out.append((dict(a, shaft=(i - 1) // 2, rr=1.0 if i <= 2 else v["nr"]), b))
         return out
     if "Hf" in v:
+        v = RATIO["vr"] | v
         S = v["Hc"] * v["Sr"]
         return [dict(cyl=dict(B=v[f"B{i}"], dns=int(v[f"dns{i}"]), dnd=int(v[f"dnd{i}"])), rod=dict(d=v["Dg"] * v["dr"]), crank=dict(S=S), conrod=dict(L=S * v["lr"])) for i in range(1, int(v["n"]) + 1)]
     return [_blade(v, "", OverhungTurbo.stage(v))] if "Lb" in v else []
@@ -221,10 +227,8 @@ class GearedTurbo(_Machine):
     type, name, color = "igturbo", "増速機一体型 多段ターボ圧縮機", "#6f93b3"
     params = (P("n", "段数", 4, 2, 4, "段", kind="int", snap="int"), P("hc", "軸心高さ(底面から)", 760.0, 250, 2500), P("e", "大歯車軸〜小歯車軸の距離", 530.0, 180, 1800), P("Tg", "増速機ケーシングの厚さ(軸方向)", 520.0, 180, 1800), P("ds", "軸端径", 90.0, 20, 350), P("ls", "軸端長さ", 170.0, 30, 600),
               P("Lin", "渦室中央〜吸込口の面", 330.0, 120, 1200, group="口"), P("Ld", "段の軸心〜吐出口の面", 640.0, 150, 2500, group="口"), P("dir", "吐出口の向き", UP, kind="choice", choices=(UP, DOWN), group="口"),
-              *(q for i, (D, a, b) in enumerate(((420.0, 300, 250), (360.0, 250, 200), (270.0, 200, 150), (230.0, 150, 100)), 1) for q in (P(f"D{i}", f"{i}段 羽根車の外径", D, 80, 1200, group=f"{i}段"), _dn(f"dns{i}", f"{i}段 吸込口 呼び径", a, NDN, f"{i}段"), _dn(f"dnd{i}", f"{i}段 吐出口 呼び径", b, DDN, f"{i}段"))),
-              *(q for i, b in enumerate((.055, .042, .040, .032), 1) for q in (_ratio(f"b2r{i}", f"{i}段 出口幅 / 外径", b, .01, .15), _ratio(f"D1r{i}", f"{i}段 入口シュラウド径 / 外径", (.53, .47, .48, .44)[i - 1], .25, .75), P(f"beta1{i}", f"{i}段 入口羽根角", 54.0, 20, 75, "°", "性能", tip="軸方向からの角度（平均径）。仮定値。" + ONLY))),
-              P("beta2", "出口後退角", 35.0, 0, 65, "°", "性能", tip="半径方向からの角度。仮定値。" + ONLY), P("Z", "羽根枚数", 17, 7, 30, "枚", "性能", kind="int", snap="int", tip="仮定値。" + ONLY), _ratio("nr", "3・4段の軸 / 1・2段の軸の回転数", 1.5, .5, 4))
-    nocalc = "外形と質量の目安だけを表す簡略形状です。羽根車とケーシングの強度・歯車・軸の振動は計算していません。性能は、この圧縮機を機種として選んだ時だけ計算します。"
+              *(q for i, (D, a, b) in enumerate(((420.0, 300, 250), (360.0, 250, 200), (270.0, 200, 150), (230.0, 150, 100)), 1) for q in (P(f"D{i}", f"{i}段 羽根車の外径", D, 80, 1200, group=f"{i}段"), _dn(f"dns{i}", f"{i}段 吸込口 呼び径", a, NDN, f"{i}段"), _dn(f"dnd{i}", f"{i}段 吐出口 呼び径", b, DDN, f"{i}段"))))
+    nocalc = "外形と質量の目安だけを表す簡略形状です。性能・羽根車とケーシングの強度・歯車・軸の振動は計算していません。"
 
     @classmethod
     def stages(cls, v):
@@ -414,9 +418,8 @@ class VerticalRecip(_Machine):
     params = (P("n", "シリンダ列数", 2, 1, 4, "列", kind="int", snap="int"), P("pitch", "シリンダの間隔", 560.0, 150, 1600), P("Wf", "クランクケースの幅", 700.0, 200, 2200), P("Hf", "クランクケースの高さ", 720.0, 200, 2200), P("hc", "軸心高さ(底面から)", 380.0, 90, 1200), P("Dg", "案内筒の外径", 330.0, 80, 1200), P("Lg", "案内筒の長さ", 560.0, 80, 2000),
               P("Hc", "シリンダの高さ", 420.0, 100, 1500, group="シリンダ"), P("hn", "シリンダ中心〜口の面", 400.0, 120, 1500, group="シリンダ"), P("cls", "口の圧力クラス", "20K", kind="choice", choices=("10K", "20K"), group="シリンダ"),
               P("Df", "はずみ車の外径", 700.0, 100, 2400, group="軸"), P("bf", "はずみ車の幅", 120.0, 20, 500, group="軸"), P("ds", "軸端径", 100.0, 20, 350, group="軸"), P("ls", "軸端長さ", 170.0, 30, 600, group="軸"),
-              *(q for i, (B, a, b) in enumerate(((300.0, 150, 125), (200.0, 100, 80), (150.0, 80, 65), (120.0, 65, 50)), 1) for q in (P(f"B{i}", f"{i}列 シリンダ内径", B, 40, 900, group=f"{i}列"), _dn(f"dns{i}", f"{i}列 吸込口 呼び径", a, DDN, f"{i}列"), _dn(f"dnd{i}", f"{i}列 吐出口 呼び径", b, DDN, f"{i}列"))),
-              _ratio("Sr", "行程 / シリンダの高さ", .45, .1, .7), _ratio("dr", "ピストンロッド径 / 案内筒の外径", .15, .05, .4), _ratio("lr", "連接棒の長さ / 行程", 2.3, 1.5, 5))
-    nocalc = "外形と質量の目安だけを表す簡略形状です。クランク軸とシリンダの強度・不つりあい力は計算していません。性能とロッド荷重は、この圧縮機を機種として選んだ時だけ計算します。"
+              *(q for i, (B, a, b) in enumerate(((300.0, 150, 125), (200.0, 100, 80), (150.0, 80, 65), (120.0, 65, 50)), 1) for q in (P(f"B{i}", f"{i}列 シリンダ内径", B, 40, 900, group=f"{i}列"), _dn(f"dns{i}", f"{i}列 吸込口 呼び径", a, DDN, f"{i}列"), _dn(f"dnd{i}", f"{i}列 吐出口 呼び径", b, DDN, f"{i}列"))))
+    nocalc = "外形と質量の目安だけを表す簡略形状です。性能・ロッド荷重・クランク軸とシリンダの強度・不つりあい力は計算していません。"
 
     @classmethod
     def geo(cls, v):
