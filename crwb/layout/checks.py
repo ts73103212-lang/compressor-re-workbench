@@ -6,7 +6,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 from ..core import REGISTRY
 from ..parts.unit import base_top, get_unit, world
-from ..perf import gas as G, system
+from ..perf import gas as G, hxrate, system
 from ..standards import PIPE
 from . import acoustic, flow, mech, network, state
 from .route import INNER, SOFT, fault, lines_of
@@ -114,7 +114,7 @@ def evaluate(ref, V, op, materials=None, ref0=None, V0=None, clash="exact", prog
     changed = _changed(U, V, pl, ref0, V0)
     P = Props(U, V, pl)
     _links(B, U, V, net, st)
-    _nocalc(B, net, st)
+    _nocalc(B, net, st, V, op, materials)
     prog(.15, "配管の応力と固有振動数を計算しています")
     M = mech.analyze(U, V, pl, net, st, materials)
     _mech(B, M, P, kind, V, op, net)
@@ -177,14 +177,25 @@ def _links(B, U, V, net, st):
         B.add("つながり", "na", "圧縮機とつながっていない部品", f"{'、'.join(B.names[i] for i in cold[:6])}{' など' if len(cold) > 6 else ''}。圧力と温度が決まらないため、常温・大気圧として計算しました", cold[0], also=cold[1:], fix="圧縮機までつながる経路にしてください")
 
 
-def _nocalc(B, net, st):
-    """追加した機器のうち、強度・能力を計算しない物を「判定できない」と出す"""
+def _nocalc(B, net, st, V, op, materials):
+    """追加した機器の強度（公式）と熱交換器の能力。計算しない物は「判定できない」と出す"""
+    from ..fem import formula
     for i, b in net.bodies.items():
         c = REGISTRY[net.types[i]]
         if c.nocalc:
-            B.add("応力", "na", f"{B.names[i]} の強度（対象外）", c.nocalc, i, fix="製造者の資料か、専用の計算で確かめてください")
-        if b.role == "cooler" and i != state.MAIN and (i, "S1") in st:
-            B.add("圧力損失", "na", f"{B.names[i]} の冷却能力と水側の圧力損失", "追加した熱交換器の能力は計算していません。ガスの出口温度は運転条件の「冷却後温度」、油は 20 ℃ 下がると仮定し、冷却水量は 0 として扱っています。性能計算と模擬運転の温度には反映されません", i, fix="熱交換器の伝熱計算で、出口温度と水量を確かめてください")
+            B.add("応力", "na", f"{B.names[i]} の強度（対象外）" if c.type != "utube" else f"{B.names[i]} の強度（計算していない項目）", c.nocalc, i, fix="製造者の資料か、専用の計算で確かめてください")
+        s = state.of_body(st, net, i)
+        if c.type in ("hvessel", "utube") and s:
+            F = formula.check(c.type, V[i], dict(op, pd=s.p), materials.get(i) or c.material)
+            bad = [q for q in F if q["state"] != "ok"]
+            w = bad or [max((q for q in F if q["lim"] > 0), key=lambda q: q["val"] / q["lim"])]
+            B.add("応力", "ng" if bad else "ok", f"{B.names[i]} の強度（公式）", f"必要板厚とサドルの局部応力など {len(F)} 項目を、{s.p:.2f} MPa で確かめました。" + ("基準を外れた項目: " if bad else "最も余裕の小さい項目: ") + "、".join(f"{q['name']} {q['val']:.1f}（基準 {q['lim']:.1f}）{q['unit']}" for q in w), i, fix="「強度」の画面で項目ごとの値と式を確かめ、板厚か支持を見直してください" if bad else "")
+        h = st.hx.get(i)
+        if isinstance(h, dict):
+            a = hxrate.advice(h)
+            B.add("圧力損失", "warn" if a else "ok", f"{B.names[i]} の冷却能力", hxrate.text(h) + "".join(f"。{x}" for x in h["note"]) + "。性能計算の温度には反映しません", i, _r(h["T2"]), h["target"] if "target" in h else None, "℃", a)
+        elif b.role == "cooler" and i != state.MAIN and (h or (i, "S1") in st):
+            B.add("圧力損失", "na", f"{B.names[i]} の冷却能力と水側の圧力損失", f"能力を計算できません（{h or 'ガスが流れていません'}）。ガスの出口温度は運転条件の「冷却後温度」、油は 20 ℃ 下がると仮定し、冷却水量は 0 として扱っています。性能計算と模擬運転の温度には反映されません", i, fix="条件を直すか、熱交換器の伝熱計算で、出口温度と水量を確かめてください")
 
 
 def _sup(P, ids, pos, far=None):
@@ -350,7 +361,7 @@ def _loss(B, net, V, st, op, kind, r0):
         w = max((d for d in D if (d["leg"], d["stage"]) == (leg, k)), key=lambda d: d["dp"])
         s = "ok" if x <= lim else "warn" if x <= 2 * lim else "ng"
         nm = {"油": "油の循環に使える差圧", "冷却水": "冷却水の圧力（ゲージ）"}.get(leg, f"{leg}圧力")
-        B.add("圧力損失", s, f"{leg}系統" + (f"（{k} 段）" if kind != "screw" and leg in ("段間", "吐出") else ""), f"配管 {o['L']:.1f} m で {o['dp']:.2f} kPa 下がります。{nm}の {x:.2f}% です。最も大きいのは「{B.names[w['iid']]}」の {w['dp']:.2f} kPa です", w["iid"], _r(o["dp"], 2), _r(lim * base / 100, 2), "kPa", "" if s == "ok" else f"「{B.names[w['iid']]}」を 1 つ太い管にするか、曲がりを減らしてください", None)
+        B.add("圧力損失", s, f"{leg}系統" + (f"（{k} 段）" if kind != "screw" and leg in ("段間", "吐出") else "") + ("（追加した冷却器）" if leg == "冷却水" and k >= 10 else ""), f"配管 {o['L']:.1f} m で {o['dp']:.2f} kPa 下がります。{nm}の {x:.2f}% です。最も大きいのは「{B.names[w['iid']]}」の {w['dp']:.2f} kPa です", w["iid"], _r(o["dp"], 2), _r(lim * base / 100, 2), "kPa", "" if s == "ok" else f"「{B.names[w['iid']]}」を大きくしてください" if w["part"] == "core" else f"「{B.names[w['iid']]}」を 1 つ太い管にするか、曲がりを減らしてください", None)
         if leg in ("吸込", "吐出", "段間"):
             tot += o["dp"]
     if r:

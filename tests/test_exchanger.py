@@ -242,7 +242,7 @@ def test_inline(t, v, k, z, x):
     I = [i for i in r["items"] if i["iid"] == "n1"]
     if t == "pfhx":
         assert [i for i in I if i["group"] == "ノズル荷重" and i["state"] == "na" and "アルミニウム" in i["why"]]
-        assert [i for i in I if i["group"] == "圧力損失" and i["state"] == "na"]
+        assert [i for i in I if i["group"] == "圧力損失" and "冷却能力" in i["name"] and i["val"]]      # 能力は計算値が出る
         assert not [i for i in I if i["group"] == "ノズル荷重" and i["state"] == "ok"]
     else:
         assert [i for i in I if i["group"] == "ノズル荷重" and i["state"] != "na"]

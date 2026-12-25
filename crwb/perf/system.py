@@ -168,6 +168,8 @@ def sweep(kind, V, op):
 def loads_for(kind, r, op, iid):
     """応力解析へ渡す運転条件"""
     d = dict(ps=op["ps"], pd=op["pd"], rpm=op["rpm"], power=r["P"], torque=r["torque"])
+    if iid[0] == "x" and iid[1:].isdigit():                              # 利用者が追加した部品の番号は、段の番号ではない
+        return d
     if kind == "turbo" and iid.endswith(("1", "2")):
         i = int(iid[-1]) - 1
         d["pd"] = r["stages"][i]["p2"]

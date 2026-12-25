@@ -6,7 +6,7 @@ import math
 import numpy as np
 from scipy.integrate import solve_ivp
 from ..parts.unit import get_unit
-from ..perf import gas as G, system, turbo
+from ..perf import hxrate, gas as G, system, turbo
 from . import flow, network, state
 from .acoustic import bore, run_length
 
@@ -546,6 +546,25 @@ class Rep:
         s.items.append(dict(state=st, name=name, why=why, fix=fix, val=val, lim=lim, unit=unit))
 
 
+def _added(P, R, o, a=1.0, i=-1):
+    """追加した熱交換器の、時刻 i の流量・温度でのガスの出口温度（その状態で落ち着いたとみなす）。a: 冷却水の定格比。能力を計算できない物は出さない（検証で「判定できない」と出る）"""
+    for x, h in P.st.hx.items():
+        if not isinstance(h, dict):
+            continue
+        k, j = next(((k, j) for k, (segs, *_) in enumerate(P.path) for j, s in enumerate(segs) if x in s.ids), (None, 0))
+        if k is None:
+            continue
+        q = 2 * k + min(j, 1)
+        nm, m = P.net.names[x], float(o["me"][i] if k == P.n - 1 else o["m"][i, k + 1])
+        try:
+            r = hxrate.rate(P.net.types[x], P.V[x], P.op["gas"], m, float(o["Tv"][i, q]) - 273.15, float(o["p"][i, q]), h["mw"] * a, h["kind"] == "parallel")
+        except hxrate.NotRated as e:
+            R.add("na", f"{nm} のガス出口温度", f"計算できません（{e}）", "条件を直すか、熱交換器の伝熱計算で確かめてください")
+            continue
+        lim = h["target"] if h["T2"] <= h.get("target", 0) else None
+        R.add("ok" if lim is None or r["T2"] <= lim + 5 else "warn", f"{nm} のガス出口温度", (f"冷却水が {a * 100:.0f}% に減ると、{h['T2']:.1f} ℃ から {r['T2']:.1f} ℃ になります" if a < 1 else f"{r['T2']:.1f} ℃（冷却水 {r['qw']:.1f} m³/h）") + f"。冷却水の出口は {r['tw2']:.1f} ℃ です。温度が落ち着いた後の値です", "" if lim is None or r["T2"] <= lim + 5 else "使用側で困らない温度か確かめてください", round(r["T2"], 1), None if lim is None else lim + 5, "℃")
+
+
 def _first(t, c):
     i = np.nonzero(c)[0]
     return float(t[i[0]]) if len(i) else None
@@ -596,6 +615,7 @@ def t_rated(P):
     R.add("ok" if T <= _tlim(P) else "ng", "吐出温度", f"{T:.1f} ℃（上限 {_tlim(P)} ℃）", "" if T <= _tlim(P) else "冷却を強めるか、圧力比を下げてください", round(T, 1), _tlim(P), "℃")
     kW = P.op.get("power_rated") or P.V["motor"]["kW"]
     R.add("ok" if o["P"][k] <= kW * .95 else "ng", "電動機の余裕", f"{o['P'][k]:.1f} kW（定格 {kW:g} kW の {o['P'][k] / kW * 100:.0f}%）", "", round(float(o["P"][k]), 1), kW, "kW")
+    _added(P, R, o)
     _surge(P, R, o, "運転する流量を増やすか、吐出圧力を下げてください")
     _common(P, R, o, "")
     return o, R, e
@@ -731,7 +751,7 @@ def t_slam(P):
         R.add("ok" if dp < .05 * P.pe0 else "warn", "弁を閉めた時の圧力波（ガス）", f"{dp * 1000:.2f} kPa（配管 {Lp:.1f} m、往復 {2 * Lp / g['a'] * 1000:.0f} ms、弁が閉まる時間 {tv:g} 秒）", "" if dp < .05 * P.pe0 else "弁を閉める時間を延ばしてください", round(dp * 1000, 2), round(50 * P.pe0, 1), "kPa")
     w = next((x for x in P.D if x["leg"] == "冷却水" and x["L"] > 0), None)
     if w:
-        Lw = sum(x["L"] for x in P.D if x["leg"] == "冷却水")
+        Lw = sum(x["L"] for x in P.D if x["leg"] == "冷却水" and x["stage"] == w["stage"])
         dp = 995 * 1350 * w["v"] / 1e6 * min(1.0, 2 * Lw / 1350 / tv)
         R.add("ok" if dp < .2 else "warn", "弁を閉めた時の圧力波（冷却水）", f"ユニット内の配管 {Lw:.1f} m では {dp * 1000:.1f} kPa です。外部の配管が長いと大きくなり、瞬時に閉めた場合の上限は {995 * 1350 * w['v'] / 1e6:.2f} MPa です", "" if dp < .2 else "弁を閉める時間を延ばしてください", round(dp * 1000, 1), 200, "kPa")
     _common(P, R, o, "")
@@ -789,6 +809,7 @@ def t_water(P):
         R.add("ok" if p.max() < P.vol[0]["ps"] else "warn", "段間の圧力", f"{p[0]:.3f} MPa から {p[i]:.3f} MPa になります", "", round(float(p.max()), 3), round(P.vol[0]["ps"], 3), "MPa")
     else:
         R.add("na", "油の劣化と粘度", "温度による粘度の変化と、それによる漏れ・摩擦の変化は含めていません", "温度が上がる時は、油の銘柄の使用温度範囲を確かめてください")
+    _added(P, R, o, a)
     _surge(P, R, o, "冷却水を戻すまで、流量を増やすか回転数を下げてください")
     _common(P, R, o, "")
     return o, R, {}

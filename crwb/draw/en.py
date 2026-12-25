@@ -107,6 +107,7 @@ N3 底部 呼び径=N3 bottom nozzle size|液面計座 位置(左 TL から)=Lev
 フレーム幅=Frame width|フレーム高さ(底面から)=Frame height (from base)|上部冷却器の高さ=Top cooler height|冷却方式=Cooling method|冷却水口 呼び径=Cooling water connection size|空気冷却器付き=With air-to-air cooler|水冷却器付き=With air-to-water cooler|開放形（吸気フード付き）=Open type with intake hood
 端子箱の向きは配線側に合わせる=Terminal box orientation to suit wiring side|基礎ボルト穴は概略位置を示す=Foundation bolt holes are approximate
 ポンプ胴の高さ=Pump body height|ポンプ長さ=Pump length|吸込口〜吐出口の面間=Face-to-face, suction to discharge|電動機 外径=Motor diameter|電動機 長さ=Motor length|電動機 定格出力=Motor rated power|昇圧=Differential pressure
+冷却水 入口温度=Cooling water inlet temp.|冷却水量=Cooling water flow|ガス側フィン形式=Gas side fin type|セレート長さ=Serration length|プレーン=Plain|セレート=Serrated
 据付後に軸継手の心出しを行うこと=Align coupling after installation|吸込配管にストレーナを設けること=Provide strainer in suction piping
 """
 WORDS = dict(q.split("=", 1) for l in _W.strip().splitlines() for q in l.split("|") if q)
