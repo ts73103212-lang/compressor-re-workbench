@@ -251,10 +251,10 @@ def inline():
 
 def test_views(inline):
     """検証・模擬運転・一覧が、同じ計算値を出す。計算できる項目は「判定できない」から消え、残りは対象外のまま"""
-    from crwb.layout import added, checks, optest
+    from crwb.layout import addhx, checks, optest
     from crwb.parts.unit import get_unit
     ref, V, op = inline
-    L = added.coolers(ref, V, op)
+    L = addhx.coolers(ref, V, op)
     assert len(L) == 1 and L[0]["r"] and L[0]["state"] in ("ok", "warn")
     I = [q for q in checks.evaluate(ref, V, op, clash=False)["items"] if q["iid"] == "n1"]
     c = next(q for q in I if "冷却能力" in q["name"])
@@ -267,7 +267,7 @@ def test_views(inline):
 
 def test_none_for_standard():
     """標準の 3 機種には追加の熱交換器が無く、一覧は空"""
-    from crwb.layout import added
+    from crwb.layout import addhx
     from crwb.parts.unit import get_unit, resolve
     for u in ("unit_screw", "unit_turbo", "unit_recip"):
-        assert added.coolers(u, resolve(u, {})[0], {k: x for k, x in get_unit(u).spec.items() if k != "kind"}) == []
+        assert addhx.coolers(u, resolve(u, {})[0], {k: x for k, x in get_unit(u).spec.items() if k != "kind"}) == []

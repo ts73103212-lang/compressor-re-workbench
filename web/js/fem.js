@@ -55,6 +55,7 @@ function formulas() {
   return h('div.card', { 'data-formula': 1 }, h('h3', null, '公式による照合'), h('p.small.mut', null, '応力解析とは別に、材料力学や規格の式で桁を確かめるものです。'), table(['項目', '>計算値', '>基準', '判定'], cs.formula.map(f => [h('span', { title: f.formula }, f.name), `${num(f.val)} ${f.unit === '-' ? '' : f.unit}`, num(f.lim), stag(f.state)])), h('details', null, h('summary', null, '使った式と前提'), cs.formula.map(f => h('p.small', null, h('b', null, f.name), '　' + f.formula))));
 }
 function rotorCard(ctx) {
+  if (S.p.rotor_na) return h('div.card', { 'data-nocalc': 1 }, h('h3', null, '危険速度 ', tag('na', '判定できない（対象外）')), h('p', null, S.p.rotor_na), h('p.small.mut', null, '問題がないという意味ではありません。製造者の計算書で確かめてください。'));
   const r = S.p.results.rotor, k = h('input', { style: { width: '90px' }, placeholder: '自動', 'aria-label': '軸受剛性' });
   return [h('div.card', null, h('h3', null, '危険速度'), h('div.row', null, '軸受剛性', k, 'N/m', btn('計算する', () => job(() => api(P('/rotor'), { body: k.value ? { k_brg: +k.value } : {} }), () => ctx.render()), { cls: 'pri' })), h('p.small.mut', null, '軸受剛性が空欄の場合は代表値で計算します。実際の軸受の値が分かれば入力してください。')),
     r && h('div.card', null, h('h3', null, '結果', stag(r.state), r.stale && tag('warn', '設計変更前の結果')), h('div.kpis', null, h('div.kpi', null, h('span', null, '運転回転数'), h('b', null, num(r.rpm, 0), h('small', null, 'rpm'))), h('div.kpi', null, h('span', null, '最も近い危険速度との差'), h('b', null, pct(r.sep, 0)), h('span', null, '目安 20% 以上'))), table(['次数', '>危険速度 rpm', '>運転回転数との比'], r.criticals.slice(0, 4).map((c, i) => [i + 1, num(c, 0), num(c / r.rpm)])),

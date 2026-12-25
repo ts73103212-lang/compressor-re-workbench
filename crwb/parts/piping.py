@@ -325,7 +325,8 @@ class Valve(_Acc):
         if f == "バタフライ弁":
             fo, pcd, n, h, ft = flange(d, v["cls"])
             g = pcd - h
-            S = [cyl(g / 2, F), cyl_dir(max(10, d * .11), g / 2 + 70, c, X), cyl_dir(max(14, d * .15), 16, (g / 2 + 55, 0, F / 2), X)]
+            # 弁棒は、両側の通しボルトの間に収まる太さにする
+            S = [cyl(g / 2, F), cyl_dir(max(10, min(d * .11, pcd / 2 * math.sin(math.pi / n) - h / 2 - 1)), g / 2 + 70, c, X), cyl_dir(max(14, d * .15), 16, (g / 2 + 55, 0, F / 2), X)]
             w = merge(S).cut(cyl(d / 2, F + 2, -1)).union(cyl(d / 2 - .5, max(6, d * .06), F / 2 - max(3, d * .03)))
             top = g / 2 + 71
         else:

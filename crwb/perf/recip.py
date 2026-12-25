@@ -100,12 +100,12 @@ def simulate(stages, op, detail=True):
         a = chamber(A, S, lr, cl, gas, p1, p2, T, N, valve_area(A, 0), valve_area(A, 0), 1, NSTEP)
         b = chamber(A - Ar, S, lr, cl, gas, p1, p2, T, N, valve_area(A - Ar, 0), valve_area(A - Ar, 0), -1, NSTEP)
         return a, b, A, Ar, S, T
-    dpc = 1 - op.get("dp_cool", .02)
+    dpc = [1.0] + [1 - G.dp_gap(op, i) for i in range(n - 1)]          # 段間の圧力損失
     if n > 1:                                                       # 中間圧: 段ごとの質量流量を一致させる
-        for it in range(20):
+        for it in range(20 * (n - 1)):                               # 段が増えると収束が遅い
             q = []
             for i in range(n):
-                a, b, *_ = one(i, pm[i] * (dpc if i else 1), pm[i + 1])
+                a, b, *_ = one(i, pm[i] * dpc[i], pm[i + 1])
                 q.append(a["m"] + b["m"])
             e = [math.log(q[i] / q[i + 1]) for i in range(n - 1)]
             if max(map(abs, e)) < 1e-3:
@@ -115,7 +115,7 @@ def simulate(stages, op, detail=True):
     out, P, mm, wave, rod_all = [], 0, None, [], []
     torque = None
     for i in range(n):
-        p1, p2 = pm[i] * (dpc if i else 1), pm[i + 1]
+        p1, p2 = pm[i] * dpc[i], pm[i + 1]
         a, b, A, Ar, S, T = one(i, p1, p2, True)
         m = (a["m"] + b["m"]) * N
         Pi = (a["W"] + b["W"]) * N / 1000

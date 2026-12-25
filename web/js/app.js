@@ -68,7 +68,7 @@ async function open(pid, st, sel) {
   select(sel && part(sel) ? sel : first(p), true);
   go(S.step);
 }
-const first = p => (p.parts.find(q => q.iid === { recip: 'cyl1', turbo: 'imp1', screw: 'casing' }[p.kind]) || p.parts[0]).iid;
+const first = p => (p.parts.find(q => q.iid === 'comp') || p.parts.find(q => q.iid === { recip: 'cyl1', turbo: 'imp1', screw: 'casing' }[p.kind]) || p.parts[0]).iid;
 const ctx = { vis, colors, get V() { return V; }, get el() { return el; }, unit: showUnit, tools, select, go, render: () => paint(), legend: (...a) => fill(el.lg, ...a), hint: t => fill(el.vb, t || '') };
 
 export function go(k) {

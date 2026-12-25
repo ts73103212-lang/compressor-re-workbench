@@ -14,6 +14,17 @@ PERF_VARS = {
     "turbo": [("op", "rpm", .85, 1.12), ("imp1", "D2", .88, 1.1), ("imp1", "b2", .7, 1.4), ("imp1", "beta2", .75, 1.4), ("imp1", "D1s", .9, 1.1), ("imp1", "beta1", .85, 1.15), ("imp2", "D2", .88, 1.1), ("imp2", "b2", .7, 1.5), ("imp2", "beta2", .75, 1.4), ("imp2", "D1s", .88, 1.12), ("imp2", "beta1", .85, 1.15), ("vol1", "D3", .95, 1.2), ("vol2", "D3", .95, 1.2)],
     "recip": [("cyl1", "B", .85, 1.2), ("cyl2", "B", .8, 1.2), ("crank", "S", .8, 1.25), ("op", "rpm", .7, 1.25)],
 }
+_ST = lambda i, c="comp": [(c, f"b2r{i}", .7, 1.4), (c, f"D1r{i}", .9, 1.1), (c, f"beta1{i}", .85, 1.15)]
+PERF_VARS |= {                                                          # 圧縮機本体を 1 個の部品で表す機種。機種の名前で引く
+    "unit_ohturbo": [("op", "rpm", .85, 1.12), ("comp", "D2", .88, 1.1), *_ST(""), ("comp", "beta2", .75, 1.4)],
+}
+
+
+def perf_vars(u):
+    """機種の設計変数"""
+    return PERF_VARS.get(u.type) or PERF_VARS[u.spec["kind"]]
+
+
 OBJ = {"P": ("軸動力 [kW]", 1), "sp": ("比動力 [kW/(m³/min)]", 1), "eta": ("効率", -1)}
 
 
@@ -49,7 +60,7 @@ def perf(unit, vals, op, unlocked, keys=None, objective="sp", progress=None, see
     U = get_unit(unit)
     kind = U.spec["kind"]
     V0, _ = resolve(unit, vals, unlocked)
-    all_ = PERF_VARS[kind]
+    all_ = perf_vars(U)
     sel = [t for t in all_ if keys is None or f"{t[0]}.{t[1]}" in keys]
     if not sel:
         raise ValueError("最適化する寸法を 1 つ以上選んでください")
@@ -82,7 +93,7 @@ def perf(unit, vals, op, unlocked, keys=None, objective="sp", progress=None, see
             r = system.run(kind, V, o)
             viol = 0.0
             for c in r["checks"]:
-                if c["name"] in ("冷却器 伝熱面積", "軸動力", "分離器 上昇流速"):
+                if c["name"] in ("軸動力", "分離器 上昇流速") or c["name"].endswith("伝熱面積"):
                     continue
                 viol += _excess(c)
             viol += max(0, (1 + q_margin) - (r["margin"] + 1)) * 20 + max(0, r["margin"] - .25) * 2
@@ -119,7 +130,7 @@ def perf(unit, vals, op, unlocked, keys=None, objective="sp", progress=None, see
     b = min(range(pop), key=lambda j: (Y[j][0], Y[j][1]))
     xb = X[b].copy()
     # 製作できる寸法へ丸める。丸めで制約を外れる時は隣の値も試す
-    stp = [10 if k == "rpm" else 10 ** -(2 if k == "vi" else (1 if k in ("b2", "beta1", "beta2") or x < 100 else 0)) for (a, k), x in zip(vars_, xb)]
+    stp = [10 if k == "rpm" else 10 ** -(2 if k == "vi" else (4 if 0 < x < 1 else 1 if k in ("b2", "beta1", "beta2") or x < 100 else 0)) for (a, k), x in zip(vars_, xb)]
     cand = [np.array([round(round(x / s_) * s_, 4) for x, s_ in zip(xb, stp)])]
     for _ in range(40):
         cand.append(np.array([round((math.floor(x / s_) + int(rng.integers(2))) * s_, 4) for x, s_ in zip(xb, stp)]))

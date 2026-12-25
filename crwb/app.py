@@ -169,8 +169,10 @@ def edit(pid: str, b: dict = Body(...)):
                 lab.append(f"{nm} {P[k].label}")
         for iid, ks in (b.get("unlock") or {}).items():
             V, _ = store.solve(p)
-            u = p["unlocked"].setdefault(iid, [])
+            u, fx = p["unlocked"].setdefault(iid, []), get_unit(p["unit"]).fixed
             for k in ks:
+                if (iid, k) in fx:
+                    raise ValueError(f"{store.part_type(p, iid)[1]}: {fx[(iid, k)]}")
                 if k not in u:
                     u.append(k)
                     p["values"].setdefault(iid, {})[k] = V[iid][k]         # 解除した時点の値から編集を始める
@@ -418,6 +420,8 @@ def rotor(pid: str, b: dict = Body({})):
     kb = b.get("k_brg")
     if kb is not None and not 1e6 <= float(kb) <= 1e11:
         raise ValueError("軸受剛性は 1e6〜1e11 N/m で入力してください")
+    if UNITS[p["unit"]].rotor_na:
+        raise ValueError("危険速度は判定できません。" + UNITS[p["unit"]].rotor_na)
     return mgr.submit("rotor", "危険速度", pid, lambda r: put_result(pid, "rotor", r, p), kind=k, V=V_of(p), op=p["op"], k_brg=float(kb) if kb else None)
 
 

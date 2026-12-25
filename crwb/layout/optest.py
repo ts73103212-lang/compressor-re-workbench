@@ -46,7 +46,7 @@ def _trace(net, V, st, n0, drops):
         s = segs[-1]
         s.ids.append(i)
         d = sum(q["dp"] for q in dp.get(i, []) if q["leg"] not in ("油", "冷却水"))
-        if b.role == "cooler" and i == state.MAIN:                       # 追加した冷却器は、容積と抵抗だけを見込む
+        if b.role == "cooler" and i in state.MAIN:                       # 追加した冷却器は、容積と抵抗だけを見込む
             s.V += b.vol / 2
             s.dp += d
             cuts.append(i)
@@ -102,24 +102,24 @@ class Plant:
         s.D = flow.drop(net, V, s.st, op["gas"])
         q, dpi = flow.corrected(s.kind, op, s.D)
         if s.kind != "screw":
-            q["dp_cool"] = op.get("dp_cool", .02) + dpi / s.r0["stages"][0]["p2"]
+            a = flow.gaps(op, s.D, s.r0["stages"])
+            q |= {} if a is None else dict(dp_cool=a)
         s.opc = q
         s.r = r = system.run(s.kind, V, q)                               # 圧力損失を含めた定格点
-        s.n = 1 if s.kind == "screw" else 2
-        b = {"screw": "casing", "turbo": "vol", "recip": "cyl"}[s.kind]
-        nm = lambda k: b if s.kind == "screw" else f"{b}{k}"
+        s.n = 1 if s.kind == "screw" else len(r["stages"])
+        nz = lambda k, d: ("casing", d) if s.kind == "screw" else state.nozzle(net, s.kind, k, d)
         s.path = []
         for k in range(1, s.n + 1):
-            segs, cuts, end = _trace(net, V, s.st, (nm(k), "dis"), s.D)
+            segs, cuts, end = _trace(net, V, s.st, nz(k, "dis"), s.D)
             last = k == s.n
-            if last and (end is None or net.nodes[end].iid.startswith(b)):
+            if last and (end is None or net.bodies[end[0]].role == "compressor"):
                 raise ValueError("吐出側の配管が出口までつながっていません。先に「検証」で外れた口を直してください")
-            if not last and (end is None or end != (nm(k + 1), "suc")):
+            if not last and (end is None or end != nz(k + 1, "suc")):
                 raise ValueError(f"{k} 段の吐出から {k + 1} 段の吸込まで配管がつながっていません。先に「検証」で外れた口を直してください")
             s.path.append((segs, cuts, end))
-        suc, _, _ = _trace(net, V, s.st, (nm(1), "suc"), s.D)
+        suc, _, _ = _trace(net, V, s.st, nz(1, "suc"), s.D)
         s.suc = suc[0]
-        if (nm(1), "suc") not in s.st or not net.nodes[(nm(1), "suc")].mate:
+        if nz(1, "suc") not in s.st or not net.nodes[nz(1, "suc")].mate:
             raise ValueError("吸込側の配管がつながっていません")
         s._machine()
         s._volumes()
@@ -140,8 +140,8 @@ class Plant:
         if s.kind == "screw":
             L = [dict(p1=op["ps"], p2=op["pd"], T1=T1, T2=r["T2"] + 273.15, P=r["P_ind"], ev=r["ev"])]
         elif s.kind == "turbo":
-            a, b = r["stages"]
-            L = [dict(p1=op["ps"], p2=a["p2"], T1=T1, T2=a["T2"], P=a["P"]), dict(p1=a["p2"] * (1 - op["dp_cool"]), p2=b["p2"], T1=op.get("t_cool", 40) + 273.15, T2=b["T2"], P=b["P"])]
+            a = r["stages"]
+            L = [dict(p1=op["ps"] if i == 0 else a[i - 1]["p2"] * (1 - G.dp_gap(op, i - 1)), p2=q["p2"], T1=T1 if i == 0 else op.get("t_cool", 40) + 273.15, T2=q["T2"], P=q["P"]) for i, q in enumerate(a)]
         else:
             L = [dict(p1=q["p1"], p2=q["p2"], T1=T1 if i == 0 else op.get("t_cool", 40) + 273.15, T2=q["T2"] + 273.15, P=q["P"], ev=q["ev"]) for i, q in enumerate(r["stages"])]
         for i, q in enumerate(L):
@@ -164,12 +164,14 @@ class Plant:
                 s.stg.append(q)
         s.Pm = r["P_mech"] * 1000
         m = V["motor"]
-        d, l = .5 * m["D"] / 1000, .75 * m["L"] / 1000
+        d, l = .5 * m.get("D", .8 * min(m.get("W", 0), 2 * m["hc"])) / 1000, .75 * m["L"] / 1000      # 箱形電動機は、フレームの幅と軸心高さから
         J = math.pi / 32 * 7850 * l * d ** 4                             # 電動機の回転子（外形から推定）
         if s.kind == "screw":
             J = J * (V["motor_rpm"] / op["rpm"] if "motor_rpm" in V else 1) ** 2 + sum(math.pi / 32 * 7850 * V[q]["L"] / 1000 * (V[q]["D"] / 1000 * .8) ** 4 for q in ("male", "female") if q in V)
         elif s.kind == "turbo":
-            J = J * (2970 / op["rpm"]) ** 2 * 1.6 + sum(math.pi / 32 * 7850 * V[q]["b2"] / 1000 * 3 * (V[q]["D2"] / 1000 * .8) ** 4 for q in ("imp1", "imp2"))
+            J = J * (2970 / op["rpm"]) ** 2 * 1.6 + sum(math.pi / 32 * 7850 * q["b2"] / 1000 * 3 * (q["D2"] / 1000 * .8) ** 4 * q.get("rr", 1) ** 2 for q, _ in system.turbo_stages(V))
+        elif "comp" in V and "Df" in V["comp"]:
+            J += .75 * math.pi / 32 * 7850 * V["comp"]["bf"] / 1000 * (V["comp"]["Df"] / 1000) ** 4      # はずみ車（外周が厚い円板。中実の 0.75 倍と仮定）
         else:
             J *= 4                                                       # はずみ車・クランク軸の分
         s.J = s.op.get("J") or J
@@ -179,13 +181,13 @@ class Plant:
     def _map(s, i, q):
         """遠心の 1 段の特性を、体積流量/回転数 とヘッド/回転数² の関係にする（相似則）"""
         op, V = s.opc, s.V
-        im, vo = V[f"imp{i + 1}"], V[f"vol{i + 1}"]
+        im, vo = system.turbo_stages(V)[i]
         o = dict(gas=op["gas"], p1=q["p1"], T1=q["T1"], clr=op.get("clr", .35))
         cv = s.r["curve"]
         lo, hi = cv[0]["m"], cv[-1]["m"]
         X = []
         for m in np.linspace(lo * .55, hi * 1.12, 40):
-            z = turbo.stage(im, vo, o, m, op["rpm"])
+            z = turbo.stage(im, vo, o, m, op["rpm"] * im.get("rr", 1))
             if z:
                 X.append((m / q["rho1"] / s.w0, s.cp * q["T1"] * (z["pr"] ** ((s.k - 1) / s.k) - 1) / s.w0 ** 2, s.cp * (z["T2"] - q["T1"]) / s.w0 ** 2))
         X = np.array(X)
@@ -223,13 +225,16 @@ class Plant:
                 s.vol += [dict(name=f"{k + 1}段吐出", V=a.V, p=p2, T=T2, psv=a.psv, set=s.A["psv1"]), dict(name=f"{k + 2}段吸込", V=b.V, p=pc, T=Tc, psv=b.psv, set=s.A["psv1"])]
                 s.links.append(dict(K=(p2 - pc) / m0 ** 2 * rho(p2, T2), cooler=True))
             else:
-                a = segs[0]
-                b = segs[1] if len(segs) > 1 else None
+                ac = cuts[:1] and cuts[0] in state.MAIN and s.kind != "screw"      # 後部冷却器
+                a, b = segs[0], segs[-1] if len(segs) > (2 if ac else 1) else None
                 pe = op["pd"] if s.kind != "turbo" else s._resist(s.r["q"])
                 if b is None:
                     raise ValueError("吐出側に逆止弁がありません。停止した時の逆流を計算できません")
-                d1 = max(a.dp, .02) / 1000
-                pv = p2 - d1
+                if ac:
+                    pc = max(p2 * (1 - G.dp_gap(s.opc, k)) - a.dp / 1000, pe + .4 * b.dp / 1000 + 1e-5)
+                    s.vol.append(dict(name="吐出（後部冷却器の手前）", V=a.V, p=p2, T=T2, psv=a.psv, set=s.A["psv"]))
+                    s.links.append(dict(K=(p2 - pc) / m0 ** 2 * rho(p2, T2), cooler=True))
+                    a, p2, T2 = segs[1], pc, op.get("t_cool", 40) + 273.15
                 Vl = 0.0
                 if s.kind == "screw":                                    # 分離器の下 1/3 は油
                     Vl = .33 * sum(s.net.bodies[i].vol for i in a.ids if s.net.types[i] == "vessel")
@@ -244,7 +249,7 @@ class Plant:
             v["Apsv"] = sum(math.pi / 4 * (.6 * bore(s.V[i]["dn"])) ** 2 for i in v["psv"])
             v["ps"] = (v["p"] - PA) * v["set"] + PA
         for k in range(s.n):                                             # 同じ段の区間は、逆止弁か冷却器を通して 1 つの安全弁で守られる
-            g = s.vol[2 * k:2 * k + 2]
+            g = s.vol[2 * k:2 * k + 2 if k < s.n - 1 else None]
             a = [v for v in g if v["Apsv"]]
             for v in g:
                 v["prot"], v["lim"] = bool(a), min((x["ps"] for x in a), default=v["ps"])
@@ -269,17 +274,23 @@ class Plant:
             s.Mo = RHOO * (s.Voil + sum(math.pi / 4 * bore(s.V[i]["dn"]) ** 2 * run_length(t, s.V[i]) for i, t in s.net.types.items() if t == "line" and (state.of_body(s.st, s.net, i) or s.st[next(iter(s.st))]).fluid == "油"))
         else:
             q = s.stg[0]
-            Ch, Th, Tc = s.m0 * s.cp, q["T2"], s.stg[1]["T1"]
+            Ch, Th, Tc = s.m0 * s.cp, q["T2"], op_tc(s.op)
         s.Ch0 = Ch
         s.eps0 = min((Th - Tc) / (Th - s.twi), .97)
         s.NTU0 = _ntu(s.eps0 * Ch / min(Ch, s.mw0 * 4186), min(Ch, s.mw0 * 4186) / max(Ch, s.mw0 * 4186))
         s.UA0 = s.NTU0 * min(Ch, s.mw0 * 4186)
+        s.hx = [dict(UA0=s.UA0, mw0=s.mw0, Mc=s.Mc)]                     # 冷却器ごとの値。1 台目は上の値
+        for k in range(1, sum("cooler" in q for q in s.links)):
+            c, q = r["coolers"][k], s.V[r["coolers"][k]["iid"]]
+            cw = max(c.get("water") or 0, .1) * 995 / 3600 * 4186
+            e = min((s.stg[k]["T2"] - Tc) / (s.stg[k]["T2"] - s.twi), .97)
+            s.hx.append(dict(UA0=_ntu(e * Ch / min(Ch, cw), min(Ch, cw) / max(Ch, cw)) * min(Ch, cw), mw0=cw / 4186, Mc=math.pi * q["do"] / 1000 * q["L"] / 1000 * q["nt"] * 1.5e-3 * 8500 * 1.5))
 
-    def eps(s, w, mh=1.0):
-        """冷却器の温度効率（高温側基準）。w, mh: 水と高温側の流量の定格比"""
-        w, mh = max(w, 1e-3), max(mh, 1e-3)
-        UA = s.UA0 / (.7 * mh ** -.6 + .3 * w ** -.8)                    # 高温側の熱抵抗を 7 割と仮定
-        Ch, Cw = s.Ch0 * mh, s.mw0 * 4186 * w
+    def eps(s, w, mh=1.0, k=0):
+        """冷却器 k の温度効率（高温側基準）。w, mh: 水と高温側の流量の定格比"""
+        w, mh, h = max(w, 1e-3), max(mh, 1e-3), s.hx[k]
+        UA = h["UA0"] / (.7 * mh ** -.6 + .3 * w ** -.8)                 # 高温側の熱抵抗を 7 割と仮定
+        Ch, Cw = s.Ch0 * mh, h["mw0"] * 4186 * w
         lo, hi = min(Ch, Cw), max(Ch, Cw)
         n, c = UA / lo, lo / hi
         e = (1 - math.exp(-n * (1 - c))) / (1 - c * math.exp(-n * (1 - c))) if c < .999 else n / (1 + n)
@@ -326,6 +337,10 @@ class Plant:
         return (x - q["sg"]) / max(x, q["sg"])
 
 
+def op_tc(op):
+    return op.get("t_cool", 40) + 273.15
+
+
 def _ntu(e, c):
     e = min(max(e, .01), .995)
     if c > .999:
@@ -346,8 +361,11 @@ def simulate(P, T, sc, y0=None, n=400):
     tb = P.kind == "turbo"
     sw = P.kind == "screw"
     # 状態: [回転角速度/定格, (p, 質量)×容積, 使用側圧力, 逆止弁, 放風弁, 制御, 冷却器出口温度, 油温, (流量)×段, 送出流量]
-    ix = dict(w=0, v=1, hd=1 + 2 * nv, ck=2 + 2 * nv, bv=3 + 2 * nv, ct=4 + 2 * nv, tc=5 + 2 * nv, to=6 + 2 * nv, m=7 + 2 * nv)
-    ny = 7 + 2 * nv + (N if tb else 0)
+    nc = 0 if sw else len(P.hx)                                          # 冷却器の台数。2 台目からの出口温度は油温の後に置く
+    x2 = max(nc - 1, 0)
+    ix = dict(w=0, v=1, hd=1 + 2 * nv, ck=2 + 2 * nv, bv=3 + 2 * nv, ct=4 + 2 * nv, tc=5 + 2 * nv, to=6 + 2 * nv, m=7 + 2 * nv + x2)
+    itc = [ix["tc"], *range(7 + 2 * nv, 7 + 2 * nv + x2)]
+    ny = 7 + 2 * nv + x2 + (N if tb else 0)
     M0 = [v["p"] * 1e6 * v["V"] / (v["R"] * v["T"]) for v in P.vol]
     A = P.A
     dem = sc.get("demand")
@@ -358,7 +376,7 @@ def simulate(P, T, sc, y0=None, n=400):
         for i, v in enumerate(P.vol):
             y[1 + 2 * i], y[2 + 2 * i] = v["p"], 1.0
         y[ix["hd"]], y[ix["ck"]], y[ix["ct"]] = P.pe0, 1.0, 1.0
-        y[ix["tc"]] = P.Tinj if sw else P.stg[1]["T1"]
+        y[itc] = P.Tinj if sw else op_tc(P.op)
         y[ix["to"]] = P.r["T2"] + 273.15 if sw else 300
         if tb:
             y[ix["m"]:] = P.m0
@@ -426,13 +444,12 @@ def simulate(P, T, sc, y0=None, n=400):
             T2s.append(T2)
             move(src, dst, m, T2)
         # 冷却器を通る流れ
-        for k in range(N - 1):
-            i, j = 2 * k, 2 * k + 1
+        for k in range(nc):
+            i, j, c, h = 2 * k, 2 * k + 1, itc[k], P.hx[k]
             m = _q(P.links[k]["K"], p[i] * 1e6 / (P.vol[i]["R"] * Tv[i]), p[i] - p[j])
-            move(i, j, m, y[ix["tc"]] if m > 0 else Tv[j])
-            if k == 0:
-                tgt = Tv[i] - P.eps(sc["water"](t), abs(m) / P.m0) * (Tv[i] - P.twi)
-                d[ix["tc"]] = (tgt - y[ix["tc"]]) / (P.Mc * 400 / P.UA0)
+            move(i, j, m, y[c] if m > 0 else Tv[j])
+            tgt = Tv[i] - P.eps(sc["water"](t), abs(m) / P.m0, k) * (Tv[i] - P.twi)
+            d[c] = (tgt - y[c]) / (h["Mc"] * 400 / h["UA0"])
         i, j = nv - 2, nv - 1
         ck = min(max(y[ix["ck"]], 0.0), 1.0)
         L1, L2 = P.links[-2], P.links[-1]
@@ -484,8 +501,9 @@ def simulate(P, T, sc, y0=None, n=400):
             dw = 0.0
         d[0] = dw
         if full:
-            return dict(m=ms, T2=T2s, mg=mg, p=p, Tv=Tv, me=me, mc=mc, psv=rel, bov=mb, P=(tq * w + P.Pm * y[0] ** 2) / 1000, tm=tm, hd=hd, tc=y[ix["tc"]], to=y[ix["to"]], ct=ct)
+            return dict(m=ms, T2=T2s, mg=mg, p=p, Tv=Tv, me=me, mc=mc, psv=rel, bov=mb, P=(tq * w + P.Pm * y[0] ** 2) / 1000, tm=tm, hd=hd, tc=y[ix["tc"]], tcs=y[itc], to=y[ix["to"]], ct=ct)
         return d
+    ix["tcs"] = itc
     y0 = init() if y0 is None else y0(init(), ix)
     def back(t, y):                                                      # 逆流が始まったら、そこで計算を止める（結果は出ている）
         return float(min(y[ix["m"]:])) + .05 * P.m0 if tb and y[0] > .3 else 1.0
@@ -510,7 +528,7 @@ def simulate(P, T, sc, y0=None, n=400):
     out = dict(t=t, w=y[:, 0], y=y, ix=ix)
     for k in ("me", "mc", "bov", "P", "hd", "tc", "to", "ct", "tm"):
         out[k] = np.array([q[k] for q in o])
-    for k in ("m", "T2", "mg", "p", "Tv", "psv"):
+    for k in ("m", "T2", "mg", "p", "Tv", "psv", "tcs"):
         out[k] = np.array([q[k] for q in o]) if o[0][k] else None
     return out
 
@@ -634,7 +652,7 @@ def t_start(P):
             y[2 + 2 * i] = P.op["ps"] / v["p"] * v["T"] / P.T1
         y[1 + 2 * (n - 1)] = P.pe0
         y[ix["ck"]] = 0
-        y[ix["tc"]] = P.T1 if P.kind != "screw" else P.T1 + 5
+        y[ix["tcs"]] = P.T1 if P.kind != "screw" else P.T1 + 5
         y[ix["to"]] = P.T1 + 5
         if tb:
             y[ix["m"]:] = .3 * P.m0 * .01
@@ -714,7 +732,7 @@ def t_slam(P):
     lim = (P.vol[i]["p"] - PA) * P.A["trip"] + PA
     tt = _first(o["t"], o["p"][:, i] > lim)
     tp = _first(o["t"], o["p"][:, i] > P.vol[i]["ps"])
-    V = P.vol[-2]["V"] + P.vol[-1]["V"]
+    V = sum(v["V"] for v in P.vol[2 * P.n - 2:])
     if tt is not None:
         dt = (tp or 15) - tt
         R.add("ok" if tp is None or dt > 1.0 else "warn", "高圧停止が間に合うか", f"閉め始めから {tt - 1:.2f} 秒で高圧停止の設定 {lim:.3f} MPa に達し、" + (f"その {dt:.2f} 秒後に安全弁の設定に達します" if tp else "安全弁の設定には達しません") + f"（吐出側の容積 {V * 1000:.0f} L）", "" if tp is None or dt > 1.0 else f"停止信号から圧力の上昇が止まるまで 1 秒かかると、安全弁が吹きます。吐出側の容積を今の約 {1 / max(dt, .05):.1f} 倍にするか、高圧停止の設定を下げてください", round(dt, 2), 1.0, "s")
@@ -798,16 +816,18 @@ def t_water(P):
     t = _first(o["t"], T > lim)
     i = -1
     R.add("ng" if t is not None and t < 120 else "warn" if t is not None else "ok", "吐出温度", f"冷却水が {a * 100:.0f}% に減ると、15 分後に {T[i]:.1f} ℃ になります（上限 {lim} ℃）" + (f"。{t - 10:.0f} 秒後に上限を超えます" if t is not None else ""), "" if t is None else "冷却水の流量低下で警報を出し、温度高で停止するようにしてください。冷却器を大きくするのも有効です", round(float(T[i]), 1), lim, "℃")
-    tc = float(o["tc"][i]) - 273.15
-    R.add("ok", "冷却器の出口温度", ("給油" if P.kind == "screw" else "2 段の吸込") + f"温度は {o['tc'][0] - 273.15:.1f} ℃ から {tc:.1f} ℃ に上がります", "", round(tc, 1), None, "℃")
+    nc = 1 if P.kind == "screw" else len(P.hx)
+    for k in range(nc):
+        tc = float(o["tcs"][i, k]) - 273.15
+        R.add("ok", "冷却器の出口温度" + (f"（{k + 1}段の後）" if nc > 1 else ""), ("給油" if P.kind == "screw" else f"{k + 2} 段の吸込" if k + 1 < P.n else "送出ガスの") + f"温度は {o['tcs'][0, k] - 273.15:.1f} ℃ から {tc:.1f} ℃ に上がります", "", round(tc, 1), None, "℃")
     j = max(int(np.searchsorted(o["t"], 9.5)) - 1, 0)
     dP, dm = o["P"][i] / o["P"][j] - 1, o["mc"][i] / o["mc"][j] - 1
     kW = P.op.get("power_rated") or P.V["motor"]["kW"]
     R.add("ok" if o["P"].max() <= kW else "ng", "流量と軸動力", f"流量 {dm * 100:+.1f}%、軸動力 {dP * 100:+.1f}%（{o['P'][i]:.1f} kW）", "" if o["P"].max() <= kW else "電動機の定格を超えます", round(float(o["P"].max()), 1), kW, "kW")
-    if P.kind != "screw":
-        p = o["p"][:, 0]
-        R.add("ok" if p.max() < P.vol[0]["ps"] else "warn", "段間の圧力", f"{p[0]:.3f} MPa から {p[i]:.3f} MPa になります", "", round(float(p.max()), 3), round(P.vol[0]["ps"], 3), "MPa")
-    else:
+    for k in range(P.n - 1):
+        p, v = o["p"][:, 2 * k], P.vol[2 * k]
+        R.add("ok" if p.max() < v["ps"] else "warn", "段間の圧力" + (f"（{k + 1}〜{k + 2} 段）" if P.n > 2 else ""), f"{p[0]:.3f} MPa から {p[i]:.3f} MPa になります", "", round(float(p.max()), 3), round(v["ps"], 3), "MPa")
+    if P.kind == "screw":
         R.add("na", "油の劣化と粘度", "温度による粘度の変化と、それによる漏れ・摩擦の変化は含めていません", "温度が上がる時は、油の銘柄の使用温度範囲を確かめてください")
     _added(P, R, o, a)
     _surge(P, R, o, "冷却水を戻すまで、流量を増やすか回転数を下げてください")
@@ -831,7 +851,8 @@ def series(P, o, n=360):
         out["mg"] = [dict(name=f"{i + 1}段", y=f(np.clip(o["mg"][:, i] * 100, -100, 200), 1)) for i in range(P.n)]
     if o["psv"].max() > 0:
         out["m"].append(dict(name="安全弁", y=f(o["psv"].sum(1))))
-    out["T"].append(dict(name="給油" if P.kind == "screw" else "冷却器出口", y=f(o["tc"] - 273.15, 2)))
+    nc = 1 if P.kind == "screw" else len(P.hx)
+    out["T"] += [dict(name="給油" if P.kind == "screw" else "冷却器出口" + (f"（{k + 1}段の後）" if nc > 1 else ""), y=f(o["tcs"][:, k] - 273.15, 2)) for k in range(nc)]
     return out
 
 

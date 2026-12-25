@@ -2,10 +2,10 @@
 import pytest
 from crwb.core import REGISTRY, SOURCES
 from crwb.draw.en import JP, T
-from crwb.parts.unit import _solve, get_unit
+from crwb.parts.unit import UNITS as ALL, _solve, get_unit
 from crwb.standards import MATERIALS
 
-UNITS = ("unit_screw", "unit_turbo", "unit_recip")
+UNITS = tuple(ALL)
 TYPES = sorted(t for t in REGISTRY if not t.startswith("unit"))
 
 
