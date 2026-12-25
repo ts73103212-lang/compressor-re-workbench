@@ -13,7 +13,7 @@ from crwb.parts.unit import UNITS, get_unit, matrix, resolve              # noqa
 
 CHUNK = 800_000                                                           # 1 ファイルの目安（文字数）
 FEM_FIRST = ("screw_casing", "impeller", "cylinder", "volute", "vessel", "crankshaft")   # 応力の代表に選ぶ順
-FEM_MAX, FEM_BYTES = 5, 1_500_000                                         # 応力を載せる部品の数と、合計の大きさの上限（文字数）
+FEM_MAX, FEM_BYTES = 5, 3_000_000                                         # 応力を載せる部品の数と、合計の大きさの上限（文字数）
 
 
 # ---- 三角形の詰め込み ----
@@ -332,7 +332,8 @@ def do_calc(D, d, ex, say):
     for f in d.glob("fem*.json"):
         f.unlink()
     out["fem"], out["fems"], seen, tot = _fail(None), [], set(), 0
-    cand = [(FEM_FIRST.index(t) if t in FEM_FIRST else 9, n, i, t, nm) for n, (i, t, nm, _) in enumerate(D.U.parts) if i in D.U.core and not REGISTRY[t].aux]
+    # 共通架台は 1 部品で上限を使い切るほど大きいので最後に回す（先にすると、容器や冷却器が載らない）
+    cand = [(FEM_FIRST.index(t) if t in FEM_FIRST else 99 if t == "base" else 9, n, i, t, nm) for n, (i, t, nm, _) in enumerate(D.U.parts) if i in D.U.core and not REGISTRY[t].aux]
     for _, _, i, t, nm in sorted(cand):
         if len(out["fems"]) >= FEM_MAX:
             break
