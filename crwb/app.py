@@ -353,6 +353,14 @@ def perf(pid: str):
     return r
 
 
+@app.get("/api/p/{pid}/hx")
+def added_coolers(pid: str):
+    """追加した熱交換器の能力"""
+    from .layout import added
+    p = store.load(pid)
+    return dict(items=added.coolers(store.uref(p), V_of(p), p["op"]))
+
+
 @app.post("/api/p/{pid}/sweep")
 def sweep(pid: str):
     p = store.load(pid)

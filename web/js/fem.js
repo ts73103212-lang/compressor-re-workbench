@@ -50,6 +50,10 @@ function result(ctx, key, r) {
   return h('div.card', null, h('h3', null, r.case, stag(r.state), r.stale && tag('warn', '設計変更前の結果'), h('span.sp'), shown !== key && btn('3D に表示', () => show(ctx, key), { cls: 'sm pri' })), h('div.kpis', null, K('一般部の応力', num(r.p99, 0), 'MPa', h('span', { title: r.criterion }, `許容 ${num(r.allow, 0)}（${pct(r.p99 / r.allow, 0)}）`)), K('最大応力', num(r.vmax, 0), 'MPa', `降伏点 ${num(r.sy, 0)}・安全率 ${num(r.sf)}`), K('最大変位', num(r.umax * 1000, 1), 'μm'), K('疲労安全率', num(r.fatigue), '', h('span', { title: '最大応力が 0 と最大の間で繰り返すとみなし、疲労限（無限回の繰返し）に対して求めた値です' }, '片振り・無限寿命'))), h('div.note', { cls: { ok: 'ok', warn: 'warn', ng: 'ng' }[r.state] }, msg), r.fatigue < 1.3 && r.state === 'ok' ? h('div.note.warn', null, `! 疲労安全率が ${num(r.fatigue)} です。起動停止や圧力変動の回数が多い部品では、回数を考えた寿命評価をしてください。`) : null, r.warn.map(w => h('div.note.warn', null, '! ' + w)),
     h('details', null, h('summary', null, '解析条件と信頼性'), table(['条件', '場所', '>値'], r.applied.map(a => [a.kind, a.name, typeof a.val === 'number' ? num(a.val) : Array.isArray(a.val) ? a.val.map(x => num(x, 0)).join(', ') : a.val])), h('p.small.mut', null, `${r.note}　材質 ${r.material}、節点 ${num(r.nodes, 0)}・要素 ${num(r.elems, 0)}（2 次四面体、約 ${num(r.h, 0)} mm）、力の釣合い誤差 ${pct(r.balance, 3)}、離散化誤差の指標 ${pct(r.zz, 0)}、${num(r.time, 0)} 秒。`), h('p.small.mut', null, `一般部の応力は体積の 99% が収まる値です。最大応力は拘束部の近く${r.nbad ? `と、形の悪い要素に接する ${r.nbad} 節点` : ''}を除いた値で、除かない最大は ${num(r.vmax_all, 0)} MPa です。`)));
 }
+function formulas() {
+  if (!cs?.formula?.length) return null;
+  return h('div.card', { 'data-formula': 1 }, h('h3', null, '公式による照合'), h('p.small.mut', null, '応力解析とは別に、材料力学や規格の式で桁を確かめるものです。'), table(['項目', '>計算値', '>基準', '判定'], cs.formula.map(f => [h('span', { title: f.formula }, f.name), `${num(f.val)} ${f.unit === '-' ? '' : f.unit}`, num(f.lim), stag(f.state)])), h('details', null, h('summary', null, '使った式と前提'), cs.formula.map(f => h('p.small', null, h('b', null, f.name), '　' + f.formula))));
+}
 function rotorCard(ctx) {
   const r = S.p.results.rotor, k = h('input', { style: { width: '90px' }, placeholder: '自動', 'aria-label': '軸受剛性' });
   return [h('div.card', null, h('h3', null, '危険速度'), h('div.row', null, '軸受剛性', k, 'N/m', btn('計算する', () => job(() => api(P('/rotor'), { body: k.value ? { k_brg: +k.value } : {} }), () => ctx.render()), { cls: 'pri' })), h('p.small.mut', null, '軸受剛性が空欄の場合は代表値で計算します。実際の軸受の値が分かれば入力してください。')),
@@ -67,7 +71,7 @@ export default {
     const T = [['std', '標準条件'], ['cust', '面を選んで指定'], ['modal', '固有値'], ...(S.p.kind === 'recip' ? [] : [['rotor', '危険速度']])];
     const tabs = h('div.tabs', null, T.map(([k, t]) => h('button', { cls: tab === k ? 'on' : '', onclick: () => { tab = k; if (shown) shape(ctx); else custom(ctx); ctx.render(); } }, t)));
     if (tab === 'rotor') { fill(box, tabs, rotorCard(ctx)); return; }
-    const nc = spec(i).nocalc; if (nc) { fill(box, tabs, h('div.card', { 'data-nocalc': 1 }, h('h3', null, `${q.name} の強度 `, tag('na', '判定できない（対象外）')), h('p', null, nc), h('p.small.mut', null, '問題がないという意味ではありません。左の一覧から別の部品を選ぶと、解析できます。'))); return; }
+    const nc = spec(i).nocalc; if (nc) { fill(box, tabs, h('div.card', { 'data-nocalc': 1 }, h('h3', null, `${q.name} の強度 `, tag('na', '判定できない（対象外）')), h('p', null, nc), h('p.small.mut', null, '問題がないという意味ではありません。左の一覧から別の部品を選ぶと、解析できます。')), formulas()); return; }
     const go = b => async e => { const r = await job(() => run(() => api(P('/fem/' + i), { body: { quality, ...b } }), e.target).then(x => { if (!x) throw new Error('計算を始められませんでした'); return x; })); if (r && S.step === 'fem' && S.sel === i) show(ctx, `${b.modal ? 'modal' : 'fem'}:${i}:${b.custom ? 'c' : b.case || 0}`); };
     const mesh = h('label.row', null, 'メッシュ', h('select', { 'data-k': 'q', onchange: e => { quality = e.target.value; } }, Object.entries(Q).map(([k, t]) => h('option', { value: k, selected: k === quality }, t))));
     const run_ = [...S.jobs.values()].some(j => j.fn === 'fem' && j.label.startsWith(q.name));
@@ -84,7 +88,7 @@ export default {
           it.length ? table(['条件', '>面の数', '>値', ''], it.map((x, j) => [h('span', null, h('span', { style: { display: 'inline-block', width: '10px', height: '10px', marginRight: '6px', background: '#' + KC[x.kind].toString(16).padStart(6, '0') } }), KN[x.kind]), x.faces.length, x.kind === 'fix' ? '—' : x.kind === 'pressure' ? num(x.value) + ' MPa' : `(${x.value.join(', ')}) N`, btn('消す', () => { it.splice(j, 1); custom(ctx); ctx.render(); }, { cls: 'sm' })])) : h('p.small.mut', null, '条件はまだありません。固定を 1 つ以上指定してください。'), h('div.row', { style: { marginTop: '8px' } }, mesh, h('span.sp'), btn('解析する', go({ custom: { items: it } }), { cls: 'pri', disabled: run_ || !it.some(x => x.kind === 'fix') }))]);
     }
     const R = K.filter(k => tab === 'modal' ? k.startsWith('modal') : tab === 'cust' ? k === `fem:${i}:c` : k.startsWith('fem') && !k.endsWith(':c'));
-    fill(box, tabs, c, shown && S.p.results[shown] && display(ctx, S.p.results[shown]), R.map(k => result(ctx, k, S.p.results[k])), tab === 'std' && cs?.formula?.length ? h('div.card', null, h('h3', null, '公式による照合'), h('p.small.mut', null, '応力解析とは別に、材料力学や規格の式で桁を確かめるものです。'), table(['項目', '>計算値', '>基準', '判定'], cs.formula.map(f => [h('span', { title: f.formula }, f.name), `${num(f.val)} ${f.unit === '-' ? '' : f.unit}`, num(f.lim), stag(f.state)]))) : null);
+    fill(box, tabs, c, shown && S.p.results[shown] && display(ctx, S.p.results[shown]), R.map(k => result(ctx, k, S.p.results[k])), tab === 'std' ? formulas() : null);
   },
 };
 function auto(ctx) { const i = S.sel, k = Object.keys(S.p.results).find(k => k.startsWith(tab === 'modal' ? `modal:${i}:` : `fem:${i}:`)); if (k && tab !== 'cust' && tab !== 'rotor' && S.step === 'fem' && !S.p.results[k].stale) show(ctx, k); }

@@ -43,6 +43,12 @@ def drop(net, V, st, gas):
                 r = s.rho(gas)
                 u = s.m / r / (math.pi / 4 * d * d)
                 out.append(dict(iid=i, leg=s.leg, stage=s.stage, dp=K["outlet" if into else "inlet"] * r * u * u / 2000, v=u, L=0.0, part=q.key))
+            h = getattr(st, "hx", {}).get(i)
+            if isinstance(h, dict):                                      # 追加した熱交換器の中の損失（標準の冷却器は「中間冷却器の圧力損失」で見込む）
+                for f, d, u in (("ガス", h["dp"], h["v"]), ("水", h["dpw"], h["vw"])):
+                    s = next((s for _, s in ps if s.fluid == f), None)
+                    if s:
+                        out.append(dict(iid=i, leg=s.leg, stage=s.stage, dp=d, v=u, L=0.0, part="core"))
             continue
         q, s = ps[0]
         d, r = bore(q.dn), s.rho(gas)

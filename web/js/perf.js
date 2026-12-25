@@ -1,10 +1,16 @@
 // 運転・風量: 条件入力、判定、性能線図、p-V 線図、運転アニメーション
 import { S, h, fill, btn, edit, num, pct, run, api, P, table, stag, tag } from './ui.js';
 import { line, COL } from './chart.js';
-let sw = null, sk = '', sErr = '', play = true, tab = 'main';
+let hx = null, hk = '', hErr = '', sw = null, sk = '', sErr = '', play = true, tab = 'main';
 const F = [['ps', '吸込圧力', 'MPa(abs)'], ['pd', '吐出圧力', 'MPa(abs)'], ['ts', '吸込温度', '℃'], ['q_req', '要求風量', 'm³/min', '吸込状態に換算した値'], ['rpm', '回転数', 'rpm'], ['power_rated', '電動機定格', 'kW'], ['t_cool', '中間冷却後温度', '℃', '', ['turbo', 'recip']], ['r_load', '管路抵抗の割合', '0〜1', '昇圧のうち、流量の 2 乗で増える管路抵抗の割合。運転点（性能曲線との交点）に効く', ['turbo']], ['vi', '内部容積比', '-', '空欄なら吐出口の形状から計算', ['screw']], ['rod_allow', '許容ロッド荷重', 'kN', '空欄なら 60 kN', ['recip']]];
 const opKey = () => JSON.stringify([S.p.op, S.p.parts.map(q => q.key)]);
 async function sweep(ctx) { const k = opKey(); if (k === sk) return; sk = k; sErr = ''; try { const r = await api(P('/sweep'), { method: 'POST' }); if (k !== opKey()) return; sw = r; } catch (e) { sw = null; sErr = e.message; } if (S.step === 'perf') ctx.render(); }
+// 追加した熱交換器の能力
+async function coolers(ctx) { const X = S.p.parts.filter(q => ['utube', 'pfhx'].includes(q.type)), k = X.length ? JSON.stringify([S.p.id, S.p.op, S.p.parts.map(q => [q.key, q.matrix])]) : ''; if (k === hk) return; hk = k; hx = null; hErr = ''; if (!k) return; try { const r = await api(P('/hx')); if (k !== hk) return; hx = r.items; } catch (e) { if (k !== hk) return; hErr = e.message; } if (S.step === 'perf') ctx.render(); }
+function coolerCards() {
+  if (!hk) return null; if (hErr) return h('div.note.ng', null, '追加した熱交換器の能力を計算できません: ' + hErr); if (!hx) return h('p.empty', null, h('span.spin'), ' 追加した熱交換器の能力を計算しています…');
+  return hx.map(c => { const r = c.r; return h('div.card', { 'data-hx': c.iid }, h('h3', null, `${c.name} の能力 `, r ? stag(c.state) : tag('na', '判定できない')), !r ? h('p', null, c.why + '。') : table(['項目', '>値'], [['ガスの温度', `${num(r.T1, 1)} → ${num(r.T2, 1)} ℃`], ['交換熱量', num(r.Q, 1) + ' kW'], [r.mode === 'auto' ? '必要な冷却水量（温度上昇 10 K）' : '冷却水量（入力値）', num(r.qw, 1) + ' m³/h'], ['冷却水の温度', `${num(r.tw1, 1)} → ${num(r.tw2, 1)} ℃`], ['圧力損失　ガス側', num(r.dp, 2) + ' kPa'], ['圧力損失　水側', num(r.dpw, 2) + ' kPa'], ['総括伝熱係数', num(r.U, 0) + ' W/m²K'], ['伝熱面積', num(r.A, 1) + ' m²'], ['有効度', num(r.eps, 2)]]), c.fix && h('div.note', { cls: c.state === 'warn' ? 'warn' : '' }, c.fix + '。'), r && h('p.small.mut', null, `計算の方法: ${c.method}。冷却水の入口温度と水量は「モデル」の寸法欄で決めます。`)); });
+}
 async function anim(ctx) { if (!ctx.V) return; ctx.V.xray = true; await ctx.unit(); ctx.tools(aniBtn(ctx)); if (play && S.step === 'perf') ctx.V.play(S.p); }
 const aniBtn = ctx => { const b = btn(play ? '■ 動きを止める' : '▶ 動きを見る', () => { play = !play; play ? ctx.V.play(S.p) : ctx.V.still(); b.textContent = play ? '■ 動きを止める' : '▶ 動きを見る'; }); return b; };
 
@@ -28,9 +34,9 @@ function charts(r) {
   return h('div', null, o);
 }
 export default {
-  enter(ctx) { sweep(ctx); anim(ctx); ctx.legend(h('div.legend', { style: { top: 'auto', bottom: '10px' } }, [['#2f7fe0', '吸込'], ['#e0a020', '圧縮中'], ['#e5532d', '吐出'], ['#12a386', '送出・冷却後']].map(([c, t]) => h('div', null, h('span', { style: { display: 'inline-block', width: '9px', height: '9px', borderRadius: '5px', background: c, marginRight: '6px' } }), t)))); ctx.hint('動きは流れの向きと運動を示すもので、速さは実時間ではありません'); },
+  enter(ctx) { sweep(ctx); coolers(ctx); anim(ctx); ctx.legend(h('div.legend', { style: { top: 'auto', bottom: '10px' } }, [['#2f7fe0', '吸込'], ['#e0a020', '圧縮中'], ['#e5532d', '吐出'], ['#12a386', '送出・冷却後']].map(([c, t]) => h('div', null, h('span', { style: { display: 'inline-block', width: '9px', height: '9px', borderRadius: '5px', background: c, marginRight: '6px' } }), t)))); ctx.hint('動きは流れの向きと運動を示すもので、速さは実時間ではありません'); },
   leave() { S.view && (S.view.xray = false); },
-  changed(ctx, why) { if (why === 'edit') { sweep(ctx); anim(ctx); } },
+  changed(ctx, why) { if (why === 'edit') { sweep(ctx); coolers(ctx); anim(ctx); } },
   select(ctx) { ctx.V?.style(); },
   render(box, ctx) {
     const p = S.p, r = p.results.perf, op = p.op;
@@ -49,6 +55,7 @@ export default {
       h('div.card', null, h('h3', null, '判定', ng.length ? tag('ng', `✕ ${ng.length} 件が基準外`) : tag('ok', '✓ すべて基準内')), table(['項目', '>計算値', '>基準', '判定'], r.checks.map(c => [h('span', { title: c.tip }, c.name), `${num(c.val)} ${c.unit === '-' ? '' : c.unit}`, c.lim, stag(c.state)])), h('p.small.mut', { style: { marginTop: '6px' } }, '項目名にカーソルを合わせると基準の考え方が出ます。')),
       h('div.card', null, h('h3', null, '配管・ノズル流速'), table(['場所', '呼び径', '>流速 m/s', '>目安', '判定'], r.velocities.map(v => [v.name, v.dn + 'A', num(v.v, 1), '≦ ' + v.lim, stag(v.state)]))),
       h('div.card', null, h('h3', null, '据付条件'), table(['項目', '>値'], [['冷却器の熱量', num(r.cooler.Q, 0) + ' kW'], ['冷却水量（温度差 10℃）', num(r.cooler.water, 1) + ' m³/h'], ['機械室への放熱', num(r.vent.heat, 1) + ' kW'], [`必要換気量（室温上昇 ${num(r.vent.dt, 0)}℃）`, num(r.vent.q, 0) + ' m³/min'], ['軸トルク', num(r.torque, 0) + ' N·m']])),
+      coolerCards(),
       r.stages && h('div.card', null, h('h3', null, '段ごとの結果'), stages(r))] : charts(r);
     fill(box, h('div.tabs', null, [['main', '結果'], ['ch', '線図']].map(([k, t]) => h('button', { cls: tab === k ? 'on' : '', onclick: () => { tab = k; ctx.render(); } }, t))), r.stale && !S.perfErr ? h('div.note.warn', null, h('span.spin'), ' 変更を反映しています…') : null, tab === 'main' && cond, body, h('p.small.mut', null, `形状と一般的な損失係数による推定です（物性: ${r.gas_src === 'CoolProp' ? '実在気体' : '理想気体'}）。絶対値の判断には実測値での補正が必要です。`));
   },

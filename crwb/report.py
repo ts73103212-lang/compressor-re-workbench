@@ -87,6 +87,24 @@ def collect(s, compare_rows):
         h1("現物と図面の照合")
         p_("現物側は実測・点群・写真の値で、± は 95% 相当の幅です。")
         tb("照合結果", ("部品", "寸法", "図面", "現物", "現物の根拠", "差", "判定"), rows, (2, 2, 1, 1.6, 1.2, 1, 3))
+    X = [q for q in s["parts"] if q["type"] in ("hvessel", "utube", "pfhx")]
+    if X:
+        from .layout import added
+        h1("追加した機器の計算")
+        try:
+            C = added.coolers(s["ref"], s["V"], s["op"])
+        except (ValueError, ArithmeticError) as e:
+            C = []
+            p_(f"熱交換器の能力は判定できません（運転条件から流量が決まりません: {e}）。")
+        for c in C:
+            r = c["r"]
+            p_(f"【{c['name']}】" + ("能力は判定できません。" if r is None else "") + c["why"] + "。" + (c["fix"] + "。" if c["fix"] else "") + ("計算の方法: " + c["method"] + "。" if r else ""))
+        if any(c["r"] for c in C):
+            tb("熱交換器の能力", ("機器", "熱量 kW", "ガス入口 ℃", "ガス出口 ℃", "水量 m³/h", "水出口 ℃", "ガス側 kPa", "水側 kPa", "判定"), [(c["name"], *(n(c["r"][k], d) for k, d in (("Q", 1), ("T1", 1), ("T2", 1), ("qw", 1), ("tw2", 1), ("dp", 2), ("dpw", 2))), ST[c["state"]]) for c in C if c["r"]], (2.4, 1, 1.1, 1.1, 1.1, 1.1, 1.1, 1.1, 1))
+        F = added.strength(X, s["V"], s["op"], lambda i: next(q["material"] for q in X if q["iid"] == i))
+        if F:
+            tb("公式による強度", ("機器", "項目", "計算値", "基準", "単位", "判定"), [(nm_, q["name"], n(q["val"]), n(q["lim"]), q["unit"], ST[q["state"]]) for nm_, q in F], (2, 3.4, 1.1, 1.1, .8, .9))
+            p_("必要板厚・応力は基準以下、反力は基準以上で適合とします。板厚は腐れ代を含みません。管板は周辺を単純支持した円板の式、サドルは Zick の方法（満水、接触角 120°）による概算です。製作前に適用規格で確認してください。")
     nc = [(q["name"], REGISTRY[q["type"]].nocalc) for q in s["parts"] if REGISTRY[q["type"]].nocalc]
     if nc:
         h1("強度を計算していない機器")

@@ -1,7 +1,7 @@
 """配管の各部の運転状態（圧力・温度・流体・流量）。性能計算の結果を圧縮機の口に与え、つながりをたどって割り付ける"""
 from __future__ import annotations
 from dataclasses import dataclass, replace
-from ..perf import gas as G
+from ..perf import gas as G, hxrate
 
 WATER_IN, WATER_OUT, WATER_P = 32.0, 42.0, .4                             # 冷却水（性能計算と同じ温度。圧力は仮定、MPa abs）
 MAIN = "cooler"                                                          # 性能計算の対象の冷却器（標準の機器の iid）
@@ -26,6 +26,32 @@ class State:
         return MU[s.fluid] if s.fluid != "ガス" else G.props(gas, round(s.T + 273.15, 1), round(s.p, 4))["mu"]
 
 
+class States(dict):
+    """{(iid, 口): State}。hx は追加した熱交換器の能力 {iid: 計算結果の dict、または計算できない理由の文}"""
+
+    def __init__(s, *a):
+        super().__init__(*a)
+        s.hx = {}
+
+
+def _cool(st, net, V, op, i, k, s, up):
+    """追加した熱交換器 i の口 k からガスが入る時の、反対側の口の状態。計算できなければ None（理由は st.hx に残す）"""
+    t, v = net.types[i], (V or {}).get(i)
+    try:
+        if not v or "gas" not in op:
+            raise hxrate.NotRated("部品の寸法か運転条件がありません")
+        if s.fluid != "ガス":
+            raise hxrate.NotRated(f"{s.fluid}の冷却は計算していません。油の粘度は種類と温度で大きく変わり、決められないためです")
+        if up or s.dead:
+            raise hxrate.NotRated("圧縮機の吸込側にあるか、流れの無い枝にあります。能力の計算は、圧縮機が吐き出したガスを冷やす時だけできます")
+        r = hxrate.rate(t, v, op["gas"], s.m, s.T, s.p, rev=k == "S2", target=op.get("t_cool", 40))
+    except hxrate.NotRated as e:
+        st.hx[i] = str(e)
+        return None
+    st.hx[i] = r
+    return replace(s, T=r["T2"], p=s.p - r["dp"] / 1000)
+
+
 def sources(kind, op, r):
     """圧縮機の口の状態 {(iid, 口): State}"""
     m, ps, ts = r["m"], op["ps"], op["ts"]
@@ -47,8 +73,8 @@ def sources(kind, op, r):
 
 def assign(net, kind, op, r, V=None):
     """各部品・各口の状態。戻り: {(iid, 口): State}。つながっていない部品は入らない。
-    V: 寸法（油ポンプの昇圧に使う）"""
-    out = {}
+    V: 寸法（油ポンプの昇圧と、追加した熱交換器の能力に使う）"""
+    out = States()
     if r.get("cooler"):
         more = [i for i, b in net.bodies.items() if b.role == "cooler" and i != MAIN]
     else:
@@ -63,7 +89,10 @@ def assign(net, kind, op, r, V=None):
         if s0 is None:
             if (n0[0], "S1") not in out and (n0[0], "S2") not in out:
                 continue                                                 # 圧縮機とつながっていない
-            s0 = State(WATER_P, WATER_IN if n0[1] == "T1" else WATER_OUT, "水", 0.0, "冷却水")      # 水量は計算していない
+            s0 = State(WATER_P, WATER_IN if n0[1] == "T1" else WATER_OUT, "水", 0.0, "冷却水")      # 水量は計算できない
+            h = out.hx.get(n0[0])
+            if isinstance(h, dict):
+                s0 = replace(s0, T=h["tw1" if n0[1] == "T1" else "tw2"], m=h["mw"], stage=10 + more.index(n0[0]))      # 段の番号で、標準の冷却器の水系統と分ける
         todo = [(n0, s0)]
         while todo:
             n, s = todo.pop()
@@ -78,12 +107,16 @@ def assign(net, kind, op, r, V=None):
             if b.role in ("compressor", "inst", "motor"):
                 continue
             if b.role == "cooler" and m[1][0] == "T":
+                if m[0] in more and s.fluid == "ガス":
+                    out.hx[m[0]] = "ガスが冷却水側の口 T1・T2 につながっています。能力の計算は、ガスを S1・S2 に流す時だけできます"
                 continue
             for x in net.across(m):
                 t, u = s, next(k.use for k in b.ports if k.key == x[1])
                 if b.role == "pump":
                     dp = (V or {}).get(m[0], {}).get("dp", 0.0)
                     t = replace(s, p=max(s.p + (dp if x[1] == "dis" else -dp), .0013))
+                elif b.role == "cooler" and m[0] in more and (c := _cool(out, net, V, op, *m, s, n0[1] == "suc")):
+                    t = c
                 elif b.role == "cooler":
                     t = replace(s, T=s.T - 20 if s.fluid == "油" else op.get("t_cool", 40), p=s.p if s.fluid == "油" else s.p * (1 - op.get("dp_cool", .02)), leg=s.leg)
                 elif net.types[m[0]] in ("vessel", "hvessel") and u == "liq" and kind == "screw":
