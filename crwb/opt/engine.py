@@ -17,6 +17,7 @@ PERF_VARS = {
 _ST = lambda i, c="comp": [(c, f"b2r{i}", .7, 1.4), (c, f"D1r{i}", .9, 1.1), (c, f"beta1{i}", .85, 1.15)]
 PERF_VARS |= {                                                          # 圧縮機本体を 1 個の部品で表す機種。機種の名前で引く
     "unit_ohturbo": [("op", "rpm", .85, 1.12), ("comp", "D2", .88, 1.1), *_ST(""), ("comp", "beta2", .75, 1.4)],
+    "unit_vrecip": [("comp", "B1", .85, 1.2), ("comp", "B2", .8, 1.2), ("comp", "Sr", .8, 1.25), ("op", "rpm", .7, 1.25)],
 }
 
 

@@ -111,6 +111,7 @@ N3 底部 呼び径=N3 bottom nozzle size|液面計座 位置(左 TL から)=Lev
 据付後に軸継手の心出しを行うこと=Align coupling after installation|吸込配管にストレーナを設けること=Provide strainer in suction piping
 
 片持ち 1 軸ターボ圧縮機ユニット=Overhung Turbo Compressor Package|後部冷却器=Aftercooler|高速軸継手=High-speed Coupling|電動機=Motor|増速機=Gearbox|圧縮機=Compressor|冷却器出口配管=Cooler Outlet Piping|冷却器出口=Cooler Outlet
+竪型レシプロ圧縮機ユニット=Vertical Reciprocating Compressor Package|送出配管サポート=Delivery Pipe Support|行程 / シリンダの高さ=Stroke / cylinder height|ピストンロッド径 / 案内筒の外径=Piston rod dia. / crosshead guide OD|連接棒の長さ / 行程=Connecting rod length / stroke
 出口幅 / 外径=Outlet width / OD|入口シュラウド径 / 外径=Inlet shroud dia. / OD
 """
 WORDS = dict(q.split("=", 1) for l in _W.strip().splitlines() for q in l.split("|") if q)

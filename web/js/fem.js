@@ -69,7 +69,7 @@ export default {
   changed(ctx, why) { loadCases(ctx); if (why === 'edit') shape(ctx); },
   render(box, ctx) {
     const i = S.sel, q = part(i), K = Object.keys(S.p.results).filter(k => k.startsWith(`fem:${i}:`) || k.startsWith(`modal:${i}:`));
-    const T = [['std', '標準条件'], ['cust', '面を選んで指定'], ['modal', '固有値'], ...(S.p.kind === 'recip' ? [] : [['rotor', '危険速度']])];
+    const T = [['std', '標準条件'], ['cust', '面を選んで指定'], ['modal', '固有値'], ...(S.p.kind === 'recip' && !S.p.rotor_na ? [] : [['rotor', '危険速度']])];
     const tabs = h('div.tabs', null, T.map(([k, t]) => h('button', { cls: tab === k ? 'on' : '', onclick: () => { tab = k; if (shown) shape(ctx); else custom(ctx); ctx.render(); } }, t)));
     if (tab === 'rotor') { fill(box, tabs, rotorCard(ctx)); return; }
     const nc = spec(i).nocalc; if (nc) { fill(box, tabs, h('div.card', { 'data-nocalc': 1 }, h('h3', null, `${q.name} の強度 `, tag('na', '判定できない（対象外）')), h('p', null, nc), h('p.small.mut', null, '問題がないという意味ではありません。左の一覧から別の部品を選ぶと、解析できます。')), formulas()); return; }

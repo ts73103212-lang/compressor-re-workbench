@@ -34,7 +34,8 @@ def alone(P):
 OPEN = dict(unit_screw={("v_out", "2"), ("psv", "2"), ("l_o2", "2"), ("l_w2", "2"), ("v_w", "2")},
             unit_turbo={("l_out", "2"), ("psv", "2"), ("l_w2", "2"), ("v_w", "2")},
             unit_recip={("v_in", "1"), ("l_out", "2"), ("psv1", "2"), ("psv2", "2"), ("l_w2", "2"), ("v_w", "2")},
-            unit_ohturbo={("l_out", "2"), ("psv", "2"), ("l_w2", "2"), ("v_w", "2")})
+            unit_ohturbo={("l_out", "2"), ("psv", "2"), ("l_w2", "2"), ("v_w", "2")},
+            unit_vrecip={("l_out", "2"), ("psv1", "2"), ("psv2", "2"), ("l_w2", "2"), ("v_w", "2"), ("l_w22", "2"), ("v_w2", "2")})
 
 
 @pytest.mark.parametrize("u", list(UNITS))
