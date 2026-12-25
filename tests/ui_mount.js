@@ -11,8 +11,8 @@ function px(c, X) { const a = len(c.rvec), k = c.rvec.map(x => x / a), s = Math.
 (async () => {
   const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
   try {
-    const u = 'screw', J = JSON.parse(fs.readFileSync(`${D}/${u}.json`)), p = await b.newPage({ viewport: { width: 1366, height: 800 } }), er = [];
-    p.on('pageerror', e => er.push(e.message)); p.on('console', m => { if (m.type() === 'error') er.push(m.text()); });
+    const u = 'screw', J = JSON.parse(fs.readFileSync(`${D}/${u}.json`)), p = await b.newPage({ viewport: { width: 1366, height: 800 } }), er = [], skip = [];
+    p.on('pageerror', e => er.push(e.message)); p.on('response', async r => { if (r.status() < 400) return; const t = await r.text().catch(() => ''); /\/mounts\/\w+\/solve$/.test(r.url()) && r.status() === 400 ? skip.push(JSON.parse(t).error) : er.push(`${r.status()} ${r.url()} ${t.slice(0, 120)}`); }); p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) er.push(m.text()); });   // 位置が決まらない区間は、理由を出して断る（skip）
     const post = async (q, b) => (await fetch(B + '/api' + q, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })).json(), id = (await post('/projects', { name: '取付位置の画面試験', unit: 'unit_' + u })).id, prj = async () => (await fetch(`${B}/api/p/${id}`)).json();
     const shot = async n => OUT && p.screenshot({ path: `${OUT}/mount_${n}.png` }), until = async (f, m, sec = 60) => { for (let i = 0; i < sec * 5; i++) { const r = await f(); if (r) { console.log('  ok', m); return r; } await p.waitForTimeout(200); } await shot('fail'); throw new Error('時間切れ: ' + m); };
     const F = new FormData(); F.append('iid', '@unit'); for (const k of [1, 2]) F.append('files', new Blob([fs.readFileSync(`${D}/${u}_${k}.jpg`)]), `${k}.jpg`); const s = await (await fetch(`${B}/api/p/${id}/photos`, { method: 'POST', body: F })).json();
@@ -30,6 +30,6 @@ function px(c, X) { const a = len(c.rvec), k = c.rvec.map(x => x / a), s = Math.
       const s0 = await prj(); await p.click('.panel button:text-is("この位置に置く")'); const s1 = await until(async () => { const s = await prj(); return s.parts.length > s0.parts.length && s; }, nm + 'を置く'); ok(s1.parts.length - s0.parts.length === (t === 'valve' ? 2 : 1), t === 'valve' ? '弁と、切った先の配管が増える' : '圧力計が増える'); await p.waitForTimeout(2500); await shot(`3_${t}_placed`);
     }
     await p.click('.panel button:text-is("モデルで見る")'); await p.waitForTimeout(1500); ok(await p.locator('text=位置の根拠').count(), '「モデル」に位置の根拠が出る'); await shot('4_model');
-    ok(!er.length, 'エラーなし', er); console.log('すべて合格');
+    ok(!er.length, 'エラーなし', er); console.log('  位置を求められないと断った区間:', skip); console.log('すべて合格');
   } finally { await b.close(); }
 })().catch(e => { console.error(e); process.exit(1); });
