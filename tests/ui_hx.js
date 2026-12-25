@@ -18,7 +18,7 @@ const ok = (c, m, x) => { if (!c) throw new Error(m + (x === undefined ? '' : ':
     await post(`/api/p/${id}/parts`, { op: 'add', type: 'hvessel', name: '受槽', place: { p: [0, 5000, 0] } });
     const ids = Object.fromEntries((await get()).parts.filter(q => q.extra).map(q => [q.type, q.iid]));
     const pick = async t => { const s = (await get()).parts.find(q => q.iid === ids[t]); await p.fill('.thd input', s.name); await p.click(`.tl [data-i="${ids[t]}"]`); await p.fill('.thd input', ''); };
-    const card = async t => (await p.locator(`[data-hx="${ids[t]}"]`).textContent().catch(() => '')) || '';
+    const card = t => p.evaluate(i => document.querySelector(`[data-hx="${i}"]`)?.textContent || '', ids[t]);
     await p.goto(`${B}/?dev#${id}/perf`); await p.waitForFunction(() => window.__V && document.querySelector('.vl')?.hidden, null, { timeout: 120000 });
     const t0 = await until(async () => { const x = await card('pfhx'); return x.includes('有効度') && x; }, 'つないだ熱交換器の能力が出る', 120);
     ok(t0.includes('必要な冷却水量（温度上昇 10 K）'), '水量は自動'); ok((await card('utube')).includes('判定できない') && (await card('utube')).includes('つながっていない'), 'つながっていない物は「判定できない」と理由');
