@@ -141,6 +141,7 @@ RULES = [(re.compile(a + r"\Z"), b) for a, b in (
     (rf"寸法の出所（±は 95% 区間）  他 {N} 件は報告書を参照", "DIMENSION SOURCES (± = 95% INTERVAL)  {0} more: see report"),
     (r"([1-9])段目?(.*)", lambda m, T_: f"{_st(m[1])} {T_(m[2].strip())}".strip()),
     (r"追加支持 (.+)", "Added Support {0}"),
+    (rf"配管（写真から）{N}", "Pipe {0} (from Photo)"), (rf"チューブ（写真から）{N}", "Tubing {0} (from Photo)"), (rf"ケーブル（写真から）{N}", "Cable {0} (from Photo)"),
     (r"(.+?)[（(]([^（(）)]+)[）)]", "{0} ({1})"),
     (r"(.+)〜(.+)", "{0} to {1}"),
 )]

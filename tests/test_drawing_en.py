@@ -46,7 +46,7 @@ def test_views(t):
 def test_user_text_is_kept():
     """訳せない語が混じる名前と、案件名・氏名はそのまま出す"""
     from crwb.draw import export, sheet
-    assert T("左の安全弁") == "左の安全弁" and T("1段シリンダ") == "1st Stage Cylinder"
+    assert T("左の安全弁") == "左の安全弁" and T("1段シリンダ") == "1st Stage Cylinder" and T("配管（写真から）2") == "Pipe 2 (from Photo)"
     s = sheet.part_sheet("gasket", {}, {}, dict(name="ガスケット", no="A-1", project="圧縮機 更新", drawn="製図", rev="0"))
     tx = [i["s"] for i in s.it if i["t"] == "text"]
     assert "圧縮機 更新" in tx and "製図" in tx and "Gasket" in tx

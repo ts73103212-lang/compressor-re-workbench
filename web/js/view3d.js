@@ -217,8 +217,8 @@ export class View3D {
   }
   /* 重ね描き・仮の配置・クリック待ちをすべてやめる */
   bare() { this.capture(null); if (this.posed) this.pose(null); for (const k in this.ov) this.overlay(k, null); }
-  /* 3D のクリックで位置を受け取る。f({iid, p:位置, n:外向き法線, c:平らな面の中心 または null})。o.skip=対象から外す部品の iid。f=null で終了 */
-  capture(f, o = {}) { this.onplace = f || null; this.skip = f ? o.skip : null; this.r.domElement.style.cursor = f ? 'crosshair' : ''; }
+  /* 3D のクリックで位置を受け取る。f({iid, p:位置, n:外向き法線, c:平らな面の中心 または null})。o.skip=対象から外す部品の iid、o.edge=近くの角へ寄せた位置 s も返す。f=null で終了 */
+  capture(f, o = {}) { this.onplace = f || null; this.skip = f ? o.skip : null; this.edge = !!(f && o.edge); this.r.domElement.style.cursor = f ? 'crosshair' : ''; }
   cast(e) {
     const b = this.r.domElement.getBoundingClientRect(); this.ray.setFromCamera(new THREE.Vector2((e.clientX - b.left) / b.width * 2 - 1, 1 - (e.clientY - b.top) / b.height * 2), this.cam);
     const o = this.fem ? [this.fem.mesh] : [...this.items].filter(([i, x]) => x.g.visible && x.a.visible && x.a.material.opacity === 1 && i !== this.skip).map(q => q[1].a);
@@ -227,7 +227,7 @@ export class View3D {
   click(e) {
     const q = this.hit = this.cast(e);
     if (this.fem) { this.onprobe?.(q); return; }
-    if (this.mode === 'unit' && this.onplace) { if (q) this.onplace(this.facet(q)); return; }
+    if (this.mode === 'unit' && this.onplace) { const n = this.edge ? this.corner(e, q) : null, r = q || n?.q; if (r) { const o = this.facet(r); o.s = n?.s || null; this.onplace(o); } return; }
     if (this.mode === 'unit') { emit('pick', q?.object.userData.iid || null); return; }
     if (!q) return;
     if (this.onpoint) { const m = q.object.userData.m; let p = q.point.clone(); if (!e.altKey) p = this.snap(m, p, e) || p; this.onpoint(p.toArray()); return; }
@@ -241,14 +241,21 @@ export class View3D {
     const n = nw(flat || !q.normal ? n0.clone() : q.normal.clone()); if (n.dot(this.ray.ray.direction) > 0) n.negate();
     return { iid, p: q.point.toArray(), n: n.toArray(), c: flat && A ? c.divideScalar(A).applyMatrix4(W).toArray() : null };
   }
+  // クリックの近く（5 px 四方）に見えている部品の角のうち、画面で最も近いもの。輪郭の外側をわずかに外したクリックも拾う
+  corner(e, q0) {
+    let b = null; const seen = new Set();
+    for (const [x, y] of [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5], [4, 4], [-4, 4], [4, -4], [-4, -4]]) { const q = x || y ? this.cast({ clientX: e.clientX + x, clientY: e.clientY + y }) : q0, i = q?.object.userData.iid; if (!q || seen.has(i)) continue; seen.add(i); const s = this.snap(q.object.userData.m, q.point, e, q.object.matrixWorld); if (!b || (s && this.sd < b.d)) b = { q, s: s?.toArray() || null, d: s ? this.sd : 99 }; }
+    return b;
+  }
   // エッジ端点・エッジ上の近い点へ寄せる（画面上 14px 以内）
-  snap(m, p, ev) {
-    const b = this.r.domElement.getBoundingClientRect(), v = new THREE.Vector3(), E = m.e; let bd = 14, bp = null; const T = p.distanceTo(this.cam.position) * .06;
+  snap(m, p, ev, W) {
+    if (W) p = p.clone().applyMatrix4(W.clone().invert());                // W=部品の配置。渡すとユニット座標で返す
+    const b = this.r.domElement.getBoundingClientRect(), v = new THREE.Vector3(), E = m.e; let bd = 14, bp = null; const T = (W ? p.clone().applyMatrix4(W) : p).distanceTo(this.cam.position) * .06;
     for (let i = 0; i < E.length; i += 3) {
       if (Math.abs(E[i] - p.x) + Math.abs(E[i + 1] - p.y) + Math.abs(E[i + 2] - p.z) > T * 2) continue;
-      v.set(E[i], E[i + 1], E[i + 2]).project(this.cam); const d = Math.hypot((v.x + 1) / 2 * b.width - (ev.clientX - b.left), (1 - v.y) / 2 * b.height - (ev.clientY - b.top)); if (d < bd) { bd = d; bp = i; }
+      v.set(E[i], E[i + 1], E[i + 2]); if (W) v.applyMatrix4(W); v.project(this.cam); const d = Math.hypot((v.x + 1) / 2 * b.width - (ev.clientX - b.left), (1 - v.y) / 2 * b.height - (ev.clientY - b.top)); if (d < bd) { bd = d; bp = i; }
     }
-    return bp == null ? null : new THREE.Vector3(E[bp], E[bp + 1], E[bp + 2]);
+    this.sd = bd; if (bp == null) return null; const o = new THREE.Vector3(E[bp], E[bp + 1], E[bp + 2]); return W ? o.applyMatrix4(W) : o;
   }
   paintSel() {
     this.selM?.geometry.dispose(); if (this.selM) this.mark.remove(this.selM); this.selM = null;
@@ -327,6 +334,12 @@ export class View3D {
       for (const j of ['xh', 'prod', 'pis']) { const x = this.items.get(j + i); if (x) x.g.matrix.copy(T).multiply(x.g.userData.M); }
       const X = sm.clone().add(d).sub(pin).normalize(), Zr = new THREE.Vector3().setFromMatrixColumn(R0, 2), Y = new THREE.Vector3().crossVectors(Zr, X).normalize(), m = new THREE.Matrix4().makeBasis(X, Y, Zr); m.setPosition(pin); rod.g.matrix.copy(m);
     }
+  }
+  /* 視点を、写真を撮った位置と向きに近づける。q = {rvec, tvec, f, h}（画角の違いは距離で補う） */
+  like(q) {
+    const r = new THREE.Vector3(...q.rvec), a = r.length(), R = new THREE.Matrix4().makeRotationAxis(a ? r.divideScalar(a) : new THREE.Vector3(1, 0, 0), a).transpose(), C = new THREE.Vector3(...q.tvec).applyMatrix4(R).negate(), d = new THREE.Vector3(0, 0, 1).applyMatrix4(R), b = this.box(); if (b.isEmpty()) return;
+    const L = Math.max(b.getCenter(new THREE.Vector3()).sub(C).dot(d), 100), k = L * q.h / 2 / q.f / Math.tan(this.cam.fov * Math.PI / 360) / Math.min(this.cam.aspect, 1); this.fit(); this.touched = true;
+    this.ctl.target.copy(C).addScaledVector(d, L); this.cam.position.copy(this.ctl.target).addScaledVector(d, -k); this.ctl.update(); this.draw();
   }
   still() { this.stop(); this.fx.clear(); for (const x of this.items.values()) if (x.g.userData?.M) x.g.matrix.copy(x.g.userData.M); this.cutq = true; this.draw(); }
   png() { this.r.render(this.scene, this.cam); const a = this.r.domElement, c = document.createElement('canvas'), g = c.getContext('2d'); c.width = a.width; c.height = a.height; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(a, 0, 0); return new Promise(r => c.toBlob(r)); }

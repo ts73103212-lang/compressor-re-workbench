@@ -1,6 +1,6 @@
 // 図面: 部品図・全体図の確認と出力
 import { S, h, fill, btn, api, run, P, job, part, download, tag } from './ui.js';
-let paper = '', scale = '', marks = true, three = true, unit = false, key = '', T = null, info = {};
+let paper = '', scale = '', marks = true, three = true, unit = false, scope = 'all', key = '', T = null, info = {};
 const url = (f, dl) => P(`/sheet/${unit || S.sel}.${f}?${new URLSearchParams({ paper, scale, marks: marks ? 1 : 0, three: three ? 1 : 0, dl: dl ? 1 : 0 })}`);
 async function load(box) {
   const u = url('svg'), k = u + S.p.modified + JSON.stringify(S.p.info) + S.p.parts.map(q => q.key + q.material).join(); if (k === key && box.firstChild?.tagName === 'svg') return; key = k;
@@ -22,7 +22,7 @@ export default {
     fill(box, h('div.row', { style: { marginBottom: '8px' } }, h('div.tabs', { style: { margin: 0 } }, h('button', { cls: unit ? '' : 'on', onclick: () => { unit = false; re(); } }, '部品図: ' + q.name), [['unit', '全体図'], ['piping', '配管計装図']].map(([k, t]) => h('button', { cls: unit === k ? 'on' : '', onclick: () => { unit = k; re(); } }, t))),
       '用紙', h('select', { 'data-k': 'paper', onchange: e => { paper = e.target.value; re(); } }, h('option', { value: '' }, unit ? '標準（A2）' : '標準（A3）'), S.meta.papers.map(p => h('option', { selected: p === paper }, p))), '尺度', h('select', { 'data-k': 'scale', onchange: e => { scale = e.target.value; re(); } }, h('option', { value: '' }, '自動'), S.meta.scales.map(p => h('option', { selected: p === scale }, p))), !unit && h('label.chk', { title: '正面図・平面図・右側面図をそろえて描きます。外すと断面図など最小限の図だけにします' }, h('input', { type: 'checkbox', checked: three, onchange: e => { three = e.target.checked; re(); } }), '三面図'), !unit && h('label.chk', { title: '実測していない寸法に印を付けます' }, h('input', { type: 'checkbox', checked: marks, onchange: e => { marks = e.target.checked; re(); } }), '寸法の確度を示す'), h('span.mut', { id: 'shi' }), h('span.sp'), btn('PDF', () => download(url('pdf', 1))), btn('DXF', () => download(url('dxf', 1)))),
       sh,
-      h('div.row', { style: { marginTop: '8px' } }, h('span.mut.small', null, 'ホイールで拡大、ドラッグで移動、ダブルクリックで全体表示。公差・溶接記号などは社内標準に合わせて確認してください。'), h('span.sp'), '全部品の図面', h('label.chk', null, fm.pdf, 'PDF'), h('label.chk', null, fm.dxf, 'DXF'), btn('一式を出力', () => job(() => api(P('/pack'), { body: { fmts: Object.keys(fm).filter(k => fm[k].checked), marks, three } }), r => download(P(`/file/${r.file}?dl=${encodeURIComponent(r.name)}`), r.name)), { cls: 'pri' })));
+      h('div.row', { style: { marginTop: '8px' } }, h('span.mut.small', null, 'ホイールで拡大、ドラッグで移動、ダブルクリックで全体表示。公差・溶接記号などは社内標準に合わせて確認してください。'), h('span.sp'), '図面一式', h('select', { 'data-k': 'scope', 'aria-label': '図面一式の範囲', title: '配管・弁・ガスケット・ボルト・計装品などの付属品を含めるか選びます。どちらでも全体図と配管計装図が付きます', onchange: e => { scope = e.target.value; } }, [['all', `全部品（${S.p.parts.length} 枚）`], ['main', `主要機器だけ（${S.p.parts.filter(q => !S.meta.parts[q.type].acc).length} 枚）`]].map(([k, t]) => h('option', { value: k, selected: k === scope }, t))), h('label.chk', null, fm.pdf, 'PDF'), h('label.chk', null, fm.dxf, 'DXF'), btn('一式を出力', () => job(() => api(P('/pack'), { body: { fmts: Object.keys(fm).filter(k => fm[k].checked), marks, three, scope } }), r => download(P(`/file/${r.file}?dl=${encodeURIComponent(r.name)}`), r.name)), { cls: 'pri' })));
     key = ''; load(sh);
   },
 };

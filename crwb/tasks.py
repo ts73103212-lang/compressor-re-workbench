@@ -46,6 +46,17 @@ def mass(type_, values, material):
     return mass_of(type_, values, material)
 
 
+def photo_scene(js, q):
+    """ユニット全体の稜線を写真に重ねる線分"""
+    from .rev import trace as T
+    return pack(dict(s=T.unit_edges(js, T.Cam.of(q))))
+
+
+def anchor(type_, values, M, p):
+    from .rev import trace as T
+    return T.anchor(type_, values, M, p)
+
+
 # ---- 図面・形状の出力（形状用プールで実行） ----
 def sheet(kind, fmt, args):
     from .draw import export

@@ -1,39 +1,13 @@
 // 取込・照合: 写真 / 図面 / 点群 から寸法を求め、図面と比べて、モデルへ反映する
 import { S, h, fill, btn, num, pct, api, run, P, setP, job, part, spec, srcOf, src, tag, table, toast, pick, dialog, confirmD } from './ui.js';
 import { cssMap } from './view3d.js';
+import { Pic, dot, label } from './pic.js';
+import * as Rt from './route.js';
 let tab = 'photo', fid = null, mode = null, pts = [], pend = null, ov = null, ovk = '', kf = {}, ref = {}, snap = true, prefer = 'real', use = {}, inf = null, cmp = null, ik = '', dv = {}, cu = '1', dd = null, dk = '', cl = { surf: true, pts: true, lim: 1 }, showOv = true;
 const photos = () => S.p.photos.filter(f => f.iid === S.sel), cur = () => S.p.photos.find(f => f.id === fid);
 const post = (u, b) => run(() => api(P(u), { body: b || {} })).then(p => { if (p?.id && p.parts) setP(p, 'photo'); return p; });
 
-// ---------------- 写真・図面の表示（拡大縮小できるキャンバス） ----------------
-class Pic {
-  constructor(box) {
-    this.box = box; this.c = h('canvas'); this.el = h('div.pv', null, this.c); this.z = 1; this.x = this.y = 0;
-    new ResizeObserver(() => { this.fit0 ? this.fit() : this.draw(); }).observe(this.el);
-    const E = this.el, at = e => { const b = E.getBoundingClientRect(); return [(e.clientX - b.left - this.x) / this.z, (e.clientY - b.top - this.y) / this.z]; };
-    E.oncontextmenu = e => e.preventDefault();
-    E.onwheel = e => { e.preventDefault(); const b = E.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top, k = Math.min(Math.max(this.z * Math.exp(-e.deltaY * .0015), .03), 24); this.x = x - (x - this.x) * k / this.z; this.y = y - (y - this.y) * k / this.z; this.z = k; this.fit0 = false; this.draw(); };
-    E.onpointerdown = e => { E.setPointerCapture(e.pointerId); const p = at(e); this.d = { X: e.clientX, Y: e.clientY, x: e.clientX, y: e.clientY, p, box: mode === 'rect' && e.button === 0, m: 0 }; };
-    E.onpointermove = e => { this.m = at(e); const d = this.d; if (d) { d.m = Math.max(d.m, Math.hypot(e.clientX - d.X, e.clientY - d.Y)); if (d.box) this.rect = [...d.p, ...this.m]; else if (d.m > 4) { this.x += e.clientX - d.x; this.y += e.clientY - d.y; this.fit0 = false; } d.x = e.clientX; d.y = e.clientY; } this.draw(); };
-    E.onpointerup = e => { const d = this.d; this.d = null; if (!d) return; if (d.box) { const r = this.rect; this.rect = null; if (d.m > 8 && r) this.onrect?.([Math.min(r[0], r[2]), Math.min(r[1], r[3]), Math.max(r[0], r[2]), Math.max(r[1], r[3])].map((v, i) => Math.min(Math.max(v, 0), i % 2 ? this.img.height : this.img.width))); this.draw(); } else if (d.m <= 4 && e.button === 0) this.onpt?.(at(e)); };
-    E.onpointerleave = () => { this.m = null; this.draw(); }; E.ondblclick = () => { if (!mode) this.fit(); };
-  }
-  async load(u) { if (this.u === u) return; this.u = u; const i = new Image(); i.src = u; try { await i.decode(); } catch { return; } if (this.u !== u) return; this.img = i; this.fit(); }
-  fit() { if (!this.img) return; const w = this.el.clientWidth, H = this.el.clientHeight; if (!w || !H) return; this.z = Math.min(w / this.img.width, H / this.img.height) * .97; this.x = (w - this.img.width * this.z) / 2; this.y = (H - this.img.height * this.z) / 2; this.fit0 = true; this.draw(); }
-  draw() { if (this.q) return; this.q = requestAnimationFrame(() => { this.q = 0; this.paint(); }); }
-  paint() {
-    const w = this.el.clientWidth, H = this.el.clientHeight, r = Math.min(devicePixelRatio, 2), c = this.c; if (!w || !this.img) return; if (c.width !== w * r || c.height !== H * r) { c.width = w * r; c.height = H * r; c.style.width = w + 'px'; c.style.height = H + 'px'; }
-    const g = c.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, H); g.imageSmoothingEnabled = this.z < 3; g.drawImage(this.img, this.x, this.y, this.img.width * this.z, this.img.height * this.z);
-    const T = p => [p[0] * this.z + this.x, p[1] * this.z + this.y]; this.over?.(g, T, this);
-    if (this.rect) { const a = T(this.rect.slice(0, 2)), b = T(this.rect.slice(2)); g.strokeStyle = '#ffb020'; g.lineWidth = 2; g.setLineDash([6, 4]); g.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); g.setLineDash([]); }
-    if (this.m && mode && mode !== 'rect') { // 拡大鏡
-      const k = Math.max(this.z * 4, 3), R = 62, a = T(this.m), X = a[0] > w / 2 ? 74 : w - 74, Y = 74; g.save(); g.beginPath(); g.arc(X, Y, R, 0, 7); g.clip(); g.fillStyle = '#222'; g.fillRect(X - R, Y - R, 2 * R, 2 * R); g.imageSmoothingEnabled = false; g.drawImage(this.img, X - this.m[0] * k, Y - this.m[1] * k, this.img.width * k, this.img.height * k); g.strokeStyle = '#ff3b30'; g.lineWidth = 1; g.beginPath(); g.moveTo(X - R, Y); g.lineTo(X + R, Y); g.moveTo(X, Y - R); g.lineTo(X, Y + R); g.stroke(); g.restore(); g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(X, Y, R, 0, 7); g.stroke();
-    }
-  }
-}
 let pic = null;
-const dot = (g, p, t, c = '#d9480f') => { g.fillStyle = c; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(p[0], p[1], 4, 0, 7); g.fill(); g.stroke(); if (t) label(g, [p[0] + 9, p[1] - 9], t, c); };
-const label = (g, p, t, c = '#1b2430') => { g.font = '600 12.5px "Meiryo UI",Meiryo,"IPAPGothic",sans-serif'; const w = g.measureText(t).width; g.fillStyle = c; g.fillRect(p[0] - 4, p[1] - 14, w + 8, 18); g.fillStyle = '#fff'; g.fillText(t, p[0], p[1]); };
 function over(g, T) {
   const f = cur(); if (tab !== 'photo' || !f) return;
   if (f.box && !ov) { const a = T(f.box.slice(0, 2)), b = T(f.box.slice(2)); g.strokeStyle = 'rgba(255,176,32,.9)'; g.lineWidth = 1.5; g.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); }
@@ -69,9 +43,10 @@ async function base(ctx, kind) {
 // 表示域の切替え（写真 / 3D / 並べて表示）
 let vw = 'photo';
 function stage(ctx) {
+  if (tab === 'route') return Rt.stage(ctx);
   const { V, el } = ctx, f = cur(), dw = S.p.drawings[S.sel], u = tab === 'photo' && f ? P(`/file/${f.file}`) : tab === 'drawing' && dw?.preview ? P(`/file/${dw.preview}?t=${encodeURIComponent(dw.at)}`) : null;
   const on = u && vw === 'photo'; el.photo.hidden = !on; const sp = on && (mode === 'pair' || tab === 'drawing' && false); el.photo.style.right = sp ? '50%' : '0'; V?.split(!!sp);
-  if (u) { if (!pic) { pic = new Pic(); pic.over = over; } if (pic.el.parentNode !== el.photo) fill(el.photo, pic.el); pic.onpt = p => clickPhoto(ctx, p); pic.onrect = async r => { setMode(ctx, null); await job(() => api(P(`/photo/${fid}/identify`), { body: { rect: r } })); ctx.render(); }; pic.load('/api' + u); pic.draw(); }
+  if (u) { if (!pic) { pic = new Pic(); pic.over = over; } if (pic.el.parentNode !== el.photo) fill(el.photo, pic.el); pic.onpt = p => clickPhoto(ctx, p); pic.onrect = async r => { setMode(ctx, null); await job(() => api(P(`/photo/${fid}/identify`), { body: { rect: r } })); ctx.render(); }; pic.mode = mode; pic.load('/api' + u); pic.draw(); }
   el.vt.style.display = on && !sp ? 'none' : ''; el.vt.style.left = sp ? '50%' : '';
 }
 async function three(ctx) { const V = ctx.V, q = part(S.sel); if (!V) return; if (tab === 'cloud' && S.p.results['cloud:' + S.sel]) return dev(ctx); ctx.legend(); await run(() => V.part(q, S.p.V[q.iid])); if (mode === 'pair') V.points(cur().points.map(c => c.p3)); }
@@ -146,15 +121,15 @@ function fl() {
   const f = {}, out = h('div'); for (const [k, t] of [['od', '外径'], ['pcd', '中心円径'], ['n', '穴数'], ['dh', '穴径'], ['t', '厚さ']]) f[k] = h('label.row', null, t, h('input', { style: { width: '62px' }, inputmode: 'decimal' }));
   return h('details.card', null, h('summary', null, 'フランジの呼び径・圧力を推定する'), h('div.row', { style: { margin: '6px 0' } }, Object.values(f), btn('調べる', async () => { const r = await run(() => api('/flange', { body: Object.fromEntries(Object.entries(f).map(([k, e]) => [k, e.querySelector('input').value])) })); if (r) fill(out, table(['候補', '>一致度'], (Array.isArray(r) ? r : [r]).slice(0, 4).map(x => [`${x.dn}A ${x.cls}`, pct(x.prob, 0)]))); }, { cls: 'sm' })), out);
 }
-function this_enter(ctx) { mode = null; pts = []; if (!photos().some(f => f.id === fid)) fid = photos()[0]?.id || null; stage(ctx); three(ctx); loadOv(ctx); say(ctx); ctx.render(); }
+function this_enter(ctx) { mode = null; pts = []; if (tab === 'route') return Rt.enter(ctx); ctx.V?.bare(); if (!photos().some(f => f.id === fid)) fid = photos()[0]?.id || null; stage(ctx); three(ctx); loadOv(ctx); say(ctx); ctx.render(); }
 export default {
   enter(ctx) { ctx.V && (ctx.V.xray = false); if (ctx.V) ctx.V.keepCam = null; this_enter(ctx); },
-  leave() { mode = null; const V = S.view; V?.split(false); const t = V?.el.querySelector('.vt'); if (t) { t.style.display = ''; t.style.left = ''; } const p = pic?.el.parentNode; if (p) p.hidden = true; },
-  select(ctx) { vw = 'photo'; if (ctx.V) ctx.V.keepCam = null; this_enter(ctx); },
-  changed(ctx, why) { if (!photos().some(f => f.id === fid)) fid = photos()[0]?.id || null; stage(ctx); loadOv(ctx); if (why === 'edit') three(ctx); say(ctx); },
+  leave() { mode = null; Rt.leave(); const V = S.view; V?.split(false); const t = V?.el.querySelector('.vt'); if (t) { t.style.display = ''; t.style.left = ''; } const p = pic?.el.parentNode; if (p) p.hidden = true; },
+  select(ctx) { if (tab === 'route') return ctx.render(); vw = 'photo'; if (ctx.V) ctx.V.keepCam = null; this_enter(ctx); },
+  changed(ctx, why) { if (tab === 'route') return Rt.changed(ctx, why); if (!photos().some(f => f.id === fid)) fid = photos()[0]?.id || null; stage(ctx); loadOv(ctx); if (why === 'edit') three(ctx); say(ctx); },
   render(box, ctx) {
-    const q = part(S.sel); if (q.aux) { fill(box, h('p.empty', null, `${q.name}は簡略形状の補機です。左の一覧から圧縮機本体の部品を選んでください。`)); return; }
-    const T = [['photo', '写真'], ['drawing', '図面'], ['cloud', '点群'], ['sum', '照合・反映']], has = tab === 'photo' ? cur() : tab === 'drawing' ? S.p.drawings[S.sel]?.preview : null;
-    fill(box, h('div.tabs', null, T.map(([k, t]) => h('button', { cls: tab === k ? 'on' : '', onclick: () => { tab = k; vw = 'photo'; this_enter(ctx); } }, t)), h('span.sp'), has && !mode ? btn(vw === 'photo' ? '3D を見る' : tab === 'photo' ? '写真を見る' : '図面を見る', () => { vw = vw === 'photo' ? '3d' : 'photo'; stage(ctx); ctx.render(); }, { cls: 'sm' }) : null, mode ? btn('操作をやめる', () => setMode(ctx, null), { cls: 'sm' }) : null), { photo: photoTab, drawing: drawTab, cloud: cloudTab, sum: sumTab }[tab](ctx));
+    const q = part(S.sel); const lone = q.aux && tab !== 'route';
+    const T = [['photo', '写真'], ['drawing', '図面'], ['cloud', '点群'], ['sum', '照合・反映'], ['route', '配管の経路']], has = tab === 'photo' ? cur() : tab === 'drawing' ? S.p.drawings[S.sel]?.preview : null;
+    fill(box, h('div.tabs', null, T.map(([k, t]) => h('button', { cls: tab === k ? 'on' : '', onclick: () => { if (tab === 'route') { Rt.leave(); ctx.V?.split(false); } tab = k; vw = 'photo'; this_enter(ctx); } }, t)), h('span.sp'), has && !mode && !lone ? btn(vw === 'photo' ? '3D を見る' : tab === 'photo' ? '写真を見る' : '図面を見る', () => { vw = vw === 'photo' ? '3d' : 'photo'; stage(ctx); ctx.render(); }, { cls: 'sm' }) : null, mode ? btn('操作をやめる', () => setMode(ctx, null), { cls: 'sm' }) : null, tab === 'route' && Rt.bar(ctx)), lone ? h('p.empty', null, `${q.name}は簡略形状の補機です。左の一覧から圧縮機本体の部品を選ぶか、「配管の経路」でユニット全体の写真を使ってください。`) : { photo: photoTab, drawing: drawTab, cloud: cloudTab, sum: sumTab, route: Rt.panel }[tab](ctx));
   },
 };

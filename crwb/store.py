@@ -36,10 +36,11 @@ def load(pid):
 
 
 def _compat(p):
-    """以前の版で保存したデータに無い項目を補う。extra=追加部品、off=外した標準付属品、layout=採用した配置案"""
+    """以前の版で保存したデータに無い項目を補う。extra=追加部品、off=外した標準付属品、layout=採用した配置案、routes=写真でなぞった経路"""
     p.setdefault("extra", [])
     p.setdefault("off", [])
     p.setdefault("layout", {})
+    p.setdefault("routes", [])
     return p
 
 
@@ -80,7 +81,7 @@ def create(name, unit, info=None):
     (d / "files").mkdir(parents=True)
     (d / "revs").mkdir()
     p = dict(id=pid, name=name, unit=unit, created=now(), modified=now(), rev="0", revs=[], values={}, meta={}, unlocked={}, op={k: v for k, v in U.spec.items() if k != "kind"}, materials={}, extra=[], off=[], layout={},
-             photos=[], evidence={}, drawings={}, clouds={}, results={}, info=dict(no="", customer="", drawn="", checked="", approved="", **(info or {})))
+             photos=[], routes=[], evidence={}, drawings={}, clouds={}, results={}, info=dict(no="", customer="", drawn="", checked="", approved="", **(info or {})))
     _write(d / "project.json", p)
     _write(d / "hist.json", dict(i=0, s=[dict(label="作成", d=design(p))]))
     return p
@@ -212,7 +213,7 @@ def step(pid, d):
         if not 0 <= i < len(h["s"]):
             raise ValueError("これ以上戻せません" if d < 0 else "これ以上やり直せません")
         p = load(pid)
-        p.update(_compat(copy.deepcopy(h["s"][i]["d"])))
+        p.update(design(_compat(copy.deepcopy(h["s"][i]["d"]))))                 # 設計だけを戻す（写真でなぞった経路などは消さない）
         lb = h["s"][i + 1]["label"] if d < 0 else h["s"][i]["label"]
         h["i"] = i
         _write(f, h)
@@ -256,7 +257,7 @@ def rev_design(pid, r):
     f = pdir(pid) / "revs" / f"{r}.json"
     if not f.exists():
         raise ValueError("版がありません")
-    return _compat(json.loads(f.read_text(encoding="utf-8")))
+    return design(_compat(json.loads(f.read_text(encoding="utf-8"))))
 
 
 def rev_diff(pid, a, b=None):

@@ -16,6 +16,8 @@ from .draw.sheet import PAPER, SCALES
 from .opt.engine import OBJ, PERF_VARS
 from .parts.unit import UNITS, get_unit
 from .perf import gas, system
+from .rev import unitphoto
+from .rev.unitphoto import UNIT
 from .standards import MATERIALS
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -751,7 +753,9 @@ def ph_img(pid, q):
 @app.post("/api/p/{pid}/photos")
 async def add_photo(pid: str, iid: str = Form(...), files: list[UploadFile] = File(...)):
     from .rev import photo as F
-    store.part_type(store.load(pid), iid)
+    p = store.load(pid)
+    if iid != UNIT:                                                      # UNIT はユニット全体の写真（配管の経路の復元に使う）
+        store.part_type(p, iid)
     new = []
     for u in files[:40]:
         d = await u.read()
@@ -778,6 +782,9 @@ def del_photo(pid: str, fid: str):
     def fn(p):
         ph_of(p, fid)
         p["photos"] = [q for q in p["photos"] if q["id"] != fid]
+        unitphoto.drop_photo(p, fid)
+        for r in p["routes"]:
+            r["pts"].pop(fid, None)
     p = store.update(pid, fn)
     for s in (".jpg", "_m.png"):
         fpath(pid, fid + s).unlink(missing_ok=True)
@@ -792,7 +799,10 @@ def set_photo(pid: str, fid: str, b: dict = Body(...)):
     def fn(p):
         q = ph_of(p, fid)
         if "iid" in b:
-            store.part_type(p, b["iid"])
+            if (b["iid"] == UNIT) != (q["iid"] == UNIT):
+                raise ValueError("部品の写真とユニット全体の写真は入れ替えられません。写真を追加し直してください")
+            if b["iid"] != UNIT:
+                store.part_type(p, b["iid"])
             q["iid"] = b["iid"]
         if "f35" in b:
             x = float(b["f35"])
@@ -801,7 +811,13 @@ def set_photo(pid: str, fid: str, b: dict = Body(...)):
             q.update(f=x / 43.2666 * math.hypot(q["w"], q["h"]), fs=.02, f35=x, f_known=True)
         if "points" in b:
             q["points"] = [dict(p3=[float(a) for a in c["p3"]], p2=[float(a) for a in c["p2"]]) for c in b["points"]][:60]
-        if b.get("solve"):
+        if "lines" in b:
+            q["lines"] = [dict(k=int(c["k"]) % 3, a=unitphoto.nums(c["a"], 2, "縁の点"), b=unitphoto.nums(c["b"], 2, "縁の点")) for c in b["lines"]][:30]
+        if q["iid"] == UNIT and set(b) & {"solve", "clear_pose"}:
+            unitphoto.drop_photo(p, fid)
+        if b.get("solve") and q["iid"] == UNIT:
+            q["pose"] = unitphoto.pose(q)
+        elif b.get("solve"):
             r = fit.pnp([c["p3"] for c in q["points"]], [c["p2"] for c in q["points"]], q["w"], q["h"], q["f"] if q["f_known"] else None)
             q["pose"] = dict(rvec=r["rvec"], tvec=r["tvec"], f=r["f"], rms=r["rms"], err=r["err"], how="対応点")
             q["fs"] = .02 if q["f_known"] else .08
@@ -913,6 +929,71 @@ def overlay(pid: str, fid: str):
         raise ValueError("モデルが写真の外にあります。姿勢合わせをやり直してください")
     e, st, ok = fit.search(h, s[1], s[2], 8)
     return bin_(tasks.pack(dict(p=(s[1] / h.k).astype("f4"), n=s[2].astype("f4"), e=np.where(ok, e / h.k, 1e9).astype("f4")), dict(rate=float((ok & (np.abs(e) < 2)).mean()))))
+
+
+# ---------------- ユニット全体の写真からの経路の復元 ----------------
+@app.get("/api/p/{pid}/photo/{fid}/scene")
+async def photo_scene(pid: str, fid: str):
+    """今の 3D を写真に重ねる線（見えている稜線）"""
+    p = store.load(pid)
+    q = ph_of(p, fid)
+    if q["iid"] != UNIT or not q["pose"]:
+        raise ValueError("まだ向きが合っていません")
+    return bin_(await in_geo(tasks.photo_scene, unitphoto.scene(p), dict(pose=q["pose"], w=q["w"], h=q["h"])))
+
+
+@app.post("/api/p/{pid}/anchor")
+async def anchor(pid: str, b: dict = Body(...)):
+    """3D でクリックした場所に近い、丸い端面（ノズル・フランジ・管の口）の中心"""
+    t, v, M, nm = unitphoto.place(store.load(pid), b.get("iid"))
+    r = await in_geo(tasks.anchor, t, v, M.tolist(), unitphoto.nums(b["p"], 3, "位置"))
+    if v.get("dn") and v.get("cls"):                                     # ガスケット・弁など、部品自体が呼び径を持つ時はそれを使う
+        r = [dict(q, dn=q["dn"] or v["dn"], cls=q["cls"] or v["cls"]) for q in r]
+    return [dict(q, name=nm) for q in r]
+
+
+@app.post("/api/p/{pid}/routes")
+def edit_routes(pid: str, b: dict = Body(...)):
+    """経路の登録・入力の変更・削除。op: add / set / del"""
+    o = []
+
+    def fn(p):
+        o.append(unitphoto.edit(p, b))
+    return store.view(store.update(pid, fn)) | dict(rid=o[0])
+
+
+@app.post("/api/p/{pid}/routes/{rid}/solve")
+async def solve_route(pid: str, rid: str):
+    p = store.load(pid)
+    r = unitphoto.find(p, rid)
+    o = unitphoto.job(p, r)
+    k = store.digest(r["pts"], r["start"], r["end"], r["axes"], r["vals"])
+    x = await in_geo(unitphoto.solve, o)
+
+    def fn(p):
+        q = unitphoto.find(p, rid)
+        if store.digest(q["pts"], q["start"], q["end"], q["axes"], q["vals"]) != k:
+            raise ValueError("計算の途中で入力が変わりました。もう一度計算してください")
+        q["res"] = dict(x, at=store.now())
+    return store.view(store.update(pid, fn))
+
+
+@app.post("/api/p/{pid}/routes/{rid}/od")
+def route_od(pid: str, rid: str, b: dict = Body(...)):
+    """写真で管の両縁の 2 点を指して、外径と呼び径の候補を求める"""
+    p = store.load(pid)
+    return unitphoto.measure(p, unitphoto.find(p, rid), ph_of(p, b.get("fid")), unitphoto.nums(b["a"], 2, "写真の点"), unitphoto.nums(b["b"], 2, "写真の点"))
+
+
+@app.post("/api/p/{pid}/routes/{rid}/apply")
+def apply_route(pid: str, rid: str):
+    """復元した経路を部品として組立に反映する"""
+    o = []
+
+    def fn(p):
+        o[:] = unitphoto.apply(p, unitphoto.find(p, rid))
+    p = store.mutate(pid, lambda: o[0][:60], fn)
+    return store.view(p) | dict(iid=o[1])
 
 
 @app.post("/api/p/{pid}/fit/{iid}")
