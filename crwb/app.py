@@ -900,7 +900,7 @@ def identify(pid: str, fid: str, b: dict = Body({})):
         store.update(pid, fn)
         return r
     c = [(t, V[i], REGISTRY[t].name) for i, t, *_ in store.unit_of(p).parts if REGISTRY[t].fit and not REGISTRY[t].aux]
-    return mgr.submit("identify", "部品の判定", pid, done, img=str(fpath(pid, q["file"])), rect=b.get("rect"), candidates=c, mask_out=str(fpath(pid, fid + "_m.png")))
+    return mgr.submit("identify", "部品の判定", pid, done, img=str(fpath(pid, q["file"])), rect=b.get("rect"), candidates=c, f=q["f"], mask_out=str(fpath(pid, fid + "_m.png")))
 
 
 @app.post("/api/p/{pid}/photo/{fid}/autopose")

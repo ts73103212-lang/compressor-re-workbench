@@ -312,7 +312,7 @@ def _imw(f, a):
     cv2.imencode(".png", a)[1].tofile(str(f))
 
 
-def identify(progress, img, rect, candidates, mask_out):
+def identify(progress, img, rect, candidates, mask_out, f=None):
     from .rev import identify as I
     progress(.05, "対象物を背景から切り出しています")
     m = I.segment(_img(img), rect)
@@ -323,7 +323,7 @@ def identify(progress, img, rect, candidates, mask_out):
         if t not in seen:
             seen.add(t)
             c.append((t, v, nm))
-    r = I.types(m, c, lambda f, s: progress(.2 + .8 * f, s))
+    r = I.types(m, c, lambda a, s: progress(.2 + .8 * a, s), f)
     ys, xs = np.nonzero(m)
     return clean(dict(types=r[:6], box=[xs.min(), ys.min(), xs.max(), ys.max()], cover=float(m.mean())))
 

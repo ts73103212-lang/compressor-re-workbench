@@ -118,6 +118,27 @@ def _warp(im, f, K):
     return cv2.remap(im, m, None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 
 
+def test_identify_with_exterior_detail():
+    """作り込みが付いたシリンダ（サンプルの 2 枚目の写真。床の縁も一部切り抜きに入る）の種類を当てる。
+    粗い一覧だけでは 0.855 で 3 位（クランクケース 0.864、クランク軸 0.863）、向きと遠近を合わせ直すと 0.91 で 1 位（次は 0.88）"""
+    import json
+    import zipfile
+    from pathlib import Path
+    from crwb.parts.unit import get_unit, resolve
+    from crwb.rev import identify as I
+    z = zipfile.ZipFile(Path(__file__).resolve().parent.parent / "samples" / "recip.crwb.zip")
+    f = lambda e: z.read(next(n for n in z.namelist() if n.endswith(e)))
+    p = json.loads(f("project.json"))
+    V = resolve("unit_recip", p["values"])[0]
+    c = {t: (t, V[i], nm) for i, t, nm, *_ in reversed(get_unit("unit_recip").parts) if REGISTRY[t].fit and not REGISTRY[t].aux}
+    for q in p["photos"]:
+        im = cv2.imdecode(np.frombuffer(f(q["file"]), "u1"), 1)
+        h, w = im.shape[:2]
+        r = I.types(I.segment(im, (w * .2, h * .12, w * .82, h * .9)), list(c.values()), f=q["f"])
+        print(q["name"], [(x["type"], round(x["score"], 3)) for x in r[:3]])
+        assert r[0]["type"] == "cylinder" and r[0]["score"] > r[1]["score"] + .02
+
+
 def test_photo_with_exterior_detail():
     """外形の作り込み（弁ふた・ボルト）が写っていても、シリンダ内径を正しく逆算する。設計の「あり」は変えない"""
     import sys

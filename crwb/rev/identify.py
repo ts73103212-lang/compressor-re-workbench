@@ -134,20 +134,64 @@ def poses(mask, f, type_, values, top=6):
     return out[:top]
 
 
-def types(mask, candidates, progress=None):
-    """candidates: [(種別, 値, 表示名)]。シルエットの一致度で並べる"""
+def _fine(mask, f, type_, values, starts=4, px=180):
+    """シルエットの重なり（IoU）を、実際の遠近と向きの微調整をして測り直す。粗い一覧（300 方向・一定の距離）では、正しい部品でも向きのずれと遠近の違いで一致度が下がるため"""
+    from scipy.optimize import minimize
+    h, w = mask.shape
+    ys, xs = np.nonzero(mask)
+    m = 12 * max(w, h) / 640
+    x0, y0, x1, y1 = max(xs.min() - m, 0), max(ys.min() - m, 0), min(xs.max() + m, w), min(ys.max() + m, h)
+    k = px / max(x1 - x0, y1 - y0)                                       # 対象のまわりだけを小さく切り出して比べる
+    W, H = int((x1 - x0) * k), int((y1 - y0) * k)
+    M = cv2.warpAffine(cv2.GaussianBlur(mask.astype("f4"), (0, 0), max(.4 / k, .01)) if k < .7 else mask.astype("f4"), np.array([[k, 0, -x0 * k], [0, k, -y0 * k]]), (W, H)) > .5
+    K = np.array([[f * k, 0, (w / 2 - x0) * k], [0, f * k, (h / 2 - y0) * k], [0, 0, 1.0]])
+    q = mesh_of(type_, values)
+    V, T = q["v"].astype(float), q["t"]
+    c = (V.min(0) + V.max(0)) / 2
+    V = V - c
+    D = np.linalg.norm(np.ptp(V, axis=0))
+    best = 0.0
+    for _, r, t in poses(mask, f, type_, values, starts):
+        R0 = cv2.Rodrigues(np.array(r))[0]
+        t0 = np.array(t) + R0 @ c
+
+        def cost(x):
+            z = t0[2] * math.exp(x[5])
+            a = depth(V, T, K, cv2.Rodrigues(np.array(x[:3]))[0] @ R0, np.array([t0[0] / t0[2] * z + x[3] * D, t0[1] / t0[2] * z + x[4] * D, z]), W, H)[1] >= 0
+            return -float((a & M).sum() / max((a | M).sum(), 1))
+        S = np.vstack([np.zeros(6), np.diag([.12, .12, .12, .03, .03, .06])])
+        best = max(best, -minimize(cost, np.zeros(6), method="Nelder-Mead", options=dict(initial_simplex=S, maxfev=170, xatol=1e-3, fatol=2e-4)).fun)
+    return best
+
+
+def types(mask, candidates, progress=None, f=None, top=5):
+    """candidates: [(種別, 値, 表示名)]。シルエットの一致度で並べる。f（焦点距離）があれば、上位の候補は向きと遠近を合わせ直して比べる。
+    外形の作り込みは「あり」「なし」の近い方を使う（実物の弁ふた・ボルトの付き方は分からないため）"""
     q = norm(mask)
     if q is None:
         raise ValueError("対象物の範囲が小さすぎます")
     g = q[0]
     r = []
     for j, (t, v, nm) in enumerate(candidates):
-        G = templates(t, v)["g"].astype("f4") / 255
-        r.append(dict(type=t, name=nm, score=float(max(_iou(G, g).max(), _iou(G, g[::-1, ::-1]).max()))))
+        L = []
+        for q in [v] + ([{**v, "ext": "なし"}] if v.get("ext") == "あり" else []):
+            G = templates(t, q)["g"].astype("f4") / 255
+            L.append((float(max(_iou(G, g).max(), _iou(G, g[::-1, ::-1]).max())), j, q))
+        s = max(L, key=lambda q: q[0])
+        r.append(dict(type=t, name=nm, score=s[0], v=L))
         if progress:
-            progress((j + 1) / len(candidates), f"{nm} と照合")
+            progress((j + 1) / len(candidates) * (.5 if f else 1), f"{nm} と照合")
     r.sort(key=lambda x: -x["score"])
-    return r
+    if f:
+        for j, x in enumerate(r[:top]):
+            try:
+                x["score"] = max(x["score"], *(_fine(mask, f, x["type"], q) for _, _, q in x["v"]))
+            except ValueError:
+                pass
+            if progress:
+                progress(.5 + .5 * (j + 1) / top, f"{x['name']} の向きを合わせて照合")
+        r[:top] = sorted(r[:top], key=lambda x: -x["score"])
+    return [dict(type=x["type"], name=x["name"], score=float(x["score"])) for x in r]
 
 
 def auto_pose(img, f, mask, type_, values, tries=16, fs=.02, k=None):
