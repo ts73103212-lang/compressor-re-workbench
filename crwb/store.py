@@ -41,6 +41,7 @@ def _compat(p):
     p.setdefault("off", [])
     p.setdefault("layout", {})
     p.setdefault("routes", [])
+    p.setdefault("mounts", [])                                           # 写真で指した弁・計器の取付位置
     return p
 
 
@@ -81,7 +82,7 @@ def create(name, unit, info=None):
     (d / "files").mkdir(parents=True)
     (d / "revs").mkdir()
     p = dict(id=pid, name=name, unit=unit, created=now(), modified=now(), rev="0", revs=[], values={}, meta={}, unlocked={}, op={k: v for k, v in U.spec.items() if k != "kind"}, materials={}, extra=[], off=[], layout={},
-             photos=[], routes=[], evidence={}, drawings={}, clouds={}, results={}, info=dict(no="", customer="", drawn="", checked="", approved="", **(info or {})))
+             photos=[], routes=[], mounts=[], evidence={}, drawings={}, clouds={}, results={}, info=dict(no="", customer="", drawn="", checked="", approved="", **(info or {})))
     _write(d / "project.json", p)
     _write(d / "hist.json", dict(i=0, s=[dict(label="作成", d=design(p))]))
     return p
@@ -433,6 +434,7 @@ def edit_parts(p, b):
         return "名前の変更", i
     if op == "place":
         e["place"] = to_place(p, b.get("place") or {})
+        e.pop("src", None)                                               # 人が動かした位置は、写真の根拠を失う
         return f"{nm} の配置", i
     raise ValueError("操作が不明です")
 
@@ -517,7 +519,7 @@ def view(p):
         parts.append(dict(iid=i, type=t, name=nm, aux=c.aux, acc=c.acc, extra=i in ex, std=i not in ex and i not in U.core, color=c.color, category=c.category, material=material(p, i), key=key_of(t, V[i]), matrix=matrix(pl[i]).T.ravel().tolist()))
         if i in ex:
             e = U.extra[i]["place"]
-            parts[-1]["place"] = dict(p=list(pl[i][0]), z=list(pl[i][1]), rot=e.get("rot", 0), on=e.get("on", ""))
+            parts[-1]["place"] = dict(p=list(pl[i][0]), z=list(pl[i][1]), rot=e.get("rot", 0), on=e.get("on", ""), src=next(q.get("src") for q in p["extra"] if q["iid"] == i))
     res = {k: dict(v) for k, v in p["results"].items()}
     for k, r in res.items():
         r["stale"] = "digest" in r and r["digest"] != result_digest(p, V, k)

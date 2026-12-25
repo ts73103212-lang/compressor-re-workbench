@@ -4,7 +4,8 @@
 写真で指した位置・既知の始点と終点・撮影姿勢をまとめて最小二乗で解く。1 枚でも複数枚でも同じ式になり、
 終点が分かっていれば閉合差は自然に配分され、解の共分散から位置の不確かさが出る。
 保存・検査・組立への反映は unitphoto.py、画面は web/js/route.js。画像から太さを自動で測る機能は無い（管の両縁の 2 点を指定する od_from_edges だけ）。
-座標はユニット座標 [mm]、画像は左上原点の画素。レンズのゆがみは補正しない"""
+座標はユニット座標 [mm]、画像は左上原点の画素。レンズのゆがみ（lens.py）は、入口（solve・hit・on_plane・on_line・od_from_edges）で
+写真の画素をゆがみの無い画素に直し、出口（outline・unit_edges）で写真の画素に戻す。間の計算と Cam の px・ray・jac はゆがみの無い画素で行う"""
 from __future__ import annotations
 import functools, itertools, math
 import cv2
@@ -14,6 +15,7 @@ from ..parts import unit as _parts  # noqa: F401 別プロセスでも部品を�
 from ..parts.piping import CLS
 from ..render import depth, intrinsics, project
 from ..standards import FLANGE, PIPE, flange
+from . import lens
 from .fit import rodr
 
 AX = "xyz"
@@ -48,64 +50,106 @@ def _lm(fn, up, x, n=40):
 
 
 class Cam:
-    """撮影姿勢。cov は (左からの微小回転 3, 並進 3, log f) の共分散"""
+    """撮影姿勢。cov は (左からの微小回転 3, 並進 3, log f, ゆがみ k1) の共分散（k1 の無い 7 個も可）。
+    k はゆがみの補正係数、dk は「k で直した画素」から見た k1 の誤差（誤差の伝わり方の計算だけに使う）"""
 
-    def __init__(s, rvec, tvec, f, w, h, cov=None):
+    def __init__(s, rvec, tvec, f, w, h, cov=None, k=None, dk=0.0):
         s.r, s.t, s.f, s.w, s.h = np.asarray(rvec, float).ravel(), np.asarray(tvec, float).ravel(), float(f), w, h
         s.R = rodr(s.r)
         s.K = intrinsics(s.f, w, h)
         s.C = -s.R.T @ s.t
+        s.k, s.dk = tuple(k or (0.0, 0.0)), dk
         s.cov = None if cov is None else np.asarray(cov, float)
+        if s.cov is not None and len(s.cov) == 7:
+            s.cov = np.pad(s.cov, (0, 1))
+            s.cov[7, 7] = 1e-14
 
     @classmethod
     def of(cls, q):
         """保存してある写真の情報から作る"""
         o = q["pose"]
-        return cls(o["rvec"], o["tvec"], o["f"], q["w"], q["h"], o.get("cov"))
+        return cls(o["rvec"], o["tvec"], o["f"], q["w"], q["h"], o.get("cov"), o.get("k"))
+
+    def und(s, p):
+        """写真の画素 → ゆがみの無い画素"""
+        return lens.undo(p, s.k, s.w, s.h)
+
+    def raw(s, u):
+        """ゆがみの無い画素 → 写真の画素"""
+        return lens.redo(u, s.k, s.w, s.h)
 
     def px(s, P):
-        return project(np.atleast_2d(np.asarray(P, float)), s.K, s.R, s.t)
+        q, z = project(np.atleast_2d(np.asarray(P, float)), s.K, s.R, s.t)
+        if s.dk:
+            r, d = lens.rho2(q, s.w, s.h)
+            q = q - d * r * s.dk
+        return q, z
 
     def ray(s, p):
-        """画像の点を通る視線の向き（単位ベクトル）"""
+        """ゆがみの無い画像の点を通る視線の向き（単位ベクトル）"""
+        if s.dk:
+            r, d = lens.rho2(p, s.w, s.h)
+            p = p + d * r * s.dk
         d = s.R.T @ np.array([(p[0] - s.w / 2) / s.f, (p[1] - s.h / 2) / s.f, 1.0])
         return d / np.linalg.norm(d)
 
     def moved(s, d):
         """姿勢を d だけ動かした写真"""
-        return Cam(cv2.Rodrigues(rodr(d[:3]) @ s.R)[0], s.t + d[3:6], s.f * math.exp(d[6]), s.w, s.h)
+        return Cam(cv2.Rodrigues(rodr(d[:3]) @ s.R)[0], s.t + d[3:6], s.f * math.exp(d[6]), s.w, s.h, None, s.k, s.dk + (d[7] if len(d) > 7 else 0))
 
     def jac(s, P):
-        """画像位置と、点の座標(2,3)・姿勢(2,7) に対する微分"""
+        """画像位置と、点の座標(2,3)・姿勢とゆがみ(2,8) に対する微分"""
         q = s.R @ P
         x, y, z = q + s.t
         if z < 1:
             return None
         A = np.array([[s.f / z, 0, -s.f * x / z ** 2], [0, s.f / z, -s.f * y / z ** 2]])
         u = np.array([s.f * x / z, s.f * y / z])
-        return u + (s.w / 2, s.h / 2), A @ s.R, np.c_[np.cross(q, A), A, u]
+        g = -u * (u @ u) / ((s.w ** 2 + s.h ** 2) / 4)
+        return u + g * s.dk + (s.w / 2, s.h / 2), A @ s.R, np.c_[np.cross(q, A), A, u, g]
 
 
 # ---------------- ユニット全体の写真の姿勢 ----------------
-def _pose_fn(P3, P2, L, w, h, f0, sf, spx):
+def _pose_fn(P3, P2, L, w, h, f0, sf, spx, sk=None, B=()):
+    """sk: ゆがみ k1 の事前の σ（None なら P2・L はゆがみを直した画素とみなし、k1 を解かない）。B: まっすぐなはずの縁の点列"""
     def fn(x):
-        R, t, lf = x
+        R, t, lf = x[:3]
+        k1 = x[3] if sk else 0.0
         c = Cam(cv2.Rodrigues(R)[0], t, math.exp(lf), w, h)
+        u = lambda q, k=k1: lens.undo(q, (k, 0), w, h)
         r, J = [], []
         for p, q in zip(P3, P2):
             o = c.jac(p)
             if o is None:
                 return np.array([np.inf]), None
-            r += list((o[0] - q) / spx)
-            J += list(o[2] / spx)
+            r += list((o[0] - u(q)) / spx)
+            j = o[2][:, :7]
+            if sk:
+                z, d = lens.rho2(q, w, h)
+                j = np.c_[j, -d * z]
+            J += list(j / spx)
         for k, a, b in L:                                                # 軸に平行な縁: 消失点の方向と縁の向きを合わせる
-            g = lambda c_: _vline(c_, k, a, b) / spx
+            g = lambda c_, e=0.0: _vline(c_, k, u(a, k1 + e), u(b, k1 + e)) / spx
             r.append(g(c))
-            J.append([(g(c.moved(np.eye(7)[i] * e)) - r[-1]) / e for i, e in enumerate((1e-6,) * 3 + (0,) * 3 + (1e-6,)) if e][:3] + [0, 0, 0] + [(g(c.moved(np.eye(7)[6] * 1e-6)) - r[-1]) / 1e-6])
+            J.append([(g(c.moved(np.eye(7)[i] * e)) - r[-1]) / e for i, e in enumerate((1e-6,) * 3 + (0,) * 3 + (1e-6,)) if e][:3] + [0, 0, 0] + [(g(c.moved(np.eye(7)[6] * 1e-6)) - r[-1]) / 1e-6] + ([(g(c, 1e-6) - r[-1]) / 1e-6] if sk else []))
+        if sk:
+            for q in B:
+                e = _bow(u(q)) / spx
+                r += list(e)
+                J += [[0] * 7 + [v] for v in (_bow(u(q, k1 + 1e-6)) / spx - e) / 1e-6]
+            r.append(k1 / sk)
+            J.append([0] * 7 + [1 / sk])
         r.append((lf - math.log(f0)) / sf)
-        J.append([0] * 6 + [1 / sf])
+        J.append([0] * 6 + [1 / sf] + [0] * bool(sk))
         return np.array(r), np.array(J, float)
     return fn
+
+
+def _bow(q):
+    """点列の、当てはめた直線からのずれ [px]"""
+    d = q - q.mean(0)
+    n = np.linalg.svd(d, full_matrices=False)[2][1]
+    return d @ (n if n[np.abs(n).argmax()] > 0 else -n)
 
 
 def _vline(c, k, a, b):
@@ -117,14 +161,90 @@ def _vline(c, k, a, b):
 
 
 def _up(x, d):
-    return rodr(d[:3]) @ x[0], x[1] + d[3:6], x[2] + float(np.clip(d[6], -.4, .4))
+    return (rodr(d[:3]) @ x[0], x[1] + d[3:6], x[2] + float(np.clip(d[6], -.4, .4))) + ((float(np.clip(x[3] + d[7], -lens.KMAX, lens.KMAX)),) if len(x) > 3 else ())
 
 
-def pose(P3, P2, w, h, f=None, lines=(), spx=1.5):
-    """対応点（4 点以上）または 対応点 2 点以上＋機械の軸に平行な縁 3 本以上 から、姿勢と焦点距離を求める。
-    lines: [(軸 0/1/2, a, b)]。ほかと合わない対応点は外して解き、inl に残す。f は分かっている時だけ渡す"""
+def pose(P3, P2, w, h, f=None, lines=(), spx=1.5, bows=(), k=None, sk=0.0):
+    """対応点（4 点以上）または 対応点 2 点以上＋機械の軸に平行な縁 3 本以上 から、姿勢と焦点距離、できればレンズのゆがみを求める。
+    lines: [(軸 0/1/2, a, b)]。ほかと合わない対応点は外して解き、inl に残す。f は分かっている時だけ渡す。
+    bows: まっすぐなはずの縁の点列（3 点以上ずつ。ゆがみだけに効く）。k: ゆがみの補正係数を外から与える時（sk はその σ）。
+    戻りの lens に、ゆがみをどう扱ったかを残す"""
     P3, P2 = np.asarray(P3, float).reshape(-1, 3), np.asarray(P2, float).reshape(-1, 2)
-    L = [(int(k), np.asarray(a, float), np.asarray(b, float)) for k, a, b in lines]
+    L = [(int(a), np.asarray(b, float), np.asarray(c, float)) for a, b, c in lines]
+    B = [np.asarray(q, float).reshape(-1, 2) for q in bows]
+    B = [q for q in B if len(q) > 2]
+    if k is not None:
+        u = lambda q: lens.undo(q, k, w, h)
+        r = _pose(P3, u(P2), [(a, u(b), u(c)) for a, b, c in L], w, h, f, spx)
+        if not lens.none(k):
+            C = np.pad(np.array(r["cov"]), (0, 1))
+            C[7, 7] = max(sk, 1e-6) ** 2
+            r.update(k=[float(x) for x in k], cov=C.tolist())
+        return r | dict(lens=dict(state="given", k1=float(k[0]), s=float(sk), px=lens.corner(k, w, h)))
+    r = _pose(P3, P2, L, w, h, f, spx)
+    q = _with_lens(P3, P2, L, B, w, h, f, spx, r)
+    return (q.pop("pose") if "pose" in q else r) | dict(lens=q)
+
+
+K1S, K1MIN = .1, 3.5                                                     # k1 の事前の σ（スマホの広角で隅の 3〜7%）、「ゆがみがある」とみなす誤差の倍数
+
+
+def _with_lens(P3, P2, L, B, w, h, f, spx, r0):
+    """ゆがみ k1 も未知数にして解き直す。誤差に対して十分大きい時だけ採用し、それ以外は理由を返す"""
+    n, nb = len(P3), sum(len(q) - 2 for q in B)
+    if n < 4 or 2 * n + len(L) + nb < 14:                                # 未知数 8 個に対して、余りが 6 個以上
+        return dict(state="few", why=f"対応点が {n} 組では、ゆがみと向きの誤差を見分けられません。7 組以上を画面の隅まで広げて取るか、まっすぐな縁を 3 点以上でなぞると推定できます")
+    W, f0, sf = max(w, h), f or .9 * max(w, h), .02 if f else .45
+    th = lambda e: np.clip(3 * 1.4826 * np.median(e), 4 * spx, .012 * W)
+    best = None
+    for k0 in (0.0, .05, .12, -.05):
+        u = lambda q, k=k0: lens.undo(q, (k, 0), w, h)
+        try:
+            r = _pose(P3, u(P2), [(a, u(b), u(c)) for a, b, c in L], w, h, f, spx, True) if k0 else r0
+        except ValueError:
+            continue
+        x = (rodr(r["rvec"]), np.array(r["tvec"]), math.log(r["f"]), k0)
+        ok, okl = np.array(r["inl"]), np.ones(len(L), bool)
+        for i in range(6):
+            if ok.sum() < 4:
+                break
+            try:
+                x, e, J = _lm(_pose_fn(P3[ok], P2[ok], [l for l, o in zip(L, okl) if o], w, h, f0, sf, spx, K1S, B), _up, x)
+            except np.linalg.LinAlgError:
+                break
+            u = lambda q: lens.undo(q, (x[3], 0), w, h)
+            d = _perr(P3, u(P2), x, w, h)
+            el = np.array([abs(_vline(_cam(x, w, h), a, u(b), u(c))) for a, b, c in L])
+            ok2, okl2 = d < th(d), el < max(6 * spx, .004 * W) if L else okl
+            if i and (ok2 == ok).all() and (okl2 == okl).all():
+                break
+            ok, okl = ok2, okl2
+        else:
+            continue
+        if ok.sum() < 4 or not np.isfinite(d).all():
+            continue
+        c = float((np.minimum(d / (4 * spx), 1) ** 2).sum())
+        if best is None or c < best[0] - 1e-9:
+            best = (c, x, ok, okl, d, el, e, J)
+    if best is None:
+        return dict(state="few", why="ゆがみを含めた計算がまとまりませんでした")
+    _, x, ok, okl, d, el, e, J = best
+    dof = 2 * int(ok.sum()) + int(okl.sum()) + nb - 8
+    s2 = max(1.0, float(e @ e) / max(dof, 1))
+    C = np.linalg.pinv(J.T @ J, rcond=1e-14) * s2
+    k1, s = float(x[3]), math.sqrt(C[7, 7])
+    o = dict(k1=k1, s=s, px=lens.corner((k1, 0), w, h), spx=2 * s * math.hypot(w, h) / 2)
+    if dof < 6 or ok.sum() < sum(r0["inl"]) or s > .03:
+        return o | dict(state="few", why=f"対応点（{int(ok.sum())} 組）の配置では、ゆがみの大きさが決まりません（隅で ±{o['spx']:.0f} 画素）。画面の隅まで広げて取るか、まっすぐな縁を 3 点以上でなぞってください")
+    if abs(k1) < K1MIN * s:
+        return o | dict(state="none", why=f"ゆがみは誤差の範囲です（隅で {o['px']:+.0f} ± {o['spx']:.0f} 画素）")
+    u = lambda q: lens.undo(q, (k1, 0), w, h)
+    r = _finish(P3, u(P2), [(a, u(b), u(c)) for a, b, c in L], x, ok, C, w, h, f, spx)
+    return o | dict(state="fit", pose=r | dict(k=[k1, 0.0]))
+
+
+def _pose(P3, P2, L, w, h, f, spx, quick=False):
+    """ゆがみの無い画素から、姿勢と焦点距離を求める。quick: 候補を減らして粗く解く（ゆがみの初期値さがし用）"""
     n = len(P3)
     ax = {k for k, _, _ in L}
     if n < 4 and not (n >= 2 and len(L) >= 3 and len(ax) >= 2):
@@ -156,7 +276,7 @@ def pose(P3, P2, w, h, f=None, lines=(), spx=1.5):
     cand.sort(key=lambda c: c[0])
     best = None
     need = min(4, n) if not L else 2
-    for _, *x in cand[:24]:                                              # 許容ずれを順に狭めながら解き直す
+    for _, *x in cand[:4 if quick else 24]:                              # 許容ずれを順に狭めながら解き直す
         x = tuple(x)
         for th in (.012 * W, .005 * W, max(4 * spx, .0025 * W)):
             e = _perr(P3, P2, x, w, h)
@@ -184,11 +304,16 @@ def pose(P3, P2, w, h, f=None, lines=(), spx=1.5):
         if (ok2 == ok).all() and (okl2 == okl).all() and _:
             break
         ok, okl = ok2, okl2
-    e = _perr(P3, P2, x, w, h)
-    el = [abs(float(_vline(_cam(x, w, h), *l))) for l in L]
     dof = len(r) - 7
     s2 = max(1.0, float(r @ r) / dof) if dof > 0 else 1.0
-    C = np.linalg.pinv(J.T @ J, rcond=1e-14) * s2
+    return _finish(P3, P2, L, x, ok, np.linalg.pinv(J.T @ J, rcond=1e-14) * s2, w, h, f, spx)
+
+
+def _finish(P3, P2, L, x, ok, C, w, h, f, spx):
+    """解いた姿勢の、対応点ごとのずれと注意をまとめる"""
+    n, W = len(P3), max(w, h)
+    e = _perr(P3, P2, x, w, h)
+    el = [abs(float(_vline(_cam(x, w, h), *l))) for l in L]
     rms = float(np.sqrt((e[ok] ** 2).mean()))
     sfo = math.sqrt(max(C[6, 6], 0))
     wn = []
@@ -278,11 +403,11 @@ def _fit(cams, m, obs, free, start=None, end=None, P0=None, iters=40):
     P0 = np.asarray(P0, float)
     x0 = np.array([P0[g == j].mean() for j in range(k)])
     Ls = [None if c.cov is None else _isqrt(c.cov) for c in cams]
-    nb = k + 7 * len(cams)
+    nb = k + 8 * len(cams)
 
     def fn(x):
         P = x[g]
-        D = x[k:].reshape(-1, 7)
+        D = x[k:].reshape(-1, 8)
         C = [c if L is None else c.moved(d) for c, d, L in zip(cams, D, Ls)]
         r, J = [], []
         for v, i, q, s in obs:
@@ -292,7 +417,7 @@ def _fit(cams, m, obs, free, start=None, end=None, P0=None, iters=40):
             j = np.zeros((2, nb))
             j[:, g[i]] = o[1]
             if Ls[v] is not None:
-                j[:, k + 7 * v:k + 7 * v + 7] = o[2]
+                j[:, k + 8 * v:k + 8 * v + 8] = o[2]
             if isinstance(q, tuple):
                 t = q[1] - q[0]
                 nn = np.array([-t[1], t[0]]) / max(np.linalg.norm(t), 1e-9)
@@ -309,15 +434,15 @@ def _fit(cams, m, obs, free, start=None, end=None, P0=None, iters=40):
                     r.append((P[i, c] - e["p"][c]) / e["s"])
                     J.append(j)
         for v, L in enumerate(Ls):
-            j = np.zeros((7, nb))
-            q = slice(k + 7 * v, k + 7 * v + 7)
-            j[:, q] = np.eye(7) if L is None else L
+            j = np.zeros((8, nb))
+            q = slice(k + 8 * v, k + 8 * v + 8)
+            j[:, q] = np.eye(8) if L is None else L
             r += list(j[:, q] @ x[q])
             J += list(j)
         r += list((x[:k] - x0) * 1e-6)                                   # どの写真からも決まらない方向を止める
         J += list(np.eye(nb)[:k] * 1e-6)
         return np.array(r), np.array(J)
-    x, r, J = _lm(fn, lambda x, d: x + d, np.r_[x0, np.zeros(7 * len(cams))], iters)
+    x, r, J = _lm(fn, lambda x, d: x + d, np.r_[x0, np.zeros(8 * len(cams))], iters)
     if not np.isfinite(r).all():
         raise ValueError("経路が撮影位置の後ろに回りました。始点と対応点を確認してください")
     P = x[g]
@@ -331,7 +456,7 @@ def _fit(cams, m, obs, free, start=None, end=None, P0=None, iters=40):
         q = 1 if isinstance(o[2], tuple) else 2
         px.append(float(np.linalg.norm(r[n:n + q]) * o[3]))
         n += q
-    D = x[k:].reshape(-1, 7)
+    D = x[k:].reshape(-1, 8)
     return dict(P=P, cov=C[np.ix_(i, i)], px=px, chi2=c2, dof=dof, cams=[c if L is None else c.moved(d) for c, d, L in zip(cams, D, Ls)])
 
 
@@ -716,7 +841,7 @@ def solve(views, start=None, end=None, axes=None, snap=True, tol=6.0, box=None, 
     axes: 区間ごとの指定（None=自動、FREE のどれか）。box: ユニットの範囲（[min, max]、おおよその妥当性の判断に使う）。
     partial: 写真ごとに折れ点の数が違っても対応付ける（未完成。抜けた折れ点の位置が数百 mm ずれても注意が出ないことがある）。
     戻り: 点、区間の軸と候補、不確かさ、再投影誤差、閉合差、注意"""
-    views = [v for v in views if len(v["pts"])]
+    views = [dict(v, pts=v["cam"].und(v["pts"])) for v in views if len(v["pts"])]
     if not views:
         raise ValueError("写真の上で経路をクリックしてください")
     st, en = _anchor(start), _anchor(end)
@@ -808,10 +933,10 @@ def simplify(P, lab=None, deg=3.0, dmin=3.0):
 def _spread(cam, p2, fn, X, spx, n=60):
     """クリックと姿勢の誤差による位置のばらつき（95%）"""
     rng = np.random.default_rng(0)
-    L = np.zeros((7, 7)) if cam.cov is None else np.linalg.cholesky(cam.cov + np.diag(np.maximum(np.diag(cam.cov), 1e-18)) * 1e-9)
+    L = np.zeros((8, 8)) if cam.cov is None else np.linalg.cholesky(cam.cov + np.diag(np.maximum(np.diag(cam.cov), 1e-18)) * 1e-9)
     v = []
     for _ in range(n):
-        q = fn(cam.moved(L @ rng.normal(size=7)), np.asarray(p2, float) + rng.normal(0, spx, 2))
+        q = fn(cam.moved(L @ rng.normal(size=8)), np.asarray(p2, float) + rng.normal(0, spx, 2))
         if q is not None:
             v.append(q - X)
     return float(2 * np.sqrt(np.linalg.eigvalsh(np.cov(np.array(v).T))[-1])) if len(v) > 10 else None
@@ -819,6 +944,7 @@ def _spread(cam, p2, fn, X, spx, n=60):
 
 def on_plane(cam, p2, o, n, spx=1.5):
     """視線と平面（点 o、法線 n）の交点。戻り: 点, 95% の幅"""
+    p2 = cam.und(p2)
     o, n = np.asarray(o, float), np.asarray(n, float)
 
     def fn(c, q):
@@ -833,7 +959,8 @@ def on_plane(cam, p2, o, n, spx=1.5):
 
 
 def on_line(cam, p2, a, b, spx=1.5):
-    """視線に最も近い、直線 a-b 上の点（既にある配管の上に弁を置く時など）"""
+    """視線に最も近い、直線 a-b 上の点（既にある配管の上に弁を置く時など）。戻り: 点, 95% の幅, 線から外れた量[px]"""
+    p2 = cam.und(p2)
     a, b = np.asarray(a, float), np.asarray(b, float)
     d = (b - a) / np.linalg.norm(b - a)
 
@@ -846,6 +973,45 @@ def on_line(cam, p2, a, b, spx=1.5):
     if X is None:
         raise ValueError("管がほぼ奥行き方向を向いているため、位置が決まりません")
     return X, _spread(cam, p2, fn, X, spx), float(np.linalg.norm(cam.px([X])[0][0] - p2))
+
+
+def locate(cams, uv, o, B, spx=1.5, move=True):
+    """写真ごとに 1 点ずつ指した画素 uv に最も合う、o + B·u の位置。B は (3,1) 直線、(3,2) 面、(3,3) どこでも（2 枚以上）。
+    撮影姿勢の誤差も一緒に解く（move=False なら姿勢を動かさない）。1 枚で直線・面の時は on_line・on_plane と同じ位置になる。
+    戻り: 点, 95% の幅, 共分散(3,3), 写真ごとのずれ[px]"""
+    o, B = np.asarray(o, float), np.asarray(B, float).reshape(3, -1)
+    n, Q = B.shape[1], [c.und(q) for c, q in zip(cams, uv)]
+    M, b = np.zeros((3, 3)), np.zeros(3)
+    for c, q in zip(cams, Q):                                            # 初期値: どの視線にも近い点
+        u = c.ray(q)
+        E = E3 - np.outer(u, u)
+        M += E
+        b += E @ (c.C - o)
+    A = B.T @ M @ B
+    if np.linalg.eigvalsh(A)[0] < .02:                                   # 視線とほぼ平行（約 8° 以内）
+        raise ValueError({1: "管がほぼ奥行き方向を向いているため、位置が決まりません。別の向きの写真で指してください", 2: "視線がその面とほぼ平行なため、位置が決まりません。別の面か、別の向きの写真を使ってください"}.get(n, "写真の向きが近すぎて、奥行きが決まりません。30° 以上違う向きの写真で指してください"))
+    x0 = np.r_[np.linalg.solve(A, B.T @ b), np.zeros(8 * len(Q))]
+    Ls = [None if c.cov is None or not move else _isqrt(c.cov) for c in cams]
+
+    def fn(x):
+        X, r, J = o + B @ x[:n], [], []
+        for i, (c, q, L) in enumerate(zip(cams, Q, Ls)):
+            k = slice(n + 8 * i, n + 8 * i + 8)
+            a = (c if L is None else c.moved(x[k])).jac(X)
+            if a is None:
+                return np.array([np.inf]), None
+            j = np.zeros((10, len(x)))
+            j[:2, :n], j[:2, k] = a[1] @ B / spx, 0 if L is None else a[2] / spx
+            j[2:, k] = np.eye(8) if L is None else L
+            r += [*((a[0] - q) / spx), *(j[2:, k] @ x[k])]
+            J.append(j)
+        return np.array(r), np.vstack(J)
+    x, r, J = _lm(fn, lambda x, d: x + d, x0)
+    if not np.isfinite(r).all():
+        raise ValueError("指した位置が撮影位置の後ろになります。向き合わせを確認してください")
+    dof, px = 2 * len(Q) - n, [float(np.hypot(*r[10 * i:10 * i + 2])) * spx for i in range(len(Q))]
+    C = B @ np.linalg.inv(J.T @ J)[:n, :n] @ B.T * max(1.0, float(r @ r) / dof if dof > 0 and len(Q) > 1 else 1.0)
+    return o + B @ x[:n], float(2 * math.sqrt(max(np.linalg.eigvalsh(C)[-1], 0))), C, px
 
 
 @functools.lru_cache(maxsize=4)
@@ -873,7 +1039,7 @@ def _scene(js):
 def hit(js, cam, p2, spx=1.5, skip=()):
     """視線が最初に当たる部品の表面。戻り: dict(p, n, iid, s)"""
     V, T, I, _, ids = _scene(js)
-    u, C = cam.ray(p2), cam.C
+    u, C = cam.ray(cam.und(p2)), cam.C
     a, b, c = V[T[:, 0]], V[T[:, 1]], V[T[:, 2]]
     e1, e2 = b - a, c - a
     q = np.cross(u, e2)
@@ -930,7 +1096,7 @@ def unit_edges(js, cam, max_px=1500):
                 if r[0]:
                     g = list(r[1])
                     out.append((*x[g[0]], *x[g[-1] + 1]))
-    return (np.array(out, "f4").reshape(-1, 4) / k).astype("f4")
+    return lens.curve(cam.w, cam.h, np.array(out, float).reshape(-1, 4) / k, cam.k).astype("f4")
 
 
 def ports(type_, values):
@@ -1003,7 +1169,7 @@ def od_from_edges(cam, a, b, A, B, cov=None, spx=1.5):
     """管の両縁の 2 点 a, b と中心線 A-B から外径を求める。戻り: 外径, σ"""
     A, B = np.asarray(A, float), np.asarray(B, float)
     d = (B - A) / np.linalg.norm(B - A)
-    a, b = np.asarray(a, float), np.asarray(b, float)
+    a, b = cam.und(a), cam.und(b)
     od = abs(_tang(cam, A, d, a) - _tang(cam, A, d, b))
     c = cam.px([A])[0][0]
     t = cam.px([A + d * 10])[0][0] - c
@@ -1120,4 +1286,4 @@ def outline(cam, P, r):
             q, z = cam.px(np.array([a, b]) + s * m)
             if (z > 1).all():
                 out.append(q.ravel().tolist())
-    return out
+    return lens.curve(cam.w, cam.h, out, cam.k).tolist()

@@ -168,3 +168,43 @@ def test_guard(c):
     r = ok(c.post(w + "/anchor", json=dict(iid=iid, p=(std[0] + (5, 0, 5)).tolist())))
     assert np.allclose(r[0]["p"], std[0], atol=.2) and r[0]["dn"] == s["V"][iid]["dn"] and np.allclose(M, np.eye(4))
     assert ok(c.post(w + "/routes", json=dict(op="del", id=a)))["routes"] == []
+
+
+@pytest.mark.parametrize("u", ["screw"])
+def test_lens(u):
+    """スマホの広角のゆがみを付けた合成写真: 補正の有無で、経路の最大のずれを比べる（対応点 8 点、誤差 1.5 画素、2 枚）。
+    12 回ずつ測った中央値は、ゆがみあり 補正なし 13.7 mm → 補正あり 4.0 mm、ゆがみなし 3.8 mm → 3.8 mm（tools/route_accuracy.py --lens）"""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    from route_accuracy import lens_table
+    r = lens_table(u, 6, clicks=((1.5, 1.5),), modes=("2",))
+    m = {(any(k), a): float(np.median(e)) for (k, _, _, a), e in r.items()}
+    assert m[True, "auto"] < .5 * m[True, "off"] and m[True, "auto"] < 8     # ゆがみのある写真
+    assert m[False, "auto"] <= m[False, "off"] + .5                       # ゆがみの無い写真
+
+
+def test_lens_pool(c):
+    """画面と同じ手順。同じカメラの写真でゆがみが分かると、先に合わせた写真も合わせ直す"""
+    u = "screw"
+    iid, std, true, vs = U.views(u, K=U.WIDE, near=.62)
+    pid = ok(c.post("/api/projects", json=dict(name="ゆがみ", unit="unit_" + u)))["id"]
+    w, rng = f"/api/p/{pid}", np.random.default_rng(0)
+    F = [q["id"] for q in ok(c.post(w + "/photos", data=dict(iid="@unit"), files=[("files", (f"{k}.jpg", v["jpg"], "image/jpeg")) for k, v in enumerate(vs)]))["photos"]]
+    P = [[dict(p3=p.tolist(), p2=(a + rng.normal(0, 1.5, 2)).tolist()) for p, a in zip(v["P"], v["uv"])] for v in vs]
+    s = ok(c.post(f"{w}/photo/{F[0]}", json=dict(points=P[0][:6], solve=True)))
+    z = s["photos"][0]["pose"]
+    assert z["lens"]["state"] == "few" and "対応点" in z["lens"]["why"] and not z["k"]
+    s = ok(c.post(f"{w}/photo/{F[1]}", json=dict(points=P[1], solve=True)))
+    a, b = (q["pose"] for q in s["photos"])
+    assert b["lens"]["state"] in ("fit", "shared") and b["k"][0] > .04 and a["lens"]["state"] == "shared" and a["k"] and s["reposed"] == ["0.jpg"]
+    assert c.get(f"{w}/photo/{F[0]}/scene").status_code == 200
+    s = ok(c.post(w + "/routes", json=dict(op="add", target=iid)))
+    ok(c.post(w + "/routes", json=dict(op="set", id=s["rid"], pts={f: (v["path"] + rng.normal(0, 1.5, (len(true), 2))).tolist() for f, v in zip(F, vs)})))
+    r = ok(c.post(f"{w}/routes/{s['rid']}/solve"))["routes"][0]["res"]
+    assert not r["err"] and dev(r["path"], true) < 25
+    o = np.array(r["over"][F[0]])                                        # 写真に重ねる輪郭は、ゆがんだ写真の管の両脇を通る
+    d = min(np.linalg.norm(o[:, :2] - (vs[0]["path"][1] + vs[0]["path"][2]) / 2, axis=1))
+    assert d < 60, d
+    s = ok(c.post(f"{w}/photo/{F[0]}", json=dict(lens="off", solve=True, points=P[0])))
+    assert s["photos"][0]["pose"]["lens"]["state"] == "off" and not s["photos"][0]["pose"]["k"]

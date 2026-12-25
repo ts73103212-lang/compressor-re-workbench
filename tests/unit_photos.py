@@ -62,8 +62,25 @@ def camera(M, az, el, near=1.0):
     return R, t, f
 
 
-def shoot(M, cam, seed=0):
-    """JPEG（EXIF に焦点距離）と深度"""
+WIDE = (-.10, .03)                                                       # スマホの広角（35mm 換算 26 mm）に相当するたる形のゆがみ（仮定値。隅で約 6%、110 画素）。一般的な式 K1, K2
+
+
+def bend(cam, uv, K=(0, 0)):
+    """ゆがみの無い画素 → ゆがんだ写真の画素（補正の計算とは別の式）"""
+    from crwb.rev.lens import distort
+    return distort(uv, K, cam[2], W, H) if any(K) else uv
+
+
+def warp(im, cam, K):
+    """ゆがみの無い画像から、ゆがんだ写真を作る（逆変換は OpenCV の反復計算）"""
+    y, x = np.mgrid[0:H, 0:W].astype("f4")
+    A = intrinsics(cam[2], W, H)
+    m = cv2.undistortPoints(np.stack([x + .5, y + .5], -1).reshape(-1, 1, 2).astype("f8"), A, np.array([K[0], K[1], 0, 0.0]), P=A).reshape(H, W, 2).astype("f4") - .5
+    return cv2.remap(im.astype("f4"), m, None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+
+def shoot(M, cam, seed=0, K=(0, 0)):
+    """JPEG（EXIF に焦点距離）と深度（深度はゆがみの無い画像の位置）"""
     from PIL import Image
     R, t, f = cam
     V, T, C, n = [], [], [], 0
@@ -81,7 +98,7 @@ def shoot(M, cam, seed=0):
     bg = np.linspace(176, 206, H)[:, None, None] * np.ones((H, W, 3))
     im, z = raster(np.vstack([V, g]), np.vstack(T), np.vstack(C), intrinsics(f, W, H), R, t, W, H, bg.astype("f4"), spec=.15, amb=.42)
     rng = np.random.default_rng(seed)
-    im = cv2.GaussianBlur(im, (0, 0), 1.0) + rng.normal(0, 3, im.shape)
+    im = cv2.GaussianBlur(warp(im, cam, K) if any(K) else im, (0, 0), 1.0) + rng.normal(0, 3, im.shape)
     o, ex, b = Image.fromarray(cv2.cvtColor(np.clip(im, 0, 255).astype("u1"), cv2.COLOR_BGR2RGB)), Image.Exif(), io.BytesIO()
     ex[0x010F] = "Synthetic"
     ex.get_ifd(0x8769)[0xA405] = F35
@@ -112,8 +129,9 @@ def corners(M, cam, z, n=8, skip=()):
     return E[i], uv[i]
 
 
-def views(u, n=2):
-    """現物（配管 1 本の経路が違う）を撮った写真。経路の折れ点がなるべく多く見える向きを選ぶ"""
+def views(u, n=2, K=(0, 0), near=.95):
+    """現物（配管 1 本の経路が違う）を撮った写真。経路の折れ点がなるべく多く見える向きを選ぶ。
+    K: レンズのゆがみ。near: 撮影距離の倍率（.62 で、ユニットが画面いっぱいに写る）"""
     iid = LINE[u]
     std, V = machine(u)
     true = shifted(V[iid])
@@ -133,18 +151,20 @@ def views(u, n=2):
     best = max(((a[0] + b[0], a[1], b[1]) for a in small for b in small if 30 <= (b[1] - a[1]) % 360 <= 60), key=lambda q: q[0])[1:]
     out = []
     for k, az in enumerate(best[:n]):
-        c = camera(M, az, 20 + 8 * k, .95)
-        jpg, z = shoot(M, c, k)
+        c = camera(M, az, 20 + 8 * k, near)
+        jpg, z = shoot(M, c, k, K)
         P, uv = corners(M, c, z, 8, {iid})
-        out.append(dict(jpg=jpg, cam=c, P=P, uv=uv, path=px(c, true)[0], az=az))
+        out.append(dict(jpg=jpg, cam=c, P=P, uv=bend(c, uv, K), path=bend(c, px(c, true)[0], K), az=az))
     return iid, np.array(V[iid]["path"], float), true, out
 
 
 if __name__ == "__main__":
-    d = Path(sys.argv[1])
+    wide = "--lens" in sys.argv                                          # 広角のゆがみを付け、近くから撮る
+    A = [a for a in sys.argv[1:] if a != "--lens"]
+    d = Path(A[0])
     d.mkdir(parents=True, exist_ok=True)
-    for u in sys.argv[2:] or LINE:
-        iid, std, true, vs = views(u)
+    for u in A[1:] or LINE:
+        iid, std, true, vs = views(u, K=WIDE, near=.62) if wide else views(u)
         for k, v in enumerate(vs):
             (d / f"{u}_{k + 1}.jpg").write_bytes(v["jpg"])
         (d / f"{u}.json").write_text(json.dumps(dict(iid=iid, std=std.tolist(), true=true.tolist(), views=[dict(P=v["P"].tolist(), uv=v["uv"].tolist(), path=v["path"].tolist(), cam=dict(rvec=cv2.Rodrigues(v["cam"][0])[0].ravel().tolist(), tvec=v["cam"][1].tolist(), f=v["cam"][2], h=H)) for v in vs])))

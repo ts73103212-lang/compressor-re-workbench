@@ -16,7 +16,7 @@ from .draw.sheet import PAPER, SCALES
 from .opt.engine import OBJ, PERF_VARS
 from .parts.unit import UNITS, get_unit
 from .perf import gas, system
-from .rev import unitphoto
+from .rev import mount, unitphoto
 from .rev.unitphoto import UNIT
 from .standards import MATERIALS
 
@@ -835,7 +835,7 @@ def del_photo(pid: str, fid: str):
         ph_of(p, fid)
         p["photos"] = [q for q in p["photos"] if q["id"] != fid]
         unitphoto.drop_photo(p, fid)
-        for r in p["routes"]:
+        for r in p["routes"] + p["mounts"]:
             r["pts"].pop(fid, None)
     p = store.update(pid, fn)
     for s in (".jpg", "_m.png"):
@@ -846,7 +846,7 @@ def del_photo(pid: str, fid: str):
 @app.post("/api/p/{pid}/photo/{fid}")
 def set_photo(pid: str, fid: str, b: dict = Body(...)):
     """部品の割当て、焦点距離、対応点、基準平面、計測"""
-    from .rev import fit, photo as F
+    from .rev import fit, lens, photo as F
 
     def fn(p):
         q = ph_of(p, fid)
@@ -865,13 +865,18 @@ def set_photo(pid: str, fid: str, b: dict = Body(...)):
             q["points"] = [dict(p3=[float(a) for a in c["p3"]], p2=[float(a) for a in c["p2"]]) for c in b["points"]][:60]
         if "lines" in b:
             q["lines"] = [dict(k=int(c["k"]) % 3, a=unitphoto.nums(c["a"], 2, "縁の点"), b=unitphoto.nums(c["b"], 2, "縁の点")) for c in b["lines"]][:30]
+        if "bows" in b:                                                  # まっすぐなはずの縁（レンズのゆがみの推定に使う）
+            q["bows"] = [[unitphoto.nums(a, 2, "縁の点") for a in c][:20] for c in b["bows"] if len(c) > 2][:30]
+        if "lens" in b:
+            q["lens"] = "off" if b["lens"] == "off" else "auto"
         if q["iid"] == UNIT and set(b) & {"solve", "clear_pose"}:
             unitphoto.drop_photo(p, fid)
         if b.get("solve") and q["iid"] == UNIT:
-            q["pose"] = unitphoto.pose(q)
+            again[:] = unitphoto.solve_pose(p, q)
         elif b.get("solve"):
-            r = fit.pnp([c["p3"] for c in q["points"]], [c["p2"] for c in q["points"]], q["w"], q["h"], q["f"] if q["f_known"] else None)
-            q["pose"] = dict(rvec=r["rvec"], tvec=r["tvec"], f=r["f"], rms=r["rms"], err=r["err"], how="対応点")
+            k = unitphoto.known_lens(p, q)
+            r = fit.pnp([c["p3"] for c in q["points"]], lens.undo([c["p2"] for c in q["points"]], k, q["w"], q["h"]), q["w"], q["h"], q["f"] if q["f_known"] else None)
+            q["pose"] = dict(rvec=r["rvec"], tvec=r["tvec"], f=r["f"], rms=r["rms"], err=r["err"], how="対応点", k=k)
             q["fs"] = .02 if q["f_known"] else .08
         if b.get("clear_pose"):
             q["pose"] = None
@@ -921,7 +926,9 @@ def set_photo(pid: str, fid: str, b: dict = Body(...)):
             if m and m.get("key"):
                 put_ev(p, q["iid"], m["key"], "photo", None, None, "", f"{fid}:{m['id']}")
             q["measures"] = [x for x in q["measures"] if x is not m]
-    return store.view(store.update(pid, fn))
+    again = []
+    p = store.update(pid, fn)
+    return store.view(p) | dict(reposed=again)
 
 
 @app.post("/api/p/{pid}/photo/{fid}/snap")
@@ -945,7 +952,7 @@ def identify(pid: str, fid: str, b: dict = Body({})):
         store.update(pid, fn)
         return r
     c = [(t, V[i], REGISTRY[t].name) for i, t, *_ in store.unit_of(p).parts if REGISTRY[t].fit and not REGISTRY[t].aux]
-    return mgr.submit("identify", "部品の判定", pid, done, img=str(fpath(pid, q["file"])), rect=b.get("rect"), candidates=c, mask_out=str(fpath(pid, fid + "_m.png")))
+    return mgr.submit("identify", "部品の判定", pid, done, img=str(fpath(pid, q["file"])), rect=b.get("rect"), candidates=c, f=q["f"], mask_out=str(fpath(pid, fid + "_m.png")))
 
 
 @app.post("/api/p/{pid}/photo/{fid}/autopose")
@@ -955,32 +962,33 @@ def autopose(pid: str, fid: str):
     if not q["mask"]:
         raise ValueError("先に対象物を枠で囲んで「切り出し・判定」を行ってください")
     t, _ = store.part_type(p, q["iid"])
+    k = unitphoto.known_lens(p, q)
 
     def done(r):
         def fn(p):
-            ph_of(p, fid)["pose"] = dict(rvec=r["rvec"], tvec=r["tvec"], f=r["f"], rate=r["rate"], how="自動")
+            ph_of(p, fid)["pose"] = dict(rvec=r["rvec"], tvec=r["tvec"], f=r["f"], rate=r["rate"], how="自動", k=k)
         store.update(pid, fn)
         return r
-    return mgr.submit("autopose", "自動姿勢合わせ", pid, done, img=str(fpath(pid, q["file"])), mask=str(fpath(pid, fid + "_m.png")), f=q["f"], type=t, values=V_of(p)[q["iid"]], fs=.02 if q["f_known"] else .2)
+    return mgr.submit("autopose", "自動姿勢合わせ", pid, done, img=str(fpath(pid, q["file"])), mask=str(fpath(pid, fid + "_m.png")), f=q["f"], type=t, values=V_of(p)[q["iid"]], fs=.02 if q["f_known"] else .2, k=k)
 
 
 @app.get("/api/p/{pid}/photo/{fid}/overlay")
 def overlay(pid: str, fid: str):
     """現在のモデルを写真に重ねた輪郭と、写真の輪郭とのずれ"""
     from .geom import feature_edges, fine_mesh
-    from .rev import fit
+    from .rev import fit, lens
     p = store.load(pid)
     q = ph_of(p, fid)
     if not q["pose"]:
         raise ValueError("まだ姿勢が合っていません")
     t, _ = store.part_type(p, q["iid"])
     v = V_of(p)[q["iid"]]
-    h = fit.Photo(ph_img(pid, q), q["pose"]["f"], q["pose"]["rvec"], q["pose"]["tvec"])
+    h = fit.Photo(ph_img(pid, q), q["pose"]["f"], q["pose"]["rvec"], q["pose"]["tvec"], k=q["pose"].get("k"))
     s = fit.samples(h, fine_mesh(t, v), feature_edges(t, v), 2.0)
     if s is None:
         raise ValueError("モデルが写真の外にあります。姿勢合わせをやり直してください")
     e, st, ok = fit.search(h, s[1], s[2], 8)
-    return bin_(tasks.pack(dict(p=(s[1] / h.k).astype("f4"), n=s[2].astype("f4"), e=np.where(ok, e / h.k, 1e9).astype("f4")), dict(rate=float((ok & (np.abs(e) < 2)).mean()))))
+    return bin_(tasks.pack(dict(p=np.nan_to_num(lens.redo(s[1] / h.k, q["pose"].get("k"), q["w"], q["h"]), nan=-1e6).astype("f4"), n=s[2].astype("f4"), e=np.where(ok, e / h.k, 1e9).astype("f4")), dict(rate=float((ok & (np.abs(e) < 2)).mean()))))
 
 
 # ---------------- ユニット全体の写真からの経路の復元 ----------------
@@ -1048,6 +1056,38 @@ def apply_route(pid: str, rid: str):
     return store.view(p) | dict(iid=o[1])
 
 
+# ---------------- 写真からの弁・計器の取付位置 ----------------
+@app.post("/api/p/{pid}/mounts")
+def edit_mounts(pid: str, b: dict = Body(...)):
+    """取付位置の登録・入力の変更・削除。op: add / set / del"""
+    o = []
+    p = store.update(pid, lambda p: o.append(mount.edit(p, b)))
+    return store.view(p) | dict(mid=o[0])
+
+
+@app.post("/api/p/{pid}/mounts/{mid}/solve")
+async def solve_mount(pid: str, mid: str):
+    p = store.load(pid)
+    m = mount.find(p, mid)
+    k = store.digest(m["pts"], m["mode"], m["dir"], m["vals"])
+    x = await in_geo(mount.solve, mount.job(p, m))
+
+    def fn(p):
+        q = mount.find(p, mid)
+        if store.digest(q["pts"], q["mode"], q["dir"], q["vals"]) != k:
+            raise ValueError("計算の途中で入力が変わりました。もう一度計算してください")
+        q["res"] = dict(x, at=store.now())
+    return store.view(store.update(pid, fn))
+
+
+@app.post("/api/p/{pid}/mounts/{mid}/apply")
+def apply_mount(pid: str, mid: str):
+    """求めた取付位置に部品を置く"""
+    o = []
+    p = store.mutate(pid, lambda: o[0][:60], lambda p: o.__setitem__(slice(None), mount.apply(p, mount.find(p, mid))))
+    return store.view(p) | dict(iid=o[1])
+
+
 @app.post("/api/p/{pid}/fit/{iid}")
 def photo_fit(pid: str, iid: str, b: dict = Body(...)):
     p = store.load(pid)
@@ -1076,7 +1116,7 @@ def photo_fit(pid: str, iid: str, b: dict = Body(...)):
         def fn(p):
             for q, z in zip(qs, r["photos"]):
                 x = ph_of(p, q["id"])
-                x["pose"] = dict(rvec=z["rvec"], tvec=z["tvec"], f=z["f"], how="輪郭照合", rate=r["rate"]["after"][qs.index(q)])
+                x["pose"] = dict(rvec=z["rvec"], tvec=z["tvec"], f=z["f"], how="輪郭照合", rate=r["rate"]["after"][qs.index(q)], k=z["k"], lens=z["lens"])
             put_ev(p, iid, ref, "manual", v[ref], rs * v[ref], "写真照合の基準寸法", "ref")
             for k in keys + ints:
                 put_ev(p, iid, k, "photo", None, None, "", "fit")
@@ -1089,7 +1129,7 @@ def photo_fit(pid: str, iid: str, b: dict = Body(...)):
             p["results"]["fit:" + iid] = dict(r, at=store.now(), ref=ref, n=len(qs))
         store.update(pid, fn)
         return r
-    return mgr.submit("photo_fit", f"{nm} の寸法を写真から逆算", pid, done, type=t, values=v, photos=[dict(img=str(fpath(pid, q["file"])), pose=q["pose"], fs=q["fs"]) for q in qs], keys=keys, ints=ints, prior={k: (V[iid][k], abs(V[iid][k]) * .12 + .5) for k in keys})
+    return mgr.submit("photo_fit", f"{nm} の寸法を写真から逆算", pid, done, lens=b.get("lens", True) is not False, type=t, values=v, photos=[dict(img=str(fpath(pid, q["file"])), pose=q["pose"], fs=q["fs"]) for q in qs], keys=keys, ints=ints, prior={k: (V[iid][k], abs(V[iid][k]) * .12 + .5) for k in keys})
 
 
 @app.get("/api/marker.pdf")
