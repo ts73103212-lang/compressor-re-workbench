@@ -147,7 +147,7 @@ def shell(b, m, g):
     G_ = m / Sm
     Re, Pr = G_ * d / g["mu"], g["cp"] * g["mu"] / g["lam"]
     if not 10 <= Re <= 1e5:
-        raise NotRated(f"胴側のレイノルズ数 {Re:.3g} が、式の範囲（10〜10⁵）の外です")
+        raise NotRated(f"胴側のレイノルズ数 {Re:.3g} が、式の範囲（10〜100000）の外です")
     if G_ / g["rho"] / g["a"] > .3:
         raise NotRated(f"管の間のガスの速さがマッハ {G_ / g['rho'] / g['a']:.2f} で、圧縮性を無視した計算の範囲（0.3 まで）を超えます")
     ds = 2 * math.acos(1 - 2 * Bc)
@@ -345,8 +345,8 @@ def rate(t, v, gas, m, T, p, mw=None, rev=False, target=None):
     return dict(_rate(t, json.dumps(v, sort_keys=True, default=float), gas, float(m), float(T), float(p), None if mw is None else float(mw), bool(rev), target))
 
 
-METHOD = {"utube": "有効度-NTU 法（胴 1・管 2 パス）。胴側は Bell-Delaware 法、管内は Gnielinski の式。管は 1.25 倍ピッチの正三角配列、鋼管 45 W/mK、汚れ係数は両側とも 1.8×10⁻⁴ m²K/W、シールストリップなしと仮定",
-          "pfhx": "有効度-NTU 法。フィンの中は矩形流路の層流の解と Gnielinski の式（ガス側をセレートにした時は Manglik-Bergles の式）。水側はプレーン。層はガスと水で半分ずつ、アルミ 160 W/mK、水側の汚れ係数 0.9×10⁻⁴ m²K/W と仮定。流れの偏りと分配部の損失は含まない"}
+METHOD = {"utube": "有効度-NTU 法（胴 1・管 2 パス）。胴側は Bell-Delaware 法、管内は Gnielinski の式。管は 1.25 倍ピッチの正三角配列、鋼管 45 W/mK、汚れ係数は両側とも 0.00018 m²K/W、シールストリップなしと仮定",
+          "pfhx": "有効度-NTU 法。フィンの中は矩形流路の層流の解と Gnielinski の式（ガス側をセレートにした時は Manglik-Bergles の式）。水側はプレーン。層はガスと水で半分ずつ、アルミ 160 W/mK、水側の汚れ係数 0.00009 m²K/W と仮定。流れの偏りと分配部の損失は含まない"}
 
 
 def text(r):

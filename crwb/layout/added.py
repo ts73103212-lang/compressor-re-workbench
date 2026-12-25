@@ -17,12 +17,13 @@ def coolers(ref, V, op, materials=None):
     out = []
     for i, t, nm in X:
         h = st.hx.get(i) or "ガスの配管につながっていないため、流量と温度が決まりません"
+        fix = "圧縮機の吐出側の配管を、口 S1・S2 につないでください" if i not in st.hx else "条件を直すか、製造者の資料か専用の計算で確かめてください"
         o = dict(iid=i, name=nm, type=t, method=hxrate.METHOD[t], r=None)
         if isinstance(h, dict):
             a = hxrate.advice(h)
             out.append(dict(o, state="warn" if a else "ok", why=hxrate.text(h), fix="。".join([*([a] if a else []), *h["note"]]), r=h))
         else:
-            out.append(dict(o, state="na", why=h, fix="製造者の資料か、専用の計算で確かめてください"))
+            out.append(dict(o, state="na", why=h, fix=fix))
     return system.clean(out)
 
 

@@ -189,7 +189,7 @@ def _nocalc(B, net, st, V, op, materials):
             F = formula.check(c.type, V[i], dict(op, pd=s.p), materials.get(i) or c.material)
             bad = [q for q in F if q["state"] != "ok"]
             w = bad or [max((q for q in F if q["lim"] > 0), key=lambda q: q["val"] / q["lim"])]
-            B.add("応力", "ng" if bad else "ok", f"{B.names[i]} の強度（公式）", f"必要板厚とサドルの局部応力など {len(F)} 項目を、{s.p:.2f} MPa で確かめました。" + ("基準を外れた項目: " if bad else "最も余裕の小さい項目: ") + "、".join(f"{q['name']} {q['val']:.1f}（基準 {q['lim']:.1f}）{q['unit']}" for q in w), i, fix="「強度」の画面で項目ごとの値と式を確かめ、板厚か支持を見直してください" if bad else "")
+            B.add("応力", "ng" if any(q["state"] == "ng" for q in F) else "warn" if bad else "ok", f"{B.names[i]} の強度（公式）", f"必要板厚とサドルの局部応力など {len(F)} 項目を、{s.p:.2f} MPa で確かめました。" + ("見直しが要る項目: " if bad else "最も余裕の小さい項目: ") + "、".join(f"{q['name']} {q['val']:.1f}（基準 {q['lim']:.1f}）{q['unit']}" for q in w), i, fix="「強度」の画面で項目ごとの値と式を確かめ、板厚か支持を見直してください" if bad else "")
         h = st.hx.get(i)
         if isinstance(h, dict):
             a = hxrate.advice(h)

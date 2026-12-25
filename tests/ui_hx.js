@@ -16,6 +16,7 @@ const ok = (c, m, x) => { if (!c) throw new Error(m + (x === undefined ? '' : ':
     await post(`/api/p/${id}/parts`, { op: 'add', type: 'pfhx', name: '後置冷却器', values: { dn1: 80 }, place: { p: [-500.7, -95.1, 1472.5], z: [0, 0, 1], rot: 180 } });
     await post(`/api/p/${id}/parts`, { op: 'add', type: 'utube', name: '予備冷却器', place: { p: [0, 3200, 0] } });
     await post(`/api/p/${id}/parts`, { op: 'add', type: 'hvessel', name: '受槽', place: { p: [0, 5000, 0] } });
+    await post(`/api/p/${id}/perf`, {});
     const ids = Object.fromEntries((await get()).parts.filter(q => q.extra).map(q => [q.type, q.iid]));
     const pick = async t => { const s = (await get()).parts.find(q => q.iid === ids[t]); await p.fill('.thd input', s.name); await p.click(`.tl [data-i="${ids[t]}"]`); await p.fill('.thd input', ''); };
     const card = t => p.evaluate(i => document.querySelector(`[data-hx="${i}"]`)?.textContent || '', ids[t]);
@@ -35,8 +36,8 @@ const ok = (c, m, x) => { if (!c) throw new Error(m + (x === undefined ? '' : ':
     const c = await until(async () => { const c = (await (await fetch(`${B}/api/p/${id}/layout`)).json()).check; return c && !c.stale && c; }, '配置の検証', 240), q = c.items.find(x => x.name.includes('後置冷却器 の冷却能力'));
     ok(q && q.state !== 'na' && q.val > 32, '検証に能力の計算値が出る', q); ok(c.items.some(x => x.iid === ids.pfhx && x.state === 'na' && x.name.includes('強度')), '強度は「判定できない」のまま'); await p.waitForTimeout(800); await shot('check');
     // 報告書
-    await post(`/api/p/${id}/report`, { fmt: 'pdf' }); const d = await until(async () => { const r = await fetch(`${B}/api/p/${id}/file/report.pdf.bin`); return r.ok && r.arrayBuffer(); }, '報告書（PDF）', 120);
-    if (OUT) require('fs').writeFileSync(`${OUT}/hx_report.pdf`, Buffer.from(d));
+    await post(`/api/p/${id}/report`, { fmt: 'pdf' }); const d = await until(async () => { const r = await fetch(`${B}/api/p/${id}/file/report.pdf.bin`); const x = r.ok && Buffer.from(await r.arrayBuffer()); return x && x.subarray(-1024).includes('%%EOF') && x; }, '報告書（PDF）', 120);
+    if (OUT) require('fs').writeFileSync(`${OUT}/hx_report.pdf`, d);
     ok(!er.length, 'コンソールのエラーなし', er); console.log('すべて合格');
   } finally { await b.close(); }
 })().catch(e => { console.error(e); process.exit(1); });
