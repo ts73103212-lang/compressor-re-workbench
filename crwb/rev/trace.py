@@ -231,7 +231,7 @@ def _with_lens(P3, P2, L, B, w, h, f, spx, r0):
     _, x, ok, okl, d, el, e, J = best
     dof = 2 * int(ok.sum()) + int(okl.sum()) + nb - 8
     s2 = max(1.0, float(e @ e) / max(dof, 1))
-    C = np.linalg.pinv(J.T @ J, rcond=1e-14) * s2
+    C = _cov(J) * s2
     k1, s = float(x[3]), math.sqrt(C[7, 7])
     o = dict(k1=k1, s=s, px=lens.corner((k1, 0), w, h), spx=2 * s * math.hypot(w, h) / 2)
     if dof < 6 or ok.sum() < sum(r0["inl"]) or s > .03:
@@ -380,6 +380,13 @@ def _tlin(P3, P2, R, f, w, h):
 
 
 # ---------------- 経路の最小二乗 ----------------
+def _cov(J):
+    """(JᵀJ)⁻¹。列の大きさをそろえてから逆行列にする。そろえないと、桁の大きい成分（確定とみなしたゆがみ 1e14）に対して
+    桁の小さい成分（姿勢の並進 1e-3）が 0 とみなされて捨てられ、誤差の幅が狭く出る"""
+    d = 1 / np.maximum(np.linalg.norm(J, axis=0), 1e-12)
+    return np.linalg.pinv((J * d).T @ (J * d), rcond=1e-16, hermitian=True) * np.outer(d, d)
+
+
 def _isqrt(C):
     """共分散の逆の平方根（姿勢の拘束に使う）"""
     d = np.sqrt(np.maximum(np.diag(C), 1e-18))
@@ -449,7 +456,7 @@ def _fit(cams, m, obs, free, start=None, end=None, P0=None, iters=40):
     no = sum(1 if isinstance(o[2], tuple) else 2 for o in obs)
     c2 = float(r @ r)
     dof = no + 3 * bool(start) + 3 * bool(end) - k
-    C = np.linalg.pinv(J.T @ J, rcond=1e-16)[:k, :k] * max(1.0, c2 / dof if dof > 0 else 1.0)
+    C = _cov(J)[:k, :k] * max(1.0, c2 / dof if dof > 0 else 1.0)
     i = g.ravel()
     px, n = [], 0
     for o in obs:
@@ -1010,7 +1017,7 @@ def locate(cams, uv, o, B, spx=1.5, move=True):
     if not np.isfinite(r).all():
         raise ValueError("指した位置が撮影位置の後ろになります。向き合わせを確認してください")
     dof, px = 2 * len(Q) - n, [float(np.hypot(*r[10 * i:10 * i + 2])) * spx for i in range(len(Q))]
-    C = B @ np.linalg.inv(J.T @ J)[:n, :n] @ B.T * max(1.0, float(r @ r) / dof if dof > 0 and len(Q) > 1 else 1.0)
+    C = B @ _cov(J)[:n, :n] @ B.T * max(1.0, float(r @ r) / dof if dof > 0 and len(Q) > 1 else 1.0)
     return o + B @ x[:n], float(2 * math.sqrt(max(np.linalg.eigvalsh(C)[-1], 0))), C, px
 
 

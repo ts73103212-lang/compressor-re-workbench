@@ -67,8 +67,7 @@ def test_paths(u):
     assert np.mean(e2) < 12 and np.percentile(e2, 95) < 30
     assert np.mean(e1) < 15 and np.mean(ee) < 5
     assert np.mean(ok[True]) > .9 and silent[True] == 0 and silent[False] <= 1                      # 軸から数度だけ斜めの区間（ケーブルの一部）は 1 枚では軸平行と区別できず、注意を出す
-    # 「95% の幅」に入る割合は、乱数を変えた平均で 片持ちターボ 0.86（12 回）、2 段ターボ 0.90（8 回）。1 回ごとに ±0.08 ばらつく。片持ちターボは平均が下限に近いので、1 回の下限を下げる
-    assert np.mean(cover) > (.7 if u == "unit_ohturbo" else .85)
+    assert np.mean(cover) > .85
 
 
 @pytest.mark.parametrize("u", list(UNITS))
@@ -210,3 +209,11 @@ def test_lens_estimate():
             assert st.count("fit") >= 9 and np.median(e1) < .5 * np.median(e0) and bow.count("fit") >= 5
         else:
             assert st.count("fit") <= 1 and bow.count("fit") <= 1 and np.median(e1) < 1.05 * np.median(e0)
+
+
+def test_covariance_scale():
+    """桁が大きく違う未知数（確定とみなしたゆがみ 1e14 と、姿勢の並進 1e-3）が混ざっても、誤差の幅を狭く出さない。
+    逆行列で小さい成分が捨てられ、±43 mm が ±16 mm と出て「幅が大きい」の注意が消えた不具合の再発防止"""
+    J = np.array([[.5, 1.0, 0], [0, .03, 0], [0, .2, 1e7]])               # 位置、並進（σ 33 mm）、ゆがみ（σ 1e-7）
+    C = T._cov(J)
+    assert np.isclose(C[1, 1], 1 / .03 ** 2, rtol=1e-6) and np.isclose(C[0, 0], (1 + 1 / .03 ** 2) / .5 ** 2, rtol=1e-6) and np.isclose(C[2, 2], 1e-14, rtol=1e-3)
