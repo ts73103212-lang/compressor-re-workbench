@@ -35,7 +35,7 @@ export function sheet(h, { onAct = {}, lock = false, cls = '', label = '詳し�
   put(w, html`<div class="veil"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${label}" tabindex="-1">${lock ? '' : html`<button class="grab" data-a="close" aria-label="閉じる"><i></i></button>`}<div class="sheetin">${h}</div></div>`);
   document.body.append(w); requestAnimationFrame(() => w.classList.add('on')); const s = $('.sheet', w); s.focus({ preventScroll: true });
   const close = () => { if (sheetClose !== close) return; sheetClose = null; w.classList.remove('on'); setTimeout(() => w.remove(), 180); back?.focus?.({ preventScroll: true }); };
-  sheetClose = close; if (!lock) $('.veil', w).onclick = close;
+  const t0 = performance.now(); sheetClose = close; if (!lock) $('.veil', w).onclick = () => { if (performance.now() - t0 > 350) close(); };
   on(w, { close, ...Object.fromEntries(Object.entries(onAct).map(([k, f]) => [k, (d, b, e) => f(d, b, e, close)])) });
   w.onkeydown = e => { if (e.key === 'Escape' && !lock) close(); if (e.key === 'Tab') { const l = $$('button:not(:disabled),input,textarea,[tabindex="0"]', s); if (!l.length) return; if (e.shiftKey && document.activeElement === l[0]) { e.preventDefault(); l.at(-1).focus(); } else if (!e.shiftKey && document.activeElement === l.at(-1)) { e.preventDefault(); l[0].focus(); } } };
   return { el: s, close };

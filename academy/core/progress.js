@@ -62,14 +62,14 @@ export function disguise(C, p, trap, seed) {                   // 前と違う�
 }
 
 /** 1 問の答えを記録する。fug=逃走中の異常として出した時の型 */
-export function record(C, p, q, ok, conf, now, { fug, said } = {}) {
+export function record(C, p, q, ok, conf, now, { fug, said, text } = {}) {
   touch(p, now);
   const r = (p.q[q.id] ??= { n: 0, ok: 0 }); r.n++; if (ok) r.ok++; r.at = now; r.last = ok ? 1 : 0;
   if (conf) { const c = p.conf[conf]; c[0]++; if (ok) c[1]++; }
   if (ok && p.since[q.s] && daysBetween(p.since[q.s], now) >= 1) { const l = (p.spaced[q.s] ??= []), k = dayKey(now); if (!l.includes(k)) l.push(k); }
   p.since[q.s] ??= now;
   const T = C.T[q.trap]; if (!T) return {};
-  if (!ok) { const again = !!p.fug[q.trap]; escape(p, q.trap, now, { k: 'q', id: q.id, s: q.s, label: q.q.slice(0, 60), said: said?.slice(0, 60), hi: conf === 'hi' }); return { lost: { id: T.id, name: T.name, real: T.real, tip: T.tip, g: T.g, again, hi: conf === 'hi' } }; }
+  if (!ok) { const again = !!p.fug[q.trap]; escape(p, q.trap, now, { k: 'q', id: q.id, s: q.s, label: String(text || q.q || ''), said: said?.slice(0, 60), hi: conf === 'hi' }); return { lost: { id: T.id, name: T.name, real: T.real, tip: T.tip, g: T.g, again, hi: conf === 'hi' } }; }
   if (fug && p.fug[fug]?.st === 'loose') { const b = { ...p.fug[fug] }, f = capture(p, fug, now, q.id); return { caught: { id: T.id, name: T.name, real: T.real, tip: T.tip, g: T.g, days: daysBetween(b.born, now), from: b.from, lv: f.lv, kept: f.st === 'kept', next: f.due ? daysBetween(now, f.due) : null } }; }
   return {};
 }

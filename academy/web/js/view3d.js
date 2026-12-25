@@ -86,7 +86,8 @@ export async function viewer(host, name, { marks = [], pins = [], onMark = () =>
   const el = R.domElement, pt = new Map(); let moved = 0, pinch = 0;
   el.addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); pt.set(e.pointerId, [e.clientX, e.clientY]); if (pt.size === 1) moved = 0; else pinch = 0; anim = null; });
   el.addEventListener('pointermove', e => { const o = pt.get(e.pointerId); if (!o) return; const dx = e.clientX - o[0], dy = e.clientY - o[1]; pt.set(e.pointerId, [e.clientX, e.clientY]); if (pt.size === 1) { moved += Math.hypot(dx, dy); if (moved > 7) (e.shiftKey || e.buttons === 2 ? pan : turn)(dx, dy); } else { moved = 99; const [a, b] = [...pt.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) zoom(pinch / d); pinch = d; pan(dx / 2, dy / 2); } });
-  const up = e => { const had = pt.delete(e.pointerId); if (e.type === 'pointerup' && had && !pt.size && moved <= 7) tap(e); }; el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('contextmenu', e => e.preventDefault());
+  const up = e => { pt.delete(e.pointerId); }; el.addEventListener('click', e => { if (moved <= 7) tap(e); });  // 指を離した瞬間に画面を開くと、続く click がその画面を閉じてしまうため、click で受ける
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('contextmenu', e => e.preventDefault());
   el.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(e.deltaY * .0012)); }, { passive: false }); el.addEventListener('keydown', e => { const k = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[e.key]; if (k) { e.preventDefault(); turn(...k); } else if (e.key === '+') zoom(.85); else if (e.key === '-') zoom(1.18); });
   function tap(e) {
     const b = el.getBoundingClientRect(); rc.setFromCamera(new THREE.Vector2((e.clientX - b.left) / b.width * 2 - 1, 1 - (e.clientY - b.top) / b.height * 2), cam); const h = rc.intersectObject(mesh)[0]; if (!h) return; const px = 2 * v.r * Math.tan(cam.fov * Math.PI / 360) / b.height;
@@ -95,7 +96,12 @@ export async function viewer(host, name, { marks = [], pins = [], onMark = () =>
   const ro = new ResizeObserver(draw); ro.observe(host); setMarks(marks); draw(); onReady();
   return {
     setMarks, setLight: x => { light = x; draw(); }, reset: () => go({ ...home, t: tg.clone() }), zoom: k => zoom(k),
-    focus(id) { const q = list.find(q => q.m.id === id); if (!q) return; q.ring.visible = true; const n = q.n; const az = roll ? Math.atan2(n.z, n.x) : Math.atan2(n.y, n.x), el_ = Math.asin(Math.max(-.98, Math.min(.98, roll ? n.y : n.z))); go({ az: Math.abs(roll ? n.y : n.z) > .97 ? v.az : az + .25, el: Math.max(-1.3, Math.min(1.3, el_ + .15)), r: Math.max(.8, q.z * 9), t: q.p.clone() }); },
+    focus(id) {                                                 // 手前の部品に隠れない向きを探して、近づく
+      const q = list.find(q => q.m.id === id); if (!q) return; q.ring.visible = true; const n = q.n, r = Math.max(.8, q.z * 9), up = roll ? n.y : n.z, az = Math.abs(up) > .97 ? v.az : roll ? Math.atan2(n.z, n.x) : Math.atan2(n.y, n.x), el0 = Math.asin(Math.max(-.98, Math.min(.98, up)));
+      const keep = [v.az, v.el], c = [.25, -.25, .5, -.5, .8, -.8, 1.1, -1.1, 1.35, -1.35].flatMap(a => [.15, .5, -.4, .85, -.8].map(e => [az + a, Math.max(-1.3, Math.min(1.3, el0 + e)), Math.abs(a) + Math.abs(e)])).sort((a, b) => a[2] - b[2]);
+      const clear = ([a, e]) => { v.az = a; v.el = e; const D = dir(); if (D.dot(n) < .15) return false; rc.set(q.p.clone().addScaledVector(D, r), D.negate()); const h = rc.intersectObject(mesh)[0]; return !h || h.distance > r - .012; }, best = c.find(clear) || c[0]; [v.az, v.el] = keep;
+      go({ az: best[0], el: best[1], r, t: q.p.clone() });
+    },
     pick(id) { on3 = id; draw(); },
     seen: () => list.map(q => [q.m.id, q.seen]), where: id => { const q = list.find(q => q.m.id === id), p = q.p.clone().project(cam), b = el.getBoundingClientRect(); return [b.left + (p.x + 1) / 2 * b.width, b.top + (1 - p.y) / 2 * b.height]; },
     dispose() { dead = true; cancelAnimationFrame(raf); ro.disconnect(); setMarks([]); R.dispose(); R.forceContextLoss?.(); el.remove(); tags.forEach(q => q.b.remove()); }

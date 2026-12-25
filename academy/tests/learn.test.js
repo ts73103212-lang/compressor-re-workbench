@@ -1,8 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { C, app, DAY } from './kit.js'; import { build, grade } from '../core/quiz.js';
 
-const solve = (q, wrong) => { // 画面に出た問題を、教材と突き合わせて解く（試験用）
-  const src = C.questions.find(x => x.s === q.s && x.lv === q.lv && (x.make ? (x.type || 'choice') === q.type && !!q.o : x.q === q.q && (!x.o || x.o.every(o => q.o.includes(o))))); return src; };
 const right = (id, pub) => { const q = C.Q[id]; if ((q.type || 'choice') === 'choice') return pub.o.indexOf(q.o[q.a]); if (q.type === 'multi') return q.a.map(i => pub.o.indexOf(q.o[i])); if (q.type === 'order') return q.o.map(o => pub.o.indexOf(o)); };
 
 test('学習: 途中で閉じても続きから始まり、終えると★が 1 つ灯る', async () => {
@@ -21,7 +19,7 @@ test('逃走中の異常: 見逃した型が、翌日に別の問題へ化けて
     let g; for (let i = 0; i < run.data.items.length; i++) { const v = await u('quickGet', { run: r.run }); if (v.k === 'note') { await u('quickAnswer', { run: r.run, i }); continue; } const x = run.data.items[i], G = grade(C.Q[x.id], x.seed, -1), pub = build(C.Q[x.id], x.seed).pub, a = pub.type === 'choice' ? G.right[0] : pub.type === 'read' ? G.right : pub.type === 'multi' ? G.right : right(x.id, pub); const o = await u('quickAnswer', { run: r.run, i, a, conf: 'lo' }); assert.ok(o.ok, x.id); if (i === k) g = o; }
     assert.equal(g.caught.id, q0.trap); assert.equal(g.caught.lv, n); assert.equal(g.caught.kept, n === 3); await u('quickGet', { run: r.run });
   }
-  assert.equal(store.getProgress(uid).fug[q0.trap].st, 'kept'); assert.ok((await u('me')).deeds.find(d => d.name === '再会').at); void solve;
+  assert.equal(store.getProgress(uid).fug[q0.trap].st, 'kept'); assert.ok((await u('me')).deeds.find(d => d.name === '再会').at);
 });
 
 test('自分の言葉: 5 日後に読み返し、書き直しが残る', async () => {
@@ -37,3 +35,12 @@ test('試験: 途中の答えが残る。公式は週に 1 回。時間が過ぎ
 });
 
 test('公式試験: 同じ週は全員が同じ問題・同じ並び', async () => { const { join } = app(), [a, b] = [await join('1005', '塩屋'), await join('1006', '舞子')], x = await a('examStart', { kind: 'level', lv: 2 }), y = await b('examStart', { kind: 'level', lv: 2 }); assert.deepEqual(x.qs, y.qs); });
+
+test('全 150 問: どの問題を間違えても・合っても、記録と手配書が作れる', async () => {
+  const { join, store, svc } = app(), u = await join('1007', '兵庫'), uid = store.getUserByEmp('1007').id; void svc;
+  for (const q of C.questions) for (const ok of [false, true]) {
+    const r = await u('quickStart'), run = store.getRun(r.run); run.data = { i: 0, log: [], items: [{ k: 'q', id: q.id, seed: 's' }] }; store.putRun(run); const v = await u('quickGet', { run: r.run }), G = grade(q, 's', v.q.type === 'choice' ? -1 : []);
+    const o = await u('quickAnswer', { run: r.run, i: 0, conf: 'hi', a: ok ? (v.q.type === 'choice' ? G.right[0] : v.q.type === 'order' ? build(q, 's').key.perm.map((_, i) => i).sort((a, b) => build(q, 's').key.perm[a] - build(q, 's').key.perm[b]) : G.right) : v.q.type === 'choice' ? (G.right[0] + 1) % v.q.o.length : v.q.type === 'read' ? '0' : [] });
+    assert.equal(o.ok, ok, q.id); if (!ok) { assert.equal(o.lost.id, q.trap); assert.ok(store.getProgress(uid).fug[q.trap].from.label.length > 4, q.id); } await u('quickGet', { run: r.run });
+  }
+});

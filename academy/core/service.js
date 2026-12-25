@@ -9,6 +9,8 @@ export class UserError extends Error { constructor(m, code = 400) { super(m); th
 const no = (m, c) => { throw new UserError(m, c); };
 const EXAM = { 1: { n: 10, min: 6, mix: { 1: 7, 2: 3 } }, 2: { n: 10, min: 7, mix: { 1: 2, 2: 6, 3: 2 } }, 3: { n: 10, min: 8, mix: { 2: 4, 3: 6 } } };
 const CERT = { n: 8, min: 8 };
+// 後日「あの時の問題」と思い出せる長さの見出し
+const brief = q => { const t = x => String(x || '').replace(/\*\*/g, ''), s = t(q.scene), n = t(q.q); return n.length >= 24 || !s ? (n.length > 70 ? n.slice(0, 69) + '…' : n) : `${s.length > 46 ? s.slice(0, 45) + '…' : s} ${n}`; };
 export const LEVEL = [, '初級', '中級', '上級'];
 
 export function createService({ content: C, store, now = Date.now, id, hash, sha, config = {} }) {
@@ -44,7 +46,7 @@ export function createService({ content: C, store, now = Date.now, id, hash, sha
     const d = r.data, p = load(u), t = T(p), b = allStars(C, p), items = [], lost = [];
     d.qs.forEach((x, i) => {
       const q = C.Q[x.id], a = d.ans[i], g = grade(q, x.seed, a ?? (q.type === 'read' ? '' : -1)), pub = build(q, x.seed).pub, said = a == null ? '未回答' : pub.o && !Array.isArray(a) ? pub.o[a] : undefined;
-      const f = record(C, p, q, g.ok, null, t, { said }); if (f.lost) lost.push(f.lost); items.push({ ...pub, a: a ?? null, ...g });
+      const f = record(C, p, q, g.ok, null, t, { said, text: brief(pub) }); if (f.lost) lost.push(f.lost); items.push({ ...pub, a: a ?? null, ...g });
     });
     const ok = items.filter(i => i.ok).length, secs = Math.min(Math.round((now() - r.at) / 1000), Math.round((d.end - r.at) / 1000)), score = Math.round(1000 * ok / items.length);
     if (d.kind === 'cert') { const c = (p.certs[d.key] ??= { best: 0 }); c.best = Math.max(c.best, ok / items.length); c.at = t; }
@@ -115,7 +117,7 @@ export function createService({ content: C, store, now = Date.now, id, hash, sha
     lessonStep(a, { u }) { const p = load(u); if (p.cur?.id === a.id) { p.cur.step = Math.max(0, Math.min(99, a.step | 0)); p.cur.at = T(p); save(u, p); } return {}; },
     lessonAnswer(a, { u }) {
       const l = C.L[a.id] || no('学習がありません', 404), p = load(u), q = C.Q[l.drill[a.i]] || no('問題がありません'), seed = (p.cur?.id === l.id ? p.cur.seed : '') + q.id, t = T(p), g = grade(q, seed, a.a), pub = build(q, seed).pub;
-      const f = record(C, p, q, g.ok, a.conf === 'hi' ? 'hi' : 'lo', t, { said: pub.o?.[a.a] }); save(u, p); return { ...g, ...f };
+      const f = record(C, p, q, g.ok, a.conf === 'hi' ? 'hi' : 'lo', t, { said: pub.o?.[a.a], text: brief(pub) }); save(u, p); return { ...g, ...f };
     },
     lessonSay(a, { u }) {
       const l = C.L[a.id] || no('学習がありません', 404), t = String(a.t ?? '').trim().slice(0, 600); if (t.length < 5) no('5 文字以上で書いてください');
@@ -137,7 +139,7 @@ export function createService({ content: C, store, now = Date.now, id, hash, sha
     quickAnswer(a, { u }) {
       const r = mine(u, a.run), d = r.data, x = d.items[d.i]; if (r.st !== 'open' || !x || a.i !== d.i) no('この問題は回答済みです', 409); const p = load(u), t = T(p), b = allStars(C, p); let out;
       if (x.k === 'note') out = a.t ? api.noteRevise({ id: x.id, t: a.t }, { u }) : { skip: true };
-      else { const q = C.Q[x.id], g = grade(q, x.seed, a.a), f = record(C, p, q, g.ok, a.conf === 'hi' ? 'hi' : 'lo', t, { fug: x.fug, said: build(q, x.seed).pub.o?.[a.a] }), gn = gain(p, b, t); save(u, p); d.log.push({ ok: g.ok, ...f }); if (gn.stars.length || gn.titles.length || gn.rank) d.gain = { stars: [...(d.gain?.stars || []), ...gn.stars], titles: [...(d.gain?.titles || []), ...gn.titles], rank: gn.rank || d.gain?.rank }; out = { ...g, ...f }; }
+      else { const q = C.Q[x.id], g = grade(q, x.seed, a.a), pub = build(q, x.seed).pub, f = record(C, p, q, g.ok, a.conf === 'hi' ? 'hi' : 'lo', t, { fug: x.fug, said: pub.o?.[a.a], text: brief(pub) }), gn = gain(p, b, t); save(u, p); d.log.push({ ok: g.ok, ...f }); if (gn.stars.length || gn.titles.length || gn.rank) d.gain = { stars: [...(d.gain?.stars || []), ...gn.stars], titles: [...(d.gain?.titles || []), ...gn.titles], rank: gn.rank || d.gain?.rank }; out = { ...g, ...f }; }
       d.i++; store.putRun(r); return { ...out, last: d.i >= d.items.length };
     },
     noteRevise(a, { u }) {

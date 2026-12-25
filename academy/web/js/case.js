@@ -104,18 +104,18 @@ export async function play(m, [id], ok) {
   on(m, {
     x: async () => { if (await ask('いったん離れますか', '離れる', 'ここまでの調査は保存されています。いつでも続きから再開できます。')) go('site'); },
     tab: d => { S[tab] = E.stage.scrollTop; tab = d.k; if (tab === 'note' && wide.matches) tab = 'doc'; draw(); E.stage.scrollTop = S[tab] || 0; }, doc: d => doing(async () => { doc = d.id || null; tab = 'doc'; if (doc && !v.docs.find(x => x.id === doc).open) await act({ a: 'doc', id: doc }); else draw(); E.stage.scrollTop = 0; after(); }),
-    pin: d => doing(async () => { await pin(d.ev); }), sc: d => { sc = d.id; fact = null; draw(); },
+    pin: d => doing(async () => { await pin(d.ev); after(); }), sc: d => { sc = d.id; fact = null; draw(); },
     item: d => doing(async () => { const z = v.scenes.find(x => x.id === sc) || v.scenes[0], i = z.items.find(x => x.id === d.id); fact = d.id; if (!i.done) { if (!await act({ a: 'scene', sc: z.id, id: d.id })) return; } else draw(); $('#fact', E.in)?.scrollIntoView({ block: 'nearest' }); after(); }),
     who: d => { who = d.id; draw(); }, ask: d => doing(async () => { const t = v.talk.find(x => x.id === d.id), q = t.ask.find(x => x.id === d.q); let r = q.re, w = t.who; if (!r) { r = await act({ a: 'ask', id: d.id, q: d.q }); if (!r) return; } info(html`<p class="sub">あなた：${q.t}</p>${says(P(w), r.t, r.cue)}`, r.ev); }),
     pt: d => { pt = d.id; draw(); }, tool: d => { tool = d.id; draw(); }, chk: () => doing(async () => { const t = v.tools.find(x => x.id === tool), o = await act({ a: 'tool', id: tool }); if (!o) return; info(html`<h2>${t.name}</h2>${o.label ? F({ k: 'label', id: o.label.id, due: o.label.due, state: o.label.state }, 'small') : ''}<p>${o.t}</p>`, o.ev); }),
     go: () => doing(async () => { const p = v.points.find(x => x.id === pt), o = await act({ a: 'measure', pt, tool }); if (!o) return; if (o.na) info(html`<h2>測れませんでした</h2><p>${o.na}</p>`); else if (o.read) readSheet(); else measured(o, p.name); }),
     look: () => doing(async () => { await act({ a: 'look' }); after(); }), zi: () => three?.zoom(.7), zo: () => three?.zoom(1.4), zr: () => three?.reset(), flat: d => onMark(d.id),
-    sel: d => { sel = sel.includes(d.ev) ? sel.filter(x => x !== d.ev) : [...sel, d.ev].slice(-2); draw(); }, del: () => doing(async () => { if (sel.length === 1) { const e = sel[0]; sel = []; await act({ a: 'unpin', ev: e }); } else { sel = []; draw(); } }),
+    sel: d => { sel = sel.includes(d.ev) ? sel.filter(x => x !== d.ev) : [...sel, d.ev].slice(-2); draw(); }, del: () => doing(async () => { if (sel.length === 1) { const e = sel[0]; sel = []; await act({ a: 'unpin', ev: e }); after(); } else { sel = []; draw(); } }),
     cross: () => doing(async () => { const [a, b] = sel, T = i => v.ev.find(e => e.id === i).t, ta = T(a), tb = T(b), o = await act({ a: 'cross', x: a, y: b }); if (!o) return; sel = []; draw(); info(html`<h2>${{ x: '食い違っています', o: '一致しています', '-': '関係は見つかりません' }[o.r]}</h2><ul class="ul"><li>${ta}</li><li>${tb}</li></ul><p>${o.t}</p>${o.ev ? html`<p class="sub">${ic('pin')} この結果を手帳に控えました</p>` : ''}`); }),
     hint: () => doing(async () => { const o = await act({ a: 'hint' }); if (o) info(html`<h2>先輩のひとこと</h2><p class="lead">${o.t}</p>`); }),
-    judge: () => doing(async () => { if (!await ask('調査を終えて、判定に進みますか', '判定へ', '提出する前なら、現場へ戻れます。')) return; const o = await act({ a: 'judge' }); if (o) after(); }), back: () => doing(async () => { await act({ a: 'back' }); }),
-    ji: d => { JI = +d.i; draw(); E.stage.scrollTop = 0; }, ans: d => doing(async () => { const j = v.judge[JI]; await act({ a: 'set', id: j.id, v: +d.i, e: j.e }); }),
-    use: d => doing(async () => { const j = v.judge[JI], l = j.e.includes(d.ev) ? j.e.filter(x => x !== d.ev) : [...j.e, d.ev]; if (l.length > 3) return toast('根拠は 3 つまでです。1 つ外してから選んでください'); await act({ a: 'set', id: j.id, v: j.a, e: l }); }),
+    judge: () => doing(async () => { if (!await ask('調査を終えて、判定に進みますか', '判定へ', '提出する前なら、現場へ戻れます。')) return; const o = await act({ a: 'judge' }); if (o) after(); }), back: () => doing(async () => { await act({ a: 'back' }); after(); }),
+    ji: d => { JI = +d.i; draw(); E.stage.scrollTop = 0; }, ans: d => doing(async () => { const j = v.judge[JI]; await act({ a: 'set', id: j.id, v: +d.i, e: j.e }); after(); }),
+    use: d => doing(async () => { const j = v.judge[JI], l = j.e.includes(d.ev) ? j.e.filter(x => x !== d.ev) : [...j.e, d.ev]; if (l.length > 3) return toast('根拠は 3 つまでです。1 つ外してから選んでください'); await act({ a: 'set', id: j.id, v: j.a, e: l }); after(); }),
     submit: () => doing(async () => { const o = await act({ a: 'submit' }); if (o) after(); })
   });
   m.oninput = e => { if (e.target.matches('[data-light]')) { light = e.target.value / 100; three?.setLight(light); } };
