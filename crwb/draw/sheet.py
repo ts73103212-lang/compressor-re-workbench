@@ -597,7 +597,7 @@ def _source_table(sh, m, cls, v, meta):
 
 
 # ---- ユニット全体図 ----
-HIDDEN = {"male", "female", "pinion", "imp1", "imp2", "crank", "rod1", "rod2", "prod1", "prod2", "xh1", "xh2", "pis1", "pis2", "bn_cooler"}
+HIDDEN = {"male", "female", "pinion", "imp1", "imp2", "crank", "rod1", "rod2", "prod1", "prod2", "xh1", "xh2", "pis1", "pis2", "bn_cooler", "bn_cooler2"}
 
 
 def unit_geometry(unit_type, V):

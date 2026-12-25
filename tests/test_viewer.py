@@ -8,7 +8,7 @@ import make_viewer as mv                                                  # noqa
 from crwb.core import REGISTRY                                            # noqa: E402
 from crwb.geom import mesh_of                                             # noqa: E402
 
-UNITS3 = ("unit_screw", "unit_turbo", "unit_recip", "unit_ohturbo")
+UNITS3 = ("unit_screw", "unit_turbo", "unit_recip", "unit_ohturbo", "unit_vrecip")
 
 
 class Cols:

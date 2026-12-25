@@ -529,7 +529,7 @@ def simulate(P, T, sc, y0=None, n=400):
     for k in ("me", "mc", "bov", "P", "hd", "tc", "to", "ct", "tm"):
         out[k] = np.array([q[k] for q in o])
     for k in ("m", "T2", "mg", "p", "Tv", "psv", "tcs"):
-        out[k] = np.array([q[k] for q in o]) if o[0][k] else None
+        out[k] = np.array([q[k] for q in o]) if o[0][k] is not None and len(o[0][k]) else None
     return out
 
 

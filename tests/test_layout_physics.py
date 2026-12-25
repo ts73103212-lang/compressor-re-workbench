@@ -125,7 +125,7 @@ def plant(u, lay=None, **k):
     return optest.Plant(get_unit(ref), V, p["op"], {}, {})
 
 
-@pytest.mark.parametrize("u,tol", [("unit_screw", .001), ("unit_turbo", .003), ("unit_recip", .001), ("unit_ohturbo", .003)])
+@pytest.mark.parametrize("u,tol", [("unit_screw", .001), ("unit_turbo", .003), ("unit_recip", .001), ("unit_ohturbo", .003), ("unit_vrecip", .001)])
 def test_rated_equals_performance(u, tol):
     """定格の模擬運転は、圧力損失を含めた性能計算と同じ流量・動力になる"""
     P = plant(u)

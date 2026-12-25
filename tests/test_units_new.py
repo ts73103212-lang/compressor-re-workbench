@@ -1,5 +1,6 @@
 """機種の追加（圧縮機本体を 1 個の部品で表す機種）と、性能計算の段数の一般化"""
 import math
+import re
 import pytest
 from fastapi.testclient import TestClient
 from crwb import tasks
@@ -124,8 +125,11 @@ def test_energy(u):
     """別解: 圧縮の仕事は気体の比エンタルピーの増加（CoolProp の実在気体）と 2% 以内で合う"""
     CP = pytest.importorskip("CoolProp.CoolProp")
     U, V, r = run(u)
-    if U.spec["kind"] != "turbo":
-        pytest.skip("ターボだけ")
+    H = lambda T, p: CP.PropsSI("H", "T", T, "P", p * 1e6, "Air")
+    if U.spec["kind"] == "recip":                                        # 往復は、図示仕事の 93% がガスに入り、残りは冷却水へ逃げると置いている
+        for i, s in enumerate(r["stages"]):
+            assert .93 * s["P"] == pytest.approx(r["m"] * (H(s["T2"] + 273.15, s["p2"]) - H((U.spec["t_cool"] if i else U.spec["ts"]) + 273.15, s["p1"])) / 1000, rel=.02)
+        return
     T = U.spec["ts"] + 273.15
     for s in r["stages"]:
         dh = CP.PropsSI("H", "T", s["T2"], "P", s["p2"] * 1e6, "Air") - CP.PropsSI("H", "T", T, "P", U.spec["ps"] * 1e6, "Air")
@@ -137,7 +141,8 @@ def test_energy(u):
 def test_linked(u):
     """圧縮機の軸心と羽根車の大きさを変えると、駆動側と台座がついてくる。羽根車を大きくすると風量が増える"""
     V0, _ = resolve(u, {})
-    V, _ = resolve(u, dict(comp=dict(D2=V0["comp"]["D2"] * 1.03)))
+    k = "B1" if "B1" in V0["comp"] else "D2"
+    V, _ = resolve(u, dict(comp={k: V0["comp"][k] * 1.03}))
     U = get_unit(u)
     f = lambda v: system.run(U.spec["kind"], v, dict(U.spec))["q"]
     assert f(V) > 1.02 * f(V0)
@@ -157,6 +162,29 @@ def test_workflow(c, u):
         for k, why in q.items():
             r = c.post(b + "/edit", json=dict(unlock={i: [k]}))
             assert r.status_code >= 400 and why in r.text
+
+
+def test_vrecip_pulsation():
+    """竪型レシプロの脈動: 既存のレシプロと同じ道筋で、2 段の吸込・吐出の 4 か所を判定する。容器を小さくすると悪くなる"""
+    from crwb.layout import acoustic, checks, state
+    from crwb.layout.network import build
+    U, V, r = run("unit_vrecip")
+    op = dict(U.spec)
+    net = build(U, V, U.place(V))
+    for i in (1, 2):
+        for k in ("suc", "dis"):
+            assert state.nozzle(net, "recip", i, k) == ("comp", f"{k}{i}")
+            t = acoustic.recip_flow(V, op, r, i, k)
+            assert len(t) >= 3
+
+    def worst(vals):
+        q = [i for i in checks.evaluate("unit_vrecip", resolve("unit_vrecip", vals)[0], op, clash=False)["items"] if i["group"] == "脈動"]
+        assert not [i for i in q if i["state"] == "na"]
+        return max(float(re.search(r"平均の ([\d.]+)%", i["why"])[1]) for i in q if "平均の" in i["why"]), q
+    a, q = worst({})
+    assert not [i for i in q if i["state"] == "ng"]
+    b, _ = worst(dict(bd1=dict(Di=260, TL=460)))
+    assert b > 1.5 * a
 
 
 def test_optimize():
@@ -184,7 +212,7 @@ def test_rotor_reason():
 
 
 def test_multistage_parts():
-    """多段ターボと竪型レシプロの部品型からも、段ごとの寸法を取り出して計算できる（機種としての組立はまだ無い）"""
+    """多段ターボの部品型からも、段ごとの寸法を取り出して計算できる（機種としての組立はまだ無い）。竪型レシプロは部品の初期値で確かめる"""
     v = REGISTRY["igturbo"].clean(dict(n=3))
     V = dict(comp=v)
     st = system.turbo_stages(V)
