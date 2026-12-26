@@ -32,10 +32,10 @@ export function campus(lamps, total, max, link = true) {
   };
   const sunY = 176 - t * 90;
   return `<svg class="campus" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMax slice" role="group" aria-label="キャンパス。${total} 個の★に灯がともっています" font-family="inherit"><defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sky[0]}"/><stop offset=".55" stop-color="${sky[1]}"/><stop offset=".78" stop-color="${sky[2]}"/></linearGradient><linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${mix('#d99a78', '#f6deb8', t)}"/><stop offset="1" stop-color="${mix('#2a5a6d', '#7db3bf', t)}"/></linearGradient></defs>`
-    + R(-300, -400, 990, 730, 'url(#sky)') + (t < .5 ? [[30, -30], [80, 12], [150, -52], [214, 6], [262, -28], [330, 18], [366, -44], [120, -84], [300, -76]].map(([x, y]) => C(x, y, 1.3, '#fff', `opacity="${.8 - t * 1.6}"`)).join('') : '') + C(300, sunY, 24, mix('#ffd9a8', '#fff3c4', t), `opacity="${.35 + t * .65}"`)
-    + P('M-300 150L-40 118Q40 84 96 108T196 86Q250 70 300 104T440 96L690 130V200H-300Z', mix('#5a7f8c', '#a3c6c6', t), 'opacity=".75"') + R(-300, 150, 990, 180, 'url(#sea)')
+    + R(-900, -400, 2190, 730, 'url(#sky)') + (t < .5 ? [[30, -30], [80, 12], [150, -52], [214, 6], [262, -28], [330, 18], [366, -44], [120, -84], [300, -76]].map(([x, y]) => C(x, y, 1.3, '#fff', `opacity="${.8 - t * 1.6}"`)).join('') : '') + C(300, sunY, 24, mix('#ffd9a8', '#fff3c4', t), `opacity="${.35 + t * .65}"`)
+    + P('M-900 130L-300 150L-40 118Q40 84 96 108T196 86Q250 70 300 104T440 96L690 130L1290 150V200H-900Z', mix('#5a7f8c', '#a3c6c6', t), 'opacity=".75"') + R(-900, 150, 2190, 180, 'url(#sea)')
     + `<g fill="${mix('#2c5a6b', '#6d9ba6', t)}"><path d="M352 152V62h5V152zM330 62h56v4h-56zM336 66v24h2V66zM345 152l9-90 2 0 9 90h-3l-7-70-7 70z"/><path d="M6 152V96h26v56zM36 152v-42h20v42z"/><ellipse cx="19" cy="96" rx="13" ry="4"/><ellipse cx="46" cy="110" rx="10" ry="3"/></g>`
-    + (link ? lamps.slice(0, 5) : []).map((s, i) => bld(s, i, true)).join('') + R(-300, 163, 990, 40, mix('#1b4354', '#3f7484', t)) + lamps.slice(5, 10).map((s, i) => bld(s, i, false)).join('') + R(-300, 312, 990, 18, mix('#0a2430', '#1f4754', t))
+    + (link ? lamps.slice(0, 5) : []).map((s, i) => bld(s, i, true)).join('') + R(-900, 163, 2190, 40, mix('#1b4354', '#3f7484', t)) + lamps.slice(5, 10).map((s, i) => bld(s, i, false)).join('') + R(-900, 312, 2190, 18, mix('#0a2430', '#1f4754', t))
     + [40, 118, 195, 272, 350].map(x => R(x - 1, 190, 2, 12, '#0a2430') + C(x, 189, 3, LAMP)).join('') + '</svg>';
 }
 

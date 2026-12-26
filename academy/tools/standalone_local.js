@@ -13,6 +13,7 @@ const cr = { id: hex, sha: async t => mix(t), hash: async (p, s) => mix(s + '|' 
 const parse = t => { try { const d = JSON.parse(t); return Array.isArray(d?.users) && d.prog && d.runs && Array.isArray(d.scores) ? d : null; } catch { return null; } };
 const read = () => { try { return parse(localStorage.getItem(KEY)); } catch { return null; } };
 let db = read(), tm = 0, warned = false, stop = false;
+try { localStorage.setItem(KEY + '-t', '1'); localStorage.removeItem(KEY + '-t'); } catch { globalThis.KQA_NOSAVE = true; }
 const write = () => { tm = 0; if (stop) return; try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { if (!warned) { warned = true; console.warn('この開き方では、閉じると記録が消えます'); globalThis.KQA_NOSAVE = true; } } };
 const store = memStore(db || undefined, d => { db = d; if (!tm) tm = setTimeout(write, 120); }); db = store.data; addEventListener('pagehide', write); addEventListener('visibilitychange', () => { if (document.hidden) write(); });
 // 終わった記録は、公式の成績と最近の 60 件だけを残す（端末の保存できる量は約 5MB）

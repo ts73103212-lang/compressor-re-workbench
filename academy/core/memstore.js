@@ -1,4 +1,4 @@
-// 記憶だけの保存先（試験と、1 ファイル体験版で使う）。形は server/db.js と同じ
+// 記憶だけの保存先（試験と、個人版で使う）。形は server/db.js と同じ
 export function memStore(init, onChange = () => {}) {
   const d = Object.assign({ users: [], sess: {}, prog: {}, runs: {}, scores: [], guests: [] }, init || {}), cp = x => (x == null ? x : structuredClone(x));
   const w = f => (...a) => { const r = f(...a); onChange(d); return r; };
