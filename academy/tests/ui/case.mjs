@@ -1,7 +1,7 @@
 // 案件 1 本を、画面の操作だけで着手から講評まで通す。正しく調べて判定すれば 900 点以上になることも確かめる
-// 使い方: node tests/ui/case.mjs <案件id> [画像の出力先] [pc]
-import { boot, launch, phone, C, ok, sum } from './kit.mjs'; import { cond, answer, needs } from '../../core/sim.js'; import { bestPlay, shortPlay } from '../../core/bot.js';
-const [,, id = 'ins-rod', D, pc] = process.argv, c = C.cases.find(x => x.id === id), A = await boot(), b = await launch(), err = []; let k = 0;
+// 使い方: node tests/ui/case.mjs <案件id> [画像の出力先か -] [pc か -] [事情の指定 例 mark=none]
+import { boot, launch, phone, C, ok, sum } from './kit.mjs'; import { cond, answer, needs, worlds, start } from '../../core/sim.js'; import { bestPlay, shortPlay } from '../../core/bot.js';
+const [,, id = 'ins-rod', D, pc_, want] = process.argv, pc = pc_ === 'pc', c = C.cases.find(x => x.id === id), A = await boot(), b = await launch(), err = []; let k = 0;
 const x = await b.newContext(pc ? { viewport: { width: 1366, height: 820 } } : phone()), p = await x.newPage(); p.setDefaultTimeout(9000); p.on('pageerror', e => err.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/401/.test(m.text())) err.push(m.text().slice(0, 160)); });
 const w = (n = 90) => p.waitForTimeout(n), shot = async t => { if (D && D !== '-') { await w(330); await p.screenshot({ path: `${D}/${id}${pc ? '-pc' : ''}-${String(++k).padStart(2, '0')}-${t}.png` }); } };
 let run; const S = () => A.store.getRun(run).data.s ?? A.store.getRun(run).data;
@@ -24,7 +24,7 @@ async function step(a, evs) {
   else if (a.a === 'cross') { await tab('note'); const n = pc ? '.side ' : '.stage '; for (const e of [a.x, a.y]) await p.click(`${n}[data-a=sel][data-ev="${e}"]`); await p.click(`${n}[data-a=cross]`); await idle(); await w(250); await shot('照合'); await close(); }
 }
 try {
-  await p.goto(A.U); await p.click('[data-a=demo]'); await p.waitForSelector('.home'); await p.click('[data-a=open]'); await w(500); await p.goto(`${A.U}/#/site/${c.kind === 'aud' ? 'aud' : c.track}`); await p.waitForSelector('.cases'); await p.click(`.cases [data-id=${id}]`); await p.waitForSelector('.sheet'); await shot('着手前'); await p.click('.sheet [data-a=start]'); await p.waitForSelector('.sim .dock button'); run = p.url().split('/').at(-1); await shot('依頼');
+  await p.goto(A.U); await p.click('[data-a=demo]'); await p.waitForSelector('.home'); await p.click('[data-a=open]'); await w(500); await p.goto(`${A.U}/#/site/${c.kind === 'aud' ? 'aud' : c.track}`); await p.waitForSelector('.cases'); await p.click(`.cases [data-id=${id}]`); await p.waitForSelector('.sheet'); await shot('着手前'); await p.click('.sheet [data-a=start]'); await p.waitForSelector('.sim .dock button'); run = p.url().split('/').at(-1); await shot('依頼'); if (want) { const W = worlds(c).find(w => want.split(',').every(q => { const [k, v] = q.split('='); return w[k] === v; })), r = A.store.getRun(run); r.data.s = start(c, 'want', { world: W }); A.store.putRun(r); await p.reload(); await p.waitForSelector('.sim .dock button'); }
   const s0 = S(), wd = s0.w, full = bestPlay(c, wd), sh = shortPlay(c, wd, full.acts), L = sh.acts.filter(a => !['pin', 'unpin', 'reading', 'event'].includes(a.a)), need = new Set(sh.acts.filter(a => a.a === 'pin').map(a => a.ev)); let half = 0;
   for (const a of L) { await step(a, need); if (++half === Math.ceil(L.length / 2)) { const t = S().t; await p.reload(); await p.waitForSelector('.sim .dock button'); await events(); ok(S().t >= t, `途中で読み込み直しても続きから（残り時間もそのまま。${L.length} 手のうち ${half} 手目）`); } }
   const lost = [...need].filter(e => !S().ev.includes(e)); ok(!lost.length, `判定に要る事実を、すべて画面の操作で控えられた（${need.size} 件）${lost}`); await tab('note'); await shot('手帳');
