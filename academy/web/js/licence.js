@@ -38,7 +38,7 @@ const jpeg = c => new Uint8Array(Uint8Array.from(atob(c.toDataURL('image/jpeg', 
 const DL = globalThis.KQA_TRIAL ? Promise.resolve(globalThis.claude?.use?.('downloads')).catch(() => null) : null;   // アーティファクトの中では、専用の保存の口を使う
 async function save(x) {
   const f = `${x.title}-${x.level}-${x.name.replace(/[\\/:*?"<>|\s]/g, '')}${x.sample ? '-見本' : ''}.pdf`, b = pdf(jpeg(draw(x)), `${x.title}（${x.level}）${x.name}`);
-  if (DL) { const d = await Promise.race([DL, new Promise(r => setTimeout(() => r(null), 4000))]); if (!d) return toast('この開き方では、ファイルに保存できません。画面の認定証を、画像として長押しで保存してください'); try { await d.save({ filename: f, data: b }); toast('PDF を保存しました'); } catch { toast('保存は取りやめになりました'); } return; }
+  if (DL) { const d = await Promise.race([DL, new Promise(r => setTimeout(() => r(null), 9000))]); if (!d) return toast('この開き方では、ファイルに保存できません。画面の認定証を、画像として長押しで保存してください'); try { await d.save({ filename: f, data: b }); toast('PDF を保存しました'); } catch { toast('保存は取りやめになりました'); } return; }
   const u = URL.createObjectURL(b), a = document.createElement('a'); a.href = u; a.download = f; a.click(); setTimeout(() => URL.revokeObjectURL(u), 8000); toast('PDF を作りました');
 }
 const show = x => { const src = draw(x).toDataURL('image/jpeg', .82); sheet(html`<h2>${x.title}（${x.level}）</h2><img class="lic" src="${src}" alt="${x.title}。${x.name}、${x.level}、取得日 ${ymd(x.at)}、有効期限 ${ymd(x.until)}、番号 ${x.no}" width="${W}" height="${H}"><p class="sub">${x.note}</p><div class="row act"><button class="btn" data-a="close">閉じる</button><button class="btn main" data-a="pdf">PDF で保存</button></div>`, { label: x.title, cls: 'widesheet', onAct: { pdf: () => run(() => save(x)) } }); };
