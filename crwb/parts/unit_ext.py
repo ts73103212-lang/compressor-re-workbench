@@ -110,16 +110,16 @@ class OverhungUnit(Unit):
         z1 = max(q[2], s2[2]) + r(D, "20K") + 30
         P1 = _over(q, s2, z1, D)
         f.line("l_d1", "吐出配管", P1, D, "20K", "10K", st="d")
-        # --- 冷却器 → 逆止弁 → 安全弁 → 送出 ---
+        # --- 冷却器 → 安全弁 → 逆止弁 → 送出（逆止弁が閉じたまま固着しても、圧縮機の側を守れる並び） ---
         s1 = f.joint("c2", "冷却器 ガス出口", cp("S1")[0], Z, D, "10K")
         z2 = max(s1[2] + r(D, "10K") + 30, zt + V["panel"]["H"] + PIPE[D][0] / 2 + 160)
         xa = s1[0] - 1.5 * D - 60
         f.line("l_d2", "冷却器出口配管", [s1, (s1[0], s1[1], z2), (xa, s1[1], z2)], D, "10K", "20K", st="c")
-        e = f.joint("d3", "逆止弁 入口", (xa, s1[1], z2), mX, D, "20K")
-        e = f.valve("v_ck", "吐出逆止弁", e, mX, Z, D, "20K", "逆止弁")
-        e = f.joint("d4", "逆止弁 出口", e, mX, D, "20K")
+        e = f.joint("d3", "ティー 入口", (xa, s1[1], z2), mX, D, "20K")
         e = _psv(f, "psv", "安全弁 PSV-1", "te2b", "吐出ティー", e, mX, D, 80)
-        e = f.joint("d5", "ティー 出口", e, mX, D, "20K")
+        e = f.joint("d4", "逆止弁 入口", e, mX, D, "20K")
+        e = f.valve("v_ck", "吐出逆止弁", e, mX, Z, D, "20K", "逆止弁")
+        e = f.joint("d5", "逆止弁 出口", e, mX, D, "20K")
         f.line("l_out", "送出配管", [e, (e[0] - 420, e[1], z2)], D, "20K", "20K", st="c")
         _water(f, "cooler")
         # --- 計装・配線 ---
@@ -312,7 +312,7 @@ class VerticalUnit(Unit):
         y2 = min(q[1] - r(D, cl, 20), s1[1] - 3 * D - 10)
         f.line("l_s2", "2段吸込配管", [s1, (s1[0], s1[1], zp), (s1[0], y2, zp), (q[0], y2, zp), q], D, "10K", cl, st="c")
         te2 = f.thermo("te2", "温度計 TE-2（2段吸込）", (s1[0], s1[1], (s1[2] + zp) / 2), Y, mZ, D, ("l_s2",))
-        # --- 2 段吐出 → 後部冷却器 → 逆止弁 → 安全弁 → 送出 ---
+        # --- 2 段吐出 → 後部冷却器 → 安全弁 → 逆止弁 → 送出 ---
         D = c["dnd2"]
         q = f.joint("d4", "2段吐出容器 出口", top("bd2"), Y, D, cl)
         s2 = f.joint("c3", "後部冷却器 ガス入口", cp("cooler2", "S2"), Z, D, "10K")
@@ -322,11 +322,11 @@ class VerticalUnit(Unit):
         z2 = s1[2] + r(D, "10K") + 5                                    # 低い所を通し、支えを短くして振動を抑える
         xa = s1[0] - r(D, "20K") - 20
         f.line("l_d2b", "冷却器出口配管", [s1, (s1[0], s1[1], z2), (xa, s1[1], z2)], D, "10K", "20K", st="c")
-        e = f.joint("d5", "逆止弁 入口", (xa, s1[1], z2), mX, D, "20K")
-        e = f.valve("v_ck", "吐出逆止弁", e, mX, Z, D, "20K", "逆止弁")
-        e = f.joint("d6", "逆止弁 出口", e, mX, D, "20K")
+        e = f.joint("d5", "2段ティー 入口", (xa, s1[1], z2), mX, D, "20K")
         e = _psv(f, "psv2", "2段安全弁 PSV-2", "te2b", "2段吐出 ティー", e, mX, D, 40)
-        e = f.joint("d7", "2段ティー 出口", e, mX, D, "20K")
+        e = f.joint("d6", "逆止弁 入口", e, mX, D, "20K")
+        e = f.valve("v_ck", "吐出逆止弁", e, mX, Z, D, "20K", "逆止弁")
+        e = f.joint("d7", "逆止弁 出口", e, mX, D, "20K")
         xo = e[0] - 345
         f.line("l_out", "送出配管", [e, (xo, e[1], z2), (xo, max(b["W"] / 2 + 80, e[1] + r(D, "20K") + 5), z2)], D, "20K", "20K", st="c")
         sup("sp2", "送出配管サポート", "l_out", (e[0] - 160, e[1], z2), D)

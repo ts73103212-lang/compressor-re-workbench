@@ -248,11 +248,15 @@ class Plant:
             v["R"] = v["p"] * 1e6 / (G.props(gas, round(v["T"], 1), round(v["p"], 4))["rho"] * v["T"])
             v["Apsv"] = sum(math.pi / 4 * (.6 * bore(s.V[i]["dn"])) ** 2 for i in v["psv"])
             v["ps"] = (v["p"] - PA) * v["set"] + PA
-        for k in range(s.n):                                             # 同じ段の区間は、逆止弁か冷却器を通して 1 つの安全弁で守られる
-            g = s.vol[2 * k:2 * k + 2 if k < s.n - 1 else None]
+        for k in range(s.n):                                             # 同じ段の区間は、冷却器を通して 1 つの安全弁で守られる
+            g = s.vol[2 * k:2 * k + 2 if k < s.n - 1 else -1]
             a = [v for v in g if v["Apsv"]]
             for v in g:
-                v["prot"], v["lim"] = bool(a), min((x["ps"] for x in a), default=v["ps"])
+                v["prot"], v["via"], v["lim"] = bool(a), False, min((x["ps"] for x in a), default=v["ps"])
+        # 逆止弁は先へしか流さない。手前の安全弁は、逆止弁の先では圧縮機から来る圧力だけを抑える（via）。先の安全弁は、逆止弁が固着すると手前を守れないので数えない
+        b = s.vol[-1]
+        c = a + [b] * bool(b["Apsv"])
+        b["prot"], b["via"], b["lim"] = bool(c), bool(a) and not b["Apsv"], min((x["ps"] for x in c), default=b["ps"])
         s.LAd = [max(sum(x.LA for x in segs[:1]), 5.0) for segs, *_ in s.path]
         s.Vh = s.A["hdr"] * m0 * s.vol[-1]["R"] * s.vol[-1]["T"] / (s.pe0 * 1e6)
 
@@ -601,7 +605,8 @@ def _common(P, R, o, what):
         lim = (v["lim"] - PA) * 1.1 + PA
         if x > v["lim"] * 1.002:
             op = v["prot"]
-            R.add("ng" if x > lim or not op else "warn", f"{v['name']}の圧力", f"最高 {x:.3f} MPa まで上がり、安全弁の設定 {v['lim']:.3f} MPa を超えます" + ("。安全弁が吹いて、上限の 1.1 倍以内に収まります" if op and x <= lim else "。この区間に安全弁がありません" if not op else "。安全弁が吹いても上限の 1.1 倍を超えます"), "" if x <= lim and op else ("安全弁を付けてください" if not op else f"安全弁の口径を {math.sqrt(max((x - PA) / (lim - PA), 1.05)):.2f} 倍以上にするか、容積を増やしてください"), round(x, 4), round(lim, 4), "MPa")
+            far = not op and i >= 2 * P.n - 2 and P.vol[-1]["Apsv"]     # 安全弁が逆止弁の先にだけある
+            R.add("ng" if x > lim or not op else "warn", f"{v['name']}の圧力", f"最高 {x:.3f} MPa まで上がり、安全弁の設定 {v['lim']:.3f} MPa を超えます" + ("。安全弁が吹いて、上限の 1.1 倍以内に収まります" if op and x <= lim else "。安全弁が逆止弁の先にだけあります。逆止弁が閉じたまま固着すると、この区間を守れません" if far else "。この区間に安全弁がありません" if not op else "。安全弁が吹いても上限の 1.1 倍を超えます") + ("。逆止弁の手前の安全弁で抑えられるのは、圧縮機から来る圧力だけです。送出側から入る圧力は、使用側の安全弁で守ってください" if v["via"] else ""), "" if x <= lim and op else ("安全弁を逆止弁の手前へ移してください" if far else "安全弁を付けてください" if not op else f"安全弁の口径を {math.sqrt(max((x - PA) / (lim - PA), 1.05)):.2f} 倍以上にするか、容積を増やしてください"), round(x, 4), round(lim, 4), "MPa")
 
 
 def _surge(P, R, o, fix):
@@ -754,11 +759,11 @@ def t_slam(P):
                 need = x
                 break
         R.items[-1]["fix"] = (f"放風弁を約 {need:g} 秒以内に全開にできれば、サージを避けられます。" if need else "放風弁を速くするだけでは避けられません。") + "吐出弁を閉める時間を延ばすのも有効です"
-    cap = P.vol[-2]["Apsv"] + P.vol[-1]["Apsv"]
+    cap = sum(v["Apsv"] for v in P.vol[2 * P.n - 2:-1])                  # 逆止弁の先の安全弁は、固着すると使えないので数えない
     if P.kind != "turbo":
         v = P.vol[-2]
         mx = .8 * cap * ((v["ps"] - PA) * 1.1 + PA) * 1e6 * math.sqrt(P.k / (v["R"] * v["T"])) * (2 / (P.k + 1)) ** ((P.k + 1) / 2 / (P.k - 1))
-        R.add("ok" if mx > P.m0 else "ng", "安全弁の吹出し量", f"安全弁は全開で {mx:.3f} kg/s を逃がせます。圧縮機の流量は {P.m0:.3f} kg/s です（のど径を呼び径の 0.6 倍と仮定）", "" if mx > P.m0 else f"安全弁の口径を {math.sqrt(P.m0 / max(mx, 1e-9)):.2f} 倍以上にしてください", round(mx, 3), round(P.m0, 3), "kg/s")
+        R.add("ok" if mx > P.m0 else "ng", "安全弁の吹出し量", f"安全弁は全開で {mx:.3f} kg/s を逃がせます。圧縮機の流量は {P.m0:.3f} kg/s です（のど径を呼び径の 0.6 倍と仮定）", "" if mx > P.m0 else f"安全弁の口径を {math.sqrt(P.m0 / mx):.2f} 倍以上にしてください" if mx else "逆止弁の手前に安全弁を付けてください", round(mx, 3), round(P.m0, 3), "kg/s")
     # 弁を閉めた時の圧力波（Joukowsky）
     q = P.path[-1][0][-1]
     s = next((x for x in P.D if x["leg"] == "吐出" and x["iid"] in q.ids and x["L"] > 0), None)

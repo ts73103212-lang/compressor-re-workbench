@@ -271,19 +271,20 @@ def fit_recip(V, pl, lay=None):
     z3 = q[2] + r(co["dn1"], "10K", 30)
     f.line("l_s2", "2段吸込配管", [s2, (s2[0], s2[1], z3), (s2[0], q[1], z3), (q[0], q[1], z3), q], co["dn1"], st="c")
     te2 = f.thermo("te2", "温度計 TE-2（2段吸込）", (s2[0], s2[1] * .25 + q[1] * .75, z3), Z, X, co["dn1"], ("l_s2",))
-    # --- 2 段吐出 ---
+    # --- 2 段吐出: 安全弁 → 逆止弁 → 送出 ---
     p, _ = nz("2", -1)
     D = c2["dnd"]
     q = f.joint("d4", "2段吐出口", p, mZ, D, "20K")
     z4 = q[2] - r(D, "20K", 10)
     x2 = max(q[0] + r(D, "20K"), q[0] + c2["fo"] / 2 + 60)
     f.line("l_d2", "2段吐出配管 A", [q, (q[0], q[1], z4), (x2, q[1], z4)], D, "20K", "20K", st="d")
-    e = f.joint("d5", "逆止弁 入口", (x2, q[1], z4), X, D, "20K")
-    e = f.valve("v_ck", "吐出逆止弁", e, X, Z, D, "20K", "逆止弁")
-    e = f.joint("d6", "逆止弁 出口", e, X, D, "20K")
+    e = f.joint("d5", "2段ティー 入口", (x2, q[1], z4), X, D, "20K")
     e = _psv(f, "psv2", "2段安全弁 PSV-2", "te2b", "2段吐出 ティー", e, X, D, 25)
-    e = f.joint("d7", "2段ティー 出口", e, X, D, "20K")
+    e = f.joint("d6", "逆止弁 入口", e, X, D, "20K")
+    e = f.valve("v_ck", "吐出逆止弁", e, X, Z, D, "20K", "逆止弁")
+    e = f.joint("d7", "逆止弁 出口", e, X, D, "20K")
     xe = max(xr + 260, e[0] + 480)
+    xt = e[0] + 90                                                       # 導圧管の取出し口が、逆止弁の先のフランジに当たらない位置
     f.line("l_out", "送出配管", [e, (xe, e[1], z4)], D, "20K", "20K", st="d")
     f.gauge("pg3", "圧力計 PI-3（2段吐出）", (xe - 300, e[1], z4), Z, Y, D, _hyd(3.6), ("l_out",))
     yq = e[1]
@@ -304,7 +305,7 @@ def fit_recip(V, pl, lay=None):
     zc = zt + hs + 26
     xpn = pl["panel"][0][0] + pn["W"] / 2
     p, d, el, ed = f.pt("pt1", "圧力伝送器 PT-1（2段吐出）", (min(b["L"] / 2 - 110, xe - 300), yh - 140, zt), mX)
-    a = A((p[0] + 60, yq, z4 + PIPE[D][0] / 2))
+    a = A((max(p[0] + 60, xt), yq, z4 + PIPE[D][0] / 2))
     m = p + A(d, float) * 47
     f.tube("im1", "導圧管（PT-1）", [a, (a[0], a[1], p[2]), (p[0], a[1], p[2]), p] if abs(a[1] - p[1]) > 20 else [a, (a[0], a[1], p[2] - 60), (p[0], m[1], p[2] - 60), m, p], ("pt1", "l_out"))
     x0, x1 = xpn + 70, world(pl["cooler"], (0, 0, co["L"] / 2))[0] + 70
@@ -498,18 +499,18 @@ def fit_turbo(V, pl, lay=None):
     p2 = f.joint("s3", "2段吸込口", p2, mX, v2["dns"], "10K")
     zc_, xs = q[2] + r(co["dn1"], "10K", 40), p2[0] - r(co["dn1"], "10K", 60)
     f.line("l_s2", "2段吸込配管", [q, (q[0], q[1], zc_), (xs, q[1], zc_), (xs, p2[1], zc_), (xs, p2[1], p2[2]), p2], co["dn1"], st="c")
-    # --- 2 段吐出 ---
+    # --- 2 段吐出 → 安全弁 → 逆止弁 → 送出 ---
     _, q, _ = TurboUnit._dis(V, pl, "vol2")
     D2 = v2["dnd"]
     q = f.joint("d2", "2段吐出口", q, Z, D2, "20K")
     z2 = max(q[2] + r(D2, "20K"), z1) + 120
     y1 = q[1] - r(D2, "20K") - 40
     f.line("l_d2", "2段吐出配管 A", [q, (q[0], q[1], z2), (q[0], y1, z2)], D2, "20K", "20K", st="d")
-    e = f.joint("d3", "逆止弁 入口", (q[0], y1, z2), mY, D2, "20K")
-    e = f.valve("v_ck", "吐出逆止弁", e, mY, Z, D2, "20K", "逆止弁")
-    e = f.joint("d4", "逆止弁 出口", e, mY, D2, "20K")
+    e = f.joint("d3", "ティー 入口", (q[0], y1, z2), mY, D2, "20K")
     e = _psv(f, "psv", "安全弁 PSV-1", "te2b", "吐出ティー", e, mY, D2, 80)
-    e = f.joint("d5", "ティー 出口", e, mY, D2, "20K")
+    e = f.joint("d4", "逆止弁 入口", e, mY, D2, "20K")
+    e = f.valve("v_ck", "吐出逆止弁", e, mY, Z, D2, "20K", "逆止弁")
+    e = f.joint("d5", "逆止弁 出口", e, mY, D2, "20K")
     f.line("l_out", "送出配管", [e, (e[0], e[1] - 420, z2)], D2, "20K", "20K", st="d")
     # --- 冷却水 ---
     yo = max(b["W"] / 2 + 80, max(cp(k)[0][1] for k in ("T1", "T2")) + r(co["dn2"], "10K") + 5)
