@@ -39,14 +39,14 @@ export default {
       { ev: 'dwg-sp', k: 'いんろうの外径', v: 'φ175 0/−0.040（174.960〜175.000）' }, { ev: 'dwg-bo', k: '中心の穴', v: 'φ120 +0.035/0（120.000〜120.035）' }, { ev: 'dwg-bt', k: 'ボルト穴', v: '8 個 φ19 +0.5/0（19.00〜19.50）' }] },
     { id: 'proc', t: '受入検査の手順書 KQA-I-111', short: '手順書', cost: 3, look: 'form', head: '教育用の仮設定。実際の社内基準ではありません', rows: [
       { k: '測る所', v: 'いんろうの外径、中心の穴、ボルト穴。ほかの寸法は確認済み' }, { ev: 'proc-tool', k: '測定器', v: 'いんろうと中心の穴はマイクロメータ。ボルト穴はノギス' }, { ev: 'proc-face', k: '合わせ面', v: '爪が掛かるきずは不合格。拭いて消える汚れは問題なし' }, { ev: 'proc-ng', k: '不合格の品', v: '赤札を付け、良品と分けて置く。手直しは責任者が決める' }] },
-    { id: 'vrep', t: '帆波工作所の検査成績書', short: '成績書', cost: 3, look: 'form', head: '帆波工作所　品質係', rows: [
+    { id: 'vrep', t: '帆波工作所の検査成績書', short: '成績書', cost: 3, look: 'form', head: '作った側が測った結果　帆波工作所 品質係', rows: [
       { ev: 'v-dim', k: '寸法', v: '合格' }, { ev: 'v-val', k: '測った値', v: '（記入なし）' }, { k: '外観', v: '良' }] }
   ],
   tools: {
-    mic: { name: '外側マイクロメータ 150–175', read: 'digital', dp: 3, step: .001, unit: 'mm', cost: 5, note: '外径用。0.001 mm まで数字で出る', label: { id: 'K-031', due: '2027-03', state: 'ok' },
+    mic: { name: '外側マイクロメータ 150–175', read: 'digital', dp: 3, step: .001, unit: 'mm', cost: 5, note: '外径用。0.001 mm まで数字で出る。校正期限 2027-03', label: { id: 'K-031', due: '2027-03', state: 'ok' },
       check: { cost: 2, ev: 'mic-chk', t: '期限のラベルは有効。基準の棒を測っても、ずれはない。' } },
-    imic: { name: '内側マイクロメータ 100–125', read: 'digital', dp: 3, step: .001, unit: 'mm', cost: 5, note: '穴の内径用。0.001 mm まで数字で出る' },
-    cal: { name: 'ノギス 300', read: 'caliper', dp: 2, step: .05, unit: 'mm', cost: 4, note: '目盛は 0.05 mm 刻み。自分で読む' }
+    imic: { name: '内側マイクロメータ 100–125', read: 'digital', dp: 3, step: .001, unit: 'mm', cost: 5, note: '穴の内径用。0.001 mm まで数字で出る。校正期限 2027-05' },
+    cal: { name: 'ノギス 300', read: 'caliper', dp: 2, step: .05, unit: 'mm', cost: 4, note: '目盛は 0.05 mm 刻み。自分で読む。校正期限 2027-01' }
   },
   points: [
     { id: 'A', name: 'いんろう', what: '外径', at: [87.5, 0, 38], spec: '174.960〜175.000', ev: 'spg-A', tools: { mic: { v: 'spg' }, cal: { v: 'spg', weak: '許される幅は 0.040。0.05 刻みのノギスでは、中か外か決められない' } } },

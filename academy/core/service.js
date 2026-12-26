@@ -69,7 +69,7 @@ export function createService({ content: C, store, now = Date.now, id, hash, sha
   function simClose(u, r) {
     const c = C.C[r.data.s.c], s = r.data.s, res = result(c, s), p = load(u), t = T(p), b = allStars(C, p), was = open4(p); touch(p, t);
     const k = (p.cases[c.id] ??= { n: 0, best: 0 }); k.n++; k.first ??= res.total; k.last = res.total; k.grade = res.total >= k.best ? res.grade : k.grade; k.best = Math.max(k.best, res.total); k.at = t;
-    const ng = res.items.some(i => i.right && /不|隔離|保留|差し戻/.test(i.right)); k.outcome = res.items.some(i => i.kind === 'miss') ? 'missed' : ng ? 'caught' : 'none';
+    const ng = res.items.some(i => i.right && /不|隔離|保留|差し戻/.test(i.right)); k.outcome = res.items.some(i => i.fatal && i.id === c.judge.at(-1).id) ? 'missed' : ng ? 'caught' : 'none';
     for (const x of c.learn) p.since[x] ??= t;
     const lost = res.traps.map(x => { const again = !!p.fug[x.trap]; escape(p, x.trap, t, { k: 'case', id: c.id, s: x.s, label: `${c.title}：${x.label}`, said: x.said }); const q = C.T[x.trap]; return { id: q.id, name: q.name, real: q.real, tip: q.tip, g: q.g, again }; });
     for (const e of res.events) if (e.tactic && e.sc === 2) p.tactics[e.tactic] ??= t;

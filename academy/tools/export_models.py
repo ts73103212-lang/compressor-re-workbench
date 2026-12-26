@@ -75,6 +75,14 @@ def export_unit(ref="unit_vrecip", name="unit"):
     u = U.get_unit(ref)
     V, _ = U._solve(u, {}, {})
     pl, acc = u.place(V), {}
+    # 解析用の並びは「逆止弁 → 安全弁」。教材では、安全弁が圧縮機の側に来るように入れ替える（逆止弁が固着しても守れる位置）
+    gap, vx, tx, end = 4.5, pl["v_ck"][0][0], pl["te2b"][0][0], pl["g_d7"][0][0]
+    move = {k: vx - tx for k in ("te2b", "psv2", "g_psv2", "b_psv2")} | {"v_ck": (vx - V["te2b"]["L"] - gap) - vx}
+    mid = vx - V["te2b"]["L"]
+    move |= {k: mid - pl[k][0][0] for k in ("g_d6", "b_d6")}
+    assert abs((vx + move["v_ck"]) - (vx - (tx + gap)) - end) < 1, "入れ替えた後の長さが合わない"
+    for k, d in move.items():
+        pl[k] = ((pl[k][0][0] + d, *pl[k][0][1:]), *pl[k][1:])
     for i, t, nm, *_ in u.parts:
         if t not in KIND:
             continue                                                   # ガスケット・管束・ケーブルは外から見えないか細すぎる

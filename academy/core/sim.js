@@ -194,7 +194,7 @@ export function act(c, s, a) {
     case 'event': {
       const e = c.events.find(e => e.id === s.pend) || fail('答える相手がいません'), o = e.opts[a.o]; if (!o || !cond(s, o.when)) fail('選択肢を選んでください');
       s.fired[e.id] = a.o; s.pend = null; log(s, 'event', `${tx(s, o.t)}`); apply(s, o);
-      if (o.change) for (const [j, v] of Object.entries(o.change)) if (s.j[j]) { s.j[j].was ??= s.j[j].a; s.j[j].a = v; }
+      if (o.change) for (const [j, v] of Object.entries(o.change)) if (s.j[j] && s.j[j].a !== v) { s.j[j].was ??= s.j[j].a; s.j[j].a = v; }
       out = { re: tx(s, o.re), who: e.who, ev: o.ev, event: 1 }; heard(s, o.ev, out.re); if (o.ev && !s.ev.includes(o.ev)) s.ev.push(o.ev);
       if (s.ph === 'close') { trigger(c, s); if (!s.pend) { s.ph = 'done'; } } break;
     }
