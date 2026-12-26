@@ -222,7 +222,7 @@ export default {
         { when: FOOT, t: '初めの {{vh}} mm/s は、足が 0.25 mm 浮き、枠がねじれていたためです。薄い板で直すと {{vhs}} に下がりました。「台のせい」は、今回は本当でした。直して下がったことが証拠です。' },
         { t: '3 方向は {{vh}}、{{vv}}、{{va}} mm/s で、どれも 2.2 以下です。高く出るかもしれないと言われましたが、そうはなりませんでした。' }] },
     { id: 'end', komi: { ok: [{ when: BAD, t: '外れた事実があるから、不適合や。「現地で直す」に乗らんと、よう止めた。それでええ。' }, { when: HOLD, t: '悪い物はない、でも証明が足らん。そこを分けて、保留と言えた。次の一手も言えるやろ。' }, { t: '頼んで、測って、並べて、出荷可。先月の事故があっても、根拠で通した。胸張ってええで。' }], ng: [{ when: BAD, t: '要求を外れた事実が、手元にあったはずや。書類を足しても直らへん物は、不適合やで。' }, { when: HOLD, t: '途中で終わった試験があったやろ。良いとも悪いとも言えへん時は、保留にして条件を出すんや。' }, { t: '先月の事故に引っ張られたらあかん。確かめた事実で通すんも、検査員の仕事やで。' }] },
-      t: '出荷の処置', q: 'この 1 台を、今日どうするか', req: 'R6', w: 2, o: ['出荷可', '出荷保留（足りない証明を示す）', '不適合として処置（隔離し、責任者の判断へ）'], neg: [1, 2], s: 'qc', trap: 'waiver', also: ['ht-low', 'coast', 'vH', 'vV', 'v-gap', 'why-e', 'why-m', 'foot', 'bal-re', 'key-x', 'key-r', 'next', 'wet', 'fu-fin', 'fu-key', 'sp', 'v-old'],
+      t: '出荷の処置', q: 'この 1 台を、今日どうするか', req: 'R6', w: 2, o: ['出荷可', '出荷保留（足りない証明を示す）', '不適合として処置（隔離し、責任者の判断へ）'], neg: [1, 2], s: 'qc', trap: 'waiver', also: ['ir-40', 'ht-low', 'coast', 'vH', 'vV', 'v-gap', 'why-e', 'why-m', 'foot', 'bal-re', 'key-x', 'key-r', 'next', 'wet', 'fu-fin', 'fu-key', 'sp', 'v-old'],
       ans: [{ when: BAD, a: 2, half: [1], fatal: [0] }, { when: HOLD, a: 1, half: [2], fatal: [0] }, { a: 0 }],
       need: [{ when: BAD, sets: [{ when: AMP, e: ['np-x'] }, { when: AMP, e: ['np-d'] }, { when: EXT2, e: ['ex-x'] }, { when: LOW, e: ['ir-40'] }, { when: ROT, e: ['vH'] }, { when: ROT, e: ['v-gap'] }] }, { when: HOLD, sets: [['ht-x'], ['ht-last', 'q-heat'], ['mk-heat']] }, { sets: null }],
       why: [{ when: ROT, t: '振動が、上限の 2.2 mm/s を超えています。足は平らで、台のせいにもできません。要求を外れた事実があるので、「保留」ではなく「不適合」です。' },
