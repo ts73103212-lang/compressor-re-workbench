@@ -1,11 +1,11 @@
 // アプリの機能（ログイン・学習・辞書・試験・案件・順位）。保存先と時計は外から渡す。サーバーと個人版で共用
 import { rng } from './rng.js';
-import { weekKey, weekEnd, daysBetween, morning, DAY } from './time.js';
+import { weekKey, weekEnd, daysBetween, dayKey, morning, DAY } from './time.js';
 import { build, grade } from './quiz.js';
 import { start, act, view, result } from './sim.js';
 import { newProgress, stars, allStars, rankOf, nextRank, DEEDS, award, dueTraps, forecast, record, escape, quickSet, wordSet, wordsOk, gates, allowed, opened, goal, trackOf, TRACK, A_OK, touch, CERT_OK } from './progress.js';
 import { review } from './komi.js';
-import { licences, issue, CERT_DEF } from './cert.js';
+import { licences, issue, keep, CERT_DEF } from './cert.js';
 import { makeIndex, key } from './search.js';
 import { encode, decodeAll } from './code.js';
 import { DEMO_USERS } from './demo.js';
@@ -26,7 +26,7 @@ export function createService({ content: C, store, now = Date.now, id, hash, sha
   const empOf = e => String(e ?? '').normalize('NFKC').trim(), nameOf = n => String(n ?? '').normalize('NFKC').trim();
   const block = k => { const f = fails.get(k); if (f && f.n >= 8 && now() - f.at < 10 * 60e3) no('続けて間違えたため、10 分ほど待ってからもう一度お試しください', 429); };
   const miss = k => { const f = fails.get(k); fails.set(k, { n: f && now() - f.at < 10 * 60e3 ? f.n + 1 : 1, at: now() }); if (fails.size > 5000) fails.clear(); };
-  const load = u => { const n = newProgress(), p = store.getProgress(u.id) || {}; return { ...n, ...p, set: { ...n.set, ...p.set } }; }, isDemo = u => cfg.demo && DEMO_USERS.some(x => x[0] === u.emp), save = (u, p) => store.putProgress(u.id, p);
+  const load = u => { const n = newProgress(), p = store.getProgress(u.id) || {}; return { ...n, ...p, set: { ...n.set, ...p.set } }; }, isDemo = u => cfg.demo && DEMO_USERS.some(x => x[0] === u.emp), save = (u, p) => { if (p.days.at(-1) === dayKey(T(p))) keep(p, T(p)); store.putProgress(u.id, p); };
   const T = p => now() + (cfg.demo ? p.skew || 0 : 0);                    // 学習の時計。体験用の「日付を進める」はここだけに効く
 
   async function session(u) { const token = id(32); store.putSession(await sha(token), u.id, now() + cfg.sessionDays * DAY); return { token, user: { emp: u.emp, name: u.name } }; }
