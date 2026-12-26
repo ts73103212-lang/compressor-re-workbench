@@ -28,6 +28,12 @@ export function chime(ok) {
   if (ok) { tone(1318.5, 0, .32, 'sine', .16); tone(2637, 0, .14, 'sine', .03); tone(1046.5, .15, .6, 'sine', .16); tone(2093, .15, .22, 'sine', .03); } else { tone(174.6, 0, .17, 'triangle', .2); tone(164.8, .2, .34, 'triangle', .2); }
 }
 
+/** S 評価の短い音（BGM ではない） */
+export function fanfare(big) {
+  const c = wake(); if (!c) return; const t = c.currentTime + .05, N = big ? [[523.3, 0], [659.3, .13], [784, .26], [1046.5, .39], [784, .39], [1318.5, .72], [1046.5, .72], [784, .72]] : [[659.3, 0], [784, .12], [1046.5, .24]];
+  for (const [f, at] of N) { const o = c.createOscillator(), g = c.createGain(), len = at >= .7 ? 1.5 : .5; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0, t + at); g.gain.linearRampToValueAtTime(.12, t + at + .015); g.gain.exponentialRampToValueAtTime(.0008, t + at + len); o.connect(g).connect(c.destination); o.start(t + at); o.stop(t + at + len + .05); }
+}
+
 // ---- サーバーとの通信 ----
 export class ApiError extends Error { constructor(m, code) { super(m); this.code = code; } }
 let onAuth = () => {};
@@ -60,7 +66,7 @@ export function sheet(h, { onAct = {}, lock = false, cls = '', label = '詳し�
   return { el: s, close };
 }
 export function closeSheet() { sheetClose?.(); }
-export const ask = (t, yes, sub) => new Promise(ok => { sheet(html`<h2>${t}</h2>${sub && html`<p class="sub">${sub}</p>`}<div class="col"><button class="btn main" data-a="y">${yes}</button><button class="btn" data-a="n">やめる</button></div>`, { lock: true, label: t, onAct: { y: (d, b, e, c) => { c(); ok(true); }, n: (d, b, e, c) => { c(); ok(false); } } }); });
+export const ask = (t, yes, sub, noT = 'やめる') => new Promise(ok => { sheet(html`<h2>${t}</h2>${sub && html`<p class="sub">${sub}</p>`}<div class="col"><button class="btn main" data-a="y">${yes}</button><button class="btn" data-a="n">${noT}</button></div>`, { lock: true, label: t, onAct: { y: (d, b, e, c) => { c(); ok(true); }, n: (d, b, e, c) => { c(); ok(false); } } }); });
 
 export const date = ms => { const d = new Date(ms); return `${d.getMonth() + 1}月${d.getDate()}日`; };
 export const mmss = s => `${Math.floor(s / 60)}:${String(Math.max(0, Math.floor(s % 60))).padStart(2, '0')}`;

@@ -11,7 +11,7 @@ export async function share(m, _, ok) {
     <p>公式戦と公式試験は、同じ週なら全員が同じ問題・同じ条件です。成績コードを送り合うと、通信なしで順位が出せます。</p>
     <div class="grid2"><section class="col"><h2>1. 自分のコードを送る</h2>${d.code ? html`<ul class="tags">${d.list.map(x => html`<li class="badge">${x.lv}${KIND[x.kind]} ${x.score}</li>`)}</ul><textarea id="mine" class="code" readonly rows="3" aria-label="自分の成績コード">${d.code}</textarea><div class="row act"><button class="btn main" data-a="copy">コピーする</button>${navigator.share && !globalThis.KQA_TRIAL ? html`<button class="btn" data-a="send">${ic('share')}送る</button>` : ''}</div><p class="sub">入っているのは、苗字と点とかかった時間だけです。従業員番号や、間違えた問題は入りません。</p>` : html`<p class="sub">今週の公式戦か公式試験を 1 つ終えると、ここにコードが出ます。</p><div class="row act"><a class="btn" href="#/exams">試験場へ</a><a class="btn" href="#/site">現場へ</a></div>`}</section>
     <section class="col"><h2>2. もらったコードを入れる</h2><textarea id="got" class="code" rows="4" placeholder="KQA で始まる文字を貼り付け。何人分でも、会話ごと貼り付けても大丈夫です" aria-label="もらった成績コード"></textarea><button class="btn main" data-a="add">取り込む</button></section></div>
-    <section class="col" id="pp"></section>${guide(1, 'mina', '比べる相手がいない時は、順位の画面の「目安」と、先週までの自分が相手です。')}
+    <section class="col" id="pp"></section>${guide(1, 'bell', '比べる相手がいない時は、順位の画面の「目安」と、先週までの自分が相手です。')}
     <p class="sub">コードは、いたずら防止の簡単な検査だけです。賞や評価には使わないでください。</p></div>`);
   list();
   on(m, {

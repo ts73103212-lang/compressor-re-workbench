@@ -10,7 +10,7 @@ D = Path(__file__).resolve().parent.parent / "web/img"
 BOX = {"front": (66, 40, 170, 71), "turn": (102, 34, 194, 68)}
 
 (D / "plain").mkdir(exist_ok=True)
-for who in ("kai", "mina"):
+for who in ("bell",):
     for v, (x0, y0, x1, y1) in BOX.items():
         im = Image.open(D / f"{who}-{v}.webp").convert("RGBA")
         a = np.array(im)

@@ -1,4 +1,4 @@
-/* KOBELCO Quality ACADEMY。色: 夕暮れの工場の青緑を主に、灯（黄）は学びの進み、朱は検印だけに使う */
+/* KOBELCO QUALITY ACADEMY。色: 夕暮れの工場の青緑を主に、灯（黄）は学びの進み、朱は検印だけに使う */
 :root{color-scheme:light;--ink:#12303a;--sub:#4b6670;--teal:#0f6073;--teal2:#0a4857;--pale:#e8f1f1;--pale2:#d3e3e4;--line:#c9d8da;--shu:#c5341f;--shu2:#fdeeeb;--lamp:#ffcf70;--lamp2:#fff4db;--haz:#f4c21f;--bg:#fff;--nav:64px;--safe:env(safe-area-inset-bottom,0px);--r:10px}
 *,::before,::after{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html{height:100%;font-size:16px;-webkit-text-size-adjust:100%}html.big{font-size:18.5px}
@@ -102,3 +102,97 @@ body.busy .btn.main{opacity:.7}.load{display:grid;place-items:center;height:100%
 section>.tight{margin-top:8px}
 @media (min-width:900px){.sky{background:#0a2430}.sky .campus{height:calc(100% - 58px)}}
 .term h2{padding-top:.35em}
+
+/* 仕事の区分と評価 */
+.path{display:flex;align-items:stretch;background:var(--pale);border-radius:14px;padding:4px}
+.path button{flex:1;min-height:58px;border:0;border-radius:11px;background:none;padding:6px 4px;display:grid;align-content:center;gap:1px;color:var(--sub);text-align:center}
+.path button b{font-size:1.02rem;line-height:1.3}
+.path button small{font-size:.72rem;line-height:1.3;letter-spacing:-.02em;white-space:nowrap}
+.path button[aria-pressed=true]{background:var(--teal2);color:#fff}
+.path button.lock b::before{content:"";display:inline-block;width:9px;height:7px;margin-inline-end:5px;border-radius:1.5px;background:currentColor;box-shadow:0 -4px 0 -1.5px currentColor;vertical-align:.02em}
+.path>i{flex:none;align-self:center;width:8px;height:8px;border:solid var(--teal);border-width:2.4px 2.4px 0 0;transform:rotate(45deg);margin:0 3px}
+.cases{gap:10px}
+.case{display:flex;align-items:center;gap:12px;width:100%;min-height:86px;padding:10px 12px;background:#fff;border:1.5px solid var(--line);border-radius:14px;text-align:start;color:var(--ink)}
+.case:active{background:var(--pale)}
+.case>svg{flex:none;width:66px;height:58px}
+.case>span:not(.gr){flex:1;min-width:0}
+.case b{display:block;line-height:1.38}
+.case small{display:block;color:var(--sub);font-size:.84rem;line-height:1.4}
+.gr{flex:none;display:grid;place-items:center;width:42px;height:42px;border-radius:50%;font-weight:700;font-size:1.3rem;line-height:1;background:var(--pale2);color:var(--teal2)}
+.gr.S{background:#12303a;color:var(--lamp);box-shadow:0 0 0 3px var(--lamp)}
+.gr.A{background:var(--shu);color:#fff}
+.gr.B{background:var(--teal);color:#fff}
+.gr.C{background:#8a9a9f;color:#fff;background:#5f7076}
+.gr.D{background:#fff;color:#5f7076;box-shadow:inset 0 0 0 3px #5f7076}
+.gr.no{background:none;box-shadow:inset 0 0 0 2px var(--line);color:var(--sub);font-size:1rem}
+.grades{display:grid;gap:8px;margin-top:8px}
+.grades li{display:flex;gap:12px;align-items:center}
+.grades .gr{width:32px;height:32px;font-size:1rem}
+.needs{display:grid;gap:0}
+.needs li{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);min-height:44px}
+.needs li.ok{color:var(--sub)}
+.needs li.ok b{color:var(--teal)}
+.needs b{flex:none}
+.gateb .needs li{border-color:#ffffff33}
+.gateb .needs span{font-size:.92rem}
+.gateb .needs b{color:var(--lamp)}
+.gateb a{color:#fff}
+.gateb>div{flex:1}
+.lockb{border:1.5px dashed #a9bdc1;border-radius:14px;padding:14px;display:grid;gap:8px;background:#f7fafa}
+.sil{display:flex;flex-wrap:wrap;gap:8px 14px}
+.sil figure{margin:0;width:88px;text-align:center}
+.sil svg{width:60px;height:52px;filter:grayscale(1) brightness(.72);opacity:.42}
+.sil figcaption{font-size:.78rem;color:var(--sub);line-height:1.35}
+.goalb{border-style:dashed}
+.lvs.top .case{border-color:var(--lamp)}
+.lvs.top{padding-bottom:14px}
+.opengate ul{list-style:none;padding:0;margin:0}
+/* コミさんの講評 */
+.komi{background:var(--pale);border-radius:16px;padding:14px 16px;display:grid;grid-template-columns:auto 1fr;gap:12px 14px;align-items:center}
+.komi .stand{height:150px;margin-block:-4px -14px}
+.komi>div:not(.ls){min-width:0}
+.komi>div:first-child{grid-column:1/-1}
+.komi .who{font-size:.86rem;color:var(--sub)}
+.komi .big{font-size:1.16rem;font-weight:700;line-height:1.6}
+.komi.D,.komi.C{background:var(--shu2)}
+.komi.D .big{font-size:1.24rem;color:#8d1f10}
+.komi.S{background:linear-gradient(#fff1cd,#ffe3a1)}
+.komi .ls{grid-column:1/-1;background:#fff;border-radius:12px;padding:10px 14px}
+.komi .ls h3{font-size:.98rem}
+.komi .ls ul{display:grid;gap:7px;margin-top:6px;padding:0;list-style:none}
+.komi .ls li{padding-inline-start:26px;position:relative;line-height:1.6}
+.komi .ls li::before{content:"";position:absolute;left:2px;top:.42em}
+.komi .ok li::before{width:13px;height:13px;border:3px solid var(--shu);border-radius:50%}
+.komi .ng li::before{width:0;height:0;top:.38em;border:solid transparent;border-width:0 8px 14px;border-bottom-color:#5f7076}
+.komi .end{grid-column:1/-1;font-size:.95rem}
+.ksay{display:grid;grid-template-columns:60px 1fr;gap:10px;align-items:start}
+.ksay:not(:has(.gdp)){grid-template-columns:1fr}
+.ksay .bubble>b{color:var(--teal);font-size:.8rem}
+.ksay .bubble .fig{background:#fff;border-radius:8px}
+.memo{background:#fffbe9;border:1px solid #e4d6a6;border-inline-start:8px solid #8a6a3a;border-radius:4px 10px 10px 4px;padding:12px 14px;display:grid;gap:8px}
+.alone .stand{height:128px}
+/* 認定証 */
+.lic{width:100%;height:auto;border:1px solid var(--line);display:block}
+.widesheet .sheet{max-width:900px}
+/* S 評価の演出 */
+.sshow{position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:18px;background:#0a2430f2;overflow:hidden;opacity:0;transition:opacity .22s}
+.sshow.on{opacity:1}
+.sshow .rays{position:absolute;inset:-60%;background:repeating-conic-gradient(#ffcf7033 0 9deg,#0000 9deg 18deg);animation:rays 40s linear infinite}
+.sshow>i{position:absolute;top:-20px;width:9px;height:15px;border-radius:2px;animation:conf var(--d) linear infinite}
+.sshow .card{position:relative;max-width:440px;max-height:100%;overflow:auto;text-align:center;color:#fff;display:grid;gap:8px;justify-items:center}
+.sshow .s{font-size:6.4rem;font-weight:700;line-height:1;color:var(--lamp);text-shadow:0 4px 0 #8a5a10,0 0 44px #ffcf70aa;animation:pop .6s cubic-bezier(.2,1.7,.4,1) both}
+.sshow .stand{height:min(28vh,230px)}
+.sshow .cap{color:var(--lamp);font-weight:700}
+.sshow .line{font-size:1.14rem;line-height:1.75;font-weight:700}
+.sshow .btn{min-width:220px;margin-top:6px}
+.sshow.big{background:radial-gradient(circle at 50% 36%,#8a5a10,#3a2608 55%,#120b02)}
+.sshow.big .rays{background:repeating-conic-gradient(#ffe9b455 0 6deg,#0000 6deg 15deg)}
+.sshow.big .s{font-size:8.6rem}
+@keyframes rays{to{transform:rotate(1turn)}}
+@keyframes conf{to{transform:translateY(112vh) rotate(560deg)}}
+@keyframes pop{from{transform:scale(2.6);opacity:0}}
+@media(prefers-reduced-motion:reduce){.sshow .rays,.sshow .s{animation:none}}
+.gate .ttl h1{font-size:clamp(1.5rem,7vw,2.5rem)}
+@media(max-width:899px){.gate{grid-template-rows:minmax(248px,1fr) auto}.gate .ttl p{margin-top:2px}.gate .duo{bottom:22px}}
+.sshow.big .stand{height:min(24vh,200px)}
+@media(max-width:360px){.sky{flex:0 0 auto;height:246px;min-height:0}.path button b{font-size:.95rem}.path button.lock b::before{display:none}}

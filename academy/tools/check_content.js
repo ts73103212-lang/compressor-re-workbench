@@ -10,7 +10,7 @@ import { loadModel, raycast } from './model.js';
 
 const C = await loadContent(), bad = [], warn = [], only = process.argv[2];
 const err = (id, m) => bad.push(`${id}: ${m}`);
-const FIG = ['mic', 'caliper', 'dial', 'control', 'hist', 'weld', 'frame', 'bars', 'flow', 'table', 'ndt', 'cast', 'grain', 'ss', 'temp', 'label', 'model'], CAT = [...C.subjects.map(s => s.id), 'prod', 'safe'];
+const FIG = ['mic', 'caliper', 'dial', 'control', 'hist', 'weld', 'frame', 'bars', 'flow', 'table', 'ndt', 'cast', 'grain', 'ss', 'temp', 'label', 'model', 'pg', 'coat', 'vib', 'trend', 'tube', 'patch'], CAT = [...C.subjects.map(s => s.id), 'prod', 'safe'];
 const uniq = (n, a) => { const s = new Set(); for (const x of a) { if (s.has(x.id)) err(x.id, `${n}の id が重複`); s.add(x.id); } };
 uniq('科目', C.subjects); uniq('型', C.traps); uniq('学習', C.lessons); uniq('問題', C.questions); uniq('案件', C.cases); uniq('用語', C.terms);
 const text = (id, x, path = '') => { if (typeof x === 'string') { if (/<[a-z/]/i.test(x)) err(id, `HTML は使えない（${path}）`); if (/undefined|NaN/.test(x)) err(id, `文字の欠け（${path}）`); } else if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) text(id, v, `${path}.${k}`); };
@@ -53,7 +53,11 @@ if (!only) {
 }
 for (const c of only ? C.cases.filter(c => c.id === only) : []) {
   try {
-    index(c); text(c.id, c); if (![1, 2, 3, 4].includes(c.lv)) err(c.id, 'lv は 1〜4'); if (c.lv < 4 && !c.hints?.length) err(c.id, 'hints（先輩のひとこと）がない。最上級だけは要らない');
+    index(c); text(c.id, c); if (![1, 2, 3, 4].includes(c.lv)) err(c.id, 'lv は 1〜4'); if (c.lv < 4 && !c.hints?.length) err(c.id, 'hints（コミさんのひとこと）がない。最上級だけは要らない'); if (c.lv === 4 && c.hints?.length) err(c.id, '最上級に hints は付けない（コミさんはいない）');
+    if (c.kind === 'ins' && !['in', 'out'].includes(c.track)) err(c.id, "track は 'in'（受入）か 'out'（出張）"); if (c.kind === 'aud' && c.track) err(c.id, '監査に track は書かない'); if (!(c.track === 'in' ? [1, 2] : [2, 3, 4]).includes(c.lv)) err(c.id, `級が仕事の区分に合わない（${c.track || '監査'} の lv${c.lv}）`);
+    if (!c.risk?.length) err(c.id, 'risk（見落としやすいリスク）がない'); for (const r of c.risk || []) { if (!r.t || !r.tip) err(c.id, 'risk に t・tip が要る'); for (const e of [].concat(r.ev)) if (!index(c).src[e]) err(c.id, `risk の証拠 ${e} の出どころがない`); }
+    for (const j of c.judge) if (!j.komi?.ok || !j.komi?.ng) err(c.id, `判定 ${j.id} に komi（ok・ng）がない`);
+    if (/神戸製鋼|コベルコ|KOBELCO/i.test(JSON.stringify(c))) err(c.id, '実在の会社名が入っている'); if (/先輩/.test(JSON.stringify([c.brief, c.sub]))) err(c.id, '「先輩」は「コミさん」に直す');
     for (const x of c.learn) if (!C.S[x]) err(c.id, `科目 ${x} がない`);
     for (const j of c.judge) { if (!C.T[j.trap]) err(c.id, `判定 ${j.id} の trap ${j.trap} がない`); if (!C.S[j.s]) err(c.id, `判定 ${j.id} の科目がない`); if (j.req && !c.reqs[j.req]) err(c.id, `判定 ${j.id} の要求 ${j.req} がない`); }
     for (const e of c.events || []) { if (!c.cast[e.who]) err(c.id, `出来事 ${e.id} の人物がいない`); if (e.trap && !C.T[e.trap]) err(c.id, `出来事 ${e.id} の trap がない`); if (e.danger && !e.on) err(c.id, `出来事 ${e.id}: danger には on（起きる条件）が要る`); if (Math.max(...e.opts.map(o => o.sc ?? 1)) < 2) err(c.id, `出来事 ${e.id} に最善の選択肢（sc:2）がない`); }
@@ -73,6 +77,7 @@ for (const c of only ? C.cases.filter(c => c.id === only) : []) {
       for (const j of c.judge) { const z = needs(s, j); if (z && !z.some(e => e.every(x => s.ev.includes(x)))) miss.push(`${j.id}（${z.map(e => e.filter(x => !s.ev.includes(x)).join('+')).join(' か ')} が手に入らない）`); if (z) for (const e of z) { if (e.length > 3) err(c.id, `判定 ${j.id}: 1 組は 3 件まで`); for (const x of e) if (!index(c).src[x]) err(c.id, `判定 ${j.id}: 証拠 ${x} の出どころがない`); } }
       if (miss.length) { const m = miss.join('、'); if (!seen.has(m)) { seen.add(m); err(c.id, `${JSON.stringify(w)} で ${m}`); } continue; }
       const r = finish({ ...c, budget: 1e6 }, s); if (JSON.stringify(r).includes('？"') === false && r.total < 950) lows.push([r.total, JSON.stringify(w), JSON.stringify(r.parts)]);
+      if (!r.risk.length) err(c.id, `${JSON.stringify(w)} で成り立つ risk がない`); for (const q of r.risk) if (!q.got) err(c.id, `${JSON.stringify(w)} で risk「${q.t.slice(0, 20)}」の証拠が手に入らない`);
       if (/\{\{|undefined/.test(JSON.stringify(r))) err(c.id, `${JSON.stringify(w)} の講評に欠け`);
       if (prior === 'none' && pick.includes(w)) { const q = shortPlay(c, w, acts, {}); if (!q) err(c.id, `${JSON.stringify(w)} で短い手順が作れない`); else { T.push(q.t); if (!q.fit) err(c.id, `${JSON.stringify(w)} は最短でも ${q.t} 分かかり、持ち時間 ${c.budget} 分に入らない`); } }
     }

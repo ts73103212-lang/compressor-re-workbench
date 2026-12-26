@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { app } from './kit.js'; import { bestPlay, finish } from '../core/bot.js'; import { C } from './kit.js';
+import { app, casesOf, openAll } from './kit.js'; import { bestPlay, finish } from '../core/bot.js'; import { C } from './kit.js';
 
 test('100 人: 順位は上位 10 人の苗字と点だけ。11 位以下・従業員番号・他人の記録は、どの機能からも出ない', async () => {
   const A = app(), N = 100, K = '一二三四五六七八九十'; const name = i => `灘${K[Math.floor(i / 10)]}${K[i % 10]}`, emp = i => String(700000 + i * 37), us = [];
@@ -10,7 +10,7 @@ test('100 人: 順位は上位 10 人の苗字と点だけ。11 位以下・従�
   for (const i of [0, 37, 99, board[0], board[10], board[99]]) {
     const r = await us[i]('ranking', { kind: 'exam', lv: 1 }); assert.equal(r.top.length, 10); assert.deepEqual(r.top.map(x => x.name), top); for (const x of r.top) assert.deepEqual(Object.keys(x).filter(k => k !== 'me').sort(), ['name', 'score']); assert.equal(r.me.score, runs[i].score); assert.deepEqual(Object.keys(r.me), ['score']); assert.ok(!('total' in r) && !/count|人数/.test(JSON.stringify(r)));
     const mine = new Set([name(i)]), pub = new Set(top);
-    for (const [m, a] of [['home'], ['library'], ['subject', { id: 'qc' }], ['exams'], ['cases'], ['history'], ['me'], ['info'], ['ranking', { kind: 'exam', lv: 1 }], ['ranking', { kind: 'ins', lv: 2 }], ['ranking', { kind: 'aud', lv: 3, back: 1 }], ['examGet', { run: runs[i].run }]]) {
+    for (const [m, a] of [['home'], ['library'], ['subject', { id: 'qc' }], ['exams'], ['cases'], ['history'], ['me'], ['info'], ['licence'], ['ranking', { kind: 'exam', lv: 1 }], ['ranking', { kind: 'ins', lv: 2 }], ['ranking', { kind: 'aud', lv: 3, back: 1 }], ['examGet', { run: runs[i].run }]]) {
       const t = JSON.stringify(await us[i](m, a)); for (let j = 0; j < N; j++) { if (j === i) continue; assert.ok(!t.includes(emp(j)), `${m} に他人の従業員番号`); if (t.includes(name(j))) assert.ok(m === 'ranking' && pub.has(name(j)) && !mine.has(name(j)), `${m} に他人の名前`); }
     }
     await assert.rejects(us[i]('examGet', { run: runs[(i + 1) % N].run }), /見つかりません/);
@@ -26,5 +26,5 @@ test('続けて間違えると、しばらく入れない。ほかの人は入�
 test('名簿がある時は、番号と苗字の組が名簿と合う人だけ登録できる', async () => { const { svc } = app({ roster: new Map([['3004', '灘']]) }), R = (emp, name) => svc.call('register', { emp, name, pw: 'password-1', code: 'gate-0000' }, { ip: 'y' }); await assert.rejects(R('3004', '須磨'), /名簿/); assert.ok((await R('3004', '灘')).token); });
 test('ログインしていない・期限切れ・ログアウト後は、何も見られない', async () => { const { svc, join, clock } = app(), u = await join('3005', '灘'); for (const m of ['home', 'me', 'ranking', 'cases', 'history']) await assert.rejects(svc.call(m, {}, {}), /ログイン/); await assert.rejects(svc.call('constructor', {}, {}), /できない操作/); clock.t += 15 * 864e5; await assert.rejects(u('home'), /ログイン/); });
 test('検査・監査: 公式戦の事情でも、正しく調べて判定すれば高得点になる', async () => {
-  const { join, store } = app(), u = await join('3006', '灘'); for (const c of (await u('cases')).pairs.flatMap(p => p.cases).filter(c => c.official)) { const r = await u('simStart', { id: c.id, official: true }), s = store.getRun(r.run).data.s, d = C.C[c.id]; const best = finish(d, bestPlay(d, s.w).s); assert.ok(best.total >= 850, `${c.id}: ${best.total}`); }
+  const { join, store } = app(), u = await join('3006', '灘'); await u('home'); openAll(store, '3006'); for (const c of casesOf(await u('cases')).filter(c => c.official)) { const r = await u('simStart', { id: c.id, official: true }), s = store.getRun(r.run).data.s, d = C.C[c.id]; const best = finish(d, bestPlay(d, s.w).s); assert.ok(best.total >= 850, `${c.id}: ${best.total}`); }
 });

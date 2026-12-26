@@ -13,5 +13,9 @@ export function app(config = {}, at = Date.parse('2026-12-02T10:00:00+09:00')) {
   return { svc, store, clock, join };
 }
 export const DAY = 864e5;
+/** 現場の一覧に出ている案件（旧 pairs の代わり） */
+export const casesOf = r => r.tracks.flatMap(t => t.levels.flatMap(l => l.cases));
+/** 全部の現場を開いた状態にする（おためし用の印を直接つける） */
+export const openAll = (store, emp) => { const id = store.getUserByEmp(emp).id; store.putProgress(id, { ...(store.getProgress(id) || {}), all: 1 }); return id; };
 /** 正しい答え（番号の並びは出題ごとに変わる） */
 export const rightOf = (id, seed) => { const q = C.Q[id], g = grade(q, seed, -1); return build(q, seed).pub.type === 'choice' ? g.right[0] : g.right; };

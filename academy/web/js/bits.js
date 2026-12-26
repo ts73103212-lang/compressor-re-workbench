@@ -15,6 +15,9 @@ export const wanted = (t, when = '明日、別の問題で再挑戦できます�
 export const caught = t => html`<article class="wanted got"><p class="cap">前に見逃した異常を、見抜きました</p>${raw(glyph(t.g))}<h3>${t.real}</h3>${raw(stamp('発見', t.kept ? '図鑑入り' : `${t.lv} / 3`, today(), 'in'))}
   <div class="then"><b>${t.days} 日前のあなた</b><span>「${t.from?.label}」で${t.from?.said ? `「${t.from.said}」を選んで` : ''}見逃しました。</span></div>
   <p>話は違っても、異常の中身は同じでした。</p><p class="sub">${t.kept ? '3 回続けて見抜いたので、異常図鑑に登録しました。' : `あと ${3 - t.lv} 回見抜くと、異常図鑑に登録です。次は ${t.next} 日後に、別の問題で出ます。`}</p></article>`;
-export const gain = g => (!g || !(g.stars?.length || g.titles?.length || g.rank) ? '' : html`<section class="gain">${(g.stars || []).map(s => html`<div><p>${s.hall}に灯がともりました</p>${floors([0, 1, 2, 3, 4].map(i => i < s.to), true, s.to - s.from)}<p><b>${s.name} ★${s.to}</b></p></div>`)}${(g.titles || []).map(t => html`<div><p>称号を得ました</p><h2>${t.name}</h2><p>${t.d}</p></div>`)}${g.rank ? html`<div><p>昇格しました</p><h2>${g.rank}</h2></div>` : ''}</section>`);
+export const gain = g => (!g || !(g.stars?.length || g.titles?.length || g.rank || g.opens?.length) ? '' : html`${(g.opens || []).map(o => html`<section class="opengate"><p>${o.lv === 4 ? '奥の門が開きました' : '任される仕事が広がりました'}</p><h2>${o.name}</h2><ul>${o.cases.map(c => html`<li>${c.title}</li>`)}</ul><a class="btn" href="#/site/${o.track}">現場を見る</a></section>`)}${!(g.stars?.length || g.titles?.length || g.rank) ? '' : html`<section class="gain">${(g.stars || []).map(s => html`<div><p>${s.hall}に灯がともりました</p>${floors([0, 1, 2, 3, 4].map(i => i < s.to), true, s.to - s.from)}<p><b>${s.name} ★${s.to}</b></p></div>`)}${(g.titles || []).map(t => html`<div><p>称号を得ました</p><h2>${t.name}</h2><p>${t.d}</p></div>`)}${g.rank ? html`<div><p>昇格しました</p><h2>${g.rank}</h2></div>` : ''}</section>`}`);
 export const fore = f => (f ? html`<p class="fore">次の再挑戦は ${f.days === 1 ? '明日' : `${f.days} 日後`}${f.n > 1 ? `、${f.n} 件` : ''}</p>` : '');
 export const srcs = src, day = date;
+
+/** 評価の札 D・C・B・A・S */
+export const gradeB = g => (g ? html`<span class="gr ${g}" role="img" aria-label="評価 ${g}">${g}</span>` : html`<span class="gr no" role="img" aria-label="まだ">－</span>`);

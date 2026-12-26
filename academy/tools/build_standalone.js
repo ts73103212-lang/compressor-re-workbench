@@ -1,5 +1,5 @@
 // 個人版（通信なし）を作る: node tools/build_standalone.js [--code=入館パスワード] [--out=出力先のフォルダ]
-//   dist/KOBELCO-Quality-ACADEMY.html … 1 ファイル。PC のブラウザで開くだけで動く
+//   dist/KOBELCO-QUALITY-ACADEMY.html … 1 ファイル。PC のブラウザで開くだけで動く
 //   dist/app/ … スマホ用。https の置き場所に置き、一度開いてホーム画面に追加すると、以後は通信なしで動く
 //   --trial … 操作を確かめるためのテスト版だけを作る（dist/trial/index.html）。会社名と、番号・パスワードの欄を出さない
 // 画面・教材・3D・絵・採点のすべてを HTML の中に入れる。esbuild は npx で固定版を使い、アプリ本体の依存には加えない
@@ -36,7 +36,7 @@ try {
     mkdirSync(join(OUT, 'trial'), { recursive: true }); writeFileSync(join(OUT, 'trial/index.html'), t); console.log(`${join(OUT, 'trial/index.html')}  ${(t.length / 1048576).toFixed(1)} MB（テスト版）`);
   } else {
   mkdirSync(join(OUT, 'app'), { recursive: true }); const one = make(false), app = make(true), ver = createHash('sha1').update(app).digest('hex').slice(0, 10), mf = JSON.parse(rd('web/manifest.webmanifest'));
-  writeFileSync(join(OUT, 'KOBELCO-Quality-ACADEMY.html'), one); writeFileSync(join(OUT, 'app/index.html'), app);
+  writeFileSync(join(OUT, 'KOBELCO-QUALITY-ACADEMY.html'), one); writeFileSync(join(OUT, 'app/index.html'), app);
   writeFileSync(join(OUT, 'app/manifest.webmanifest'), JSON.stringify({ ...mf, id: './', start_url: './', scope: './', icons: mf.icons.map(i => ({ ...i, src: i.src.replace(/^\//, '') })) }, null, 1));
   const ics = [...new Set([...mf.icons.map(i => i.src.replace(/^\//, '')), 'icon-180.png', 'icon.svg'])]; for (const f of ics) copyFileSync(join(R, 'web', f), join(OUT, 'app', f));
   // 一度開けば、以後は通信なしで開く。新しい版が置かれていれば、裏で入れ替えて次に開いた時から使う
@@ -45,6 +45,6 @@ addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(F)).th
 addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('kqa-')&&x!==V).map(x=>caches.delete(x)))).then(()=>clients.claim())));
 addEventListener('fetch',e=>{if(e.request.method==='GET'&&new URL(e.request.url).origin===location.origin)e.respondWith(caches.match(e.request.mode==='navigate'?'./':e.request,{ignoreSearch:true}).then(r=>r||fetch(e.request)))});
 `);
-  console.log(`${join(OUT, 'KOBELCO-Quality-ACADEMY.html')}  ${(one.length / 1048576).toFixed(1)} MB\n${join(OUT, 'app')}/  スマホ用（https の置き場所が必要）\n入館パスワード: ${arg('code') ? '指定の物' : `${code}（仮。配る時は --code=… で決めてください）`}`);
+  console.log(`${join(OUT, 'KOBELCO-QUALITY-ACADEMY.html')}  ${(one.length / 1048576).toFixed(1)} MB\n${join(OUT, 'app')}/  スマホ用（https の置き場所が必要）\n入館パスワード: ${arg('code') ? '指定の物' : `${code}（仮。配る時は --code=… で決めてください）`}`);
   }
 } finally { rmSync(T, { recursive: true, force: true }); }

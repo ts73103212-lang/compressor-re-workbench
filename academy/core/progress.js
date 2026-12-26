@@ -2,7 +2,7 @@
 import { morning, daysBetween, dayKey } from './time.js';
 import { rng } from './rng.js';
 
-export const newProgress = () => ({ v: 1, lessons: {}, q: {}, since: {}, spaced: {}, fug: {}, dict: [], certs: {}, exams: {}, cases: {}, titles: {}, tactics: {}, conf: { hi: [0, 0], lo: [0, 0] }, days: [], set: { hand: 'r', size: 'm', snd: 1, guide: 2 }, cur: null, skew: 0 });
+export const newProgress = () => ({ v: 1, lessons: {}, q: {}, since: {}, spaced: {}, fug: {}, dict: [], certs: {}, exams: {}, cases: {}, titles: {}, tactics: {}, conf: { hi: [0, 0], lo: [0, 0] }, days: [], set: { hand: 'r', size: 'm', snd: 1, guide: 2 }, cur: null, skew: 0, lic: [] });
 
 // ---- ★（1 つ 1 つが建物の 1 階分の明かりになる） ----
 export const CERT_OK = .75, CASE_OK = 800, SPACED = 3, WORDS = 10, PASS = 650;
@@ -22,7 +22,7 @@ export const starCount = (C, p, sid) => stars(C, p, sid).filter(x => x.ok).lengt
 export const allStars = (C, p) => Object.fromEntries(C.subjects.map(s => [s.id, starCount(C, p, s.id)]));
 
 // ---- 称号 ----
-export const RANKS = [[0, '入校生'], [3, '見習い検査員'], [8, '検査員'], [16, '主任検査員'], [26, '上級検査員'], [38, '品質の案内人'], [50, '灯台守']];
+export const RANKS = [[0, '入校生'], [3, '見習い検査員'], [8, '検査員'], [18, '主任検査員'], [30, '上級検査員'], [45, '品質の案内人'], [60, '灯台守']];
 export const rankOf = n => RANKS.findLast(r => n >= r[0])[1];
 export const nextRank = n => RANKS.find(r => n < r[0]);
 export const DEEDS = [
@@ -38,14 +38,28 @@ export const DEEDS = [
   { id: 'dict', name: '調べる習慣', d: '辞書で 20 語を調べた', ok: p => (p.looked || 0) >= 20 },
   { id: 'know', name: '己を知る', d: '「確信あり」の 20 答で正解率 90% 以上', ok: p => p.conf.hi[0] >= 20 && p.conf.hi[1] / p.conf.hi[0] >= .9 },
   { id: 'shelf', name: '図鑑の達人', d: '5 種類の異常を、図鑑に登録した', ok: p => Object.values(p.fug).filter(f => f.st === 'kept').length >= 5 },
+  { id: 'trip', name: '出張デビュー', d: '受入検査で力をつけ、出張検査を任された', ok: (p, C) => !!gates(C, p).out[2]?.need.every(x => x.ok) },
+  { id: 'sqa', name: '監査デビュー', d: '監査の勉強を終え、サプライヤ監査を任された', ok: (p, C) => !!gates(C, p).aud[2]?.need.every(x => x.ok) },
+  { id: 'ahead', name: '一歩先の目', d: '見落としやすいリスクまで捉えて、S 評価を取った', ok: p => Object.values(p.cases).some(k => k.grade === 'S' && k.ahead) },
   { id: 'high', name: '上級の現場', d: '上級の案件を B 評価以上で終えた', ok: (p, C) => C.cases.some(c => c.lv === 3 && p.cases[c.id]?.best >= PASS) },
   { id: 'top', name: 'ユニットを見た人', d: '最上級の案件を B 評価以上で終えた', ok: (p, C) => C.cases.some(c => c.lv === 4 && p.cases[c.id]?.best >= PASS) }
 ];
-/** 隠しステージ（最上級）。上級の製品すべてで、検査か監査のどちらかを B 評価以上にすると現れる */
-export function hidden(C, p) {
-  const top = C.cases.some(c => c.lv === 4), pairs = [...new Set(C.cases.filter(c => c.lv === 3).map(c => c.pair))], have = pairs.filter(x => C.cases.some(c => c.lv === 3 && c.pair === x && p.cases[c.id]?.best >= PASS)).length;
-  return { top, have, need: pairs.length, open: top && have >= pairs.length };
+/** 担当できる仕事。受入検査（in）→ 出張検査（out）→ 監査（aud）。A 評価以上（800 点）で次が開く */
+export const TRACK = { in: '受入検査', out: '出張検査', aud: '監査' }, A_OK = 800, TRIP = 4, AUD_CERT = .75;
+export const trackOf = c => (c.kind === 'aud' ? 'aud' : c.track || 'in');
+const LVN = ['入門', '初級', '中級', '上級', '最上級'];
+export function gates(C, p) {
+  const isA = c => (p.cases[c.id]?.best || 0) >= A_OK, of = (t, l) => C.cases.filter(c => trackOf(c) === t && l.includes(c.lv)), cnt = (t, l, n) => { const x = of(t, l), have = x.filter(isA).length, need = n ?? x.length; return { t: n ? `${TRACK[t]}で A 評価以上を ${n} つ` : `${TRACK[t]}の${l.map(i => LVN[i]).join('・')}を、すべて A 評価以上`, have: Math.min(have, need), need, ok: have >= need && need > 0 }; };
+  const al = C.lessons.filter(l => l.s === 'audit'), ad = al.filter(l => p.lessons[l.id]?.done).length, ce = p.certs.audit?.best || 0, trip = cnt('in', [1, 2], TRIP);
+  const prep = [trip, { t: '監査の学習をすべて終える', have: ad, need: al.length, ok: ad >= al.length, go: 'subject/audit' }, { t: `監査の科目試験で ${AUD_CERT * 100}% 以上`, have: ce >= AUD_CERT ? 1 : 0, need: 1, ok: ce >= AUD_CERT, go: 'subject/audit' }];
+  const G = { in: { 1: [], 2: [] }, out: { 2: [trip], 3: [trip, cnt('out', [2])], 4: [trip, cnt('out', [2]), cnt('out', [3])] }, aud: { 2: prep, 3: [...prep, cnt('aud', [2])], 4: [...prep, cnt('aud', [2]), cnt('aud', [3])] } }, out = {};
+  for (const [t, l] of Object.entries(G)) { out[t] = {}; for (const [lv, need] of Object.entries(l)) if (of(t, [+lv]).length) out[t][lv] = { open: !!p.all || need.every(x => x.ok), need }; }
+  return out;
 }
+export const allowed = (C, p, c) => !!gates(C, p)[trackOf(c)][c.lv]?.open;
+export const opened = (C, p) => Object.entries(gates(C, p)).flatMap(([t, l]) => Object.entries(l).filter(x => x[1].open).map(x => `${t}-${x[0]}`));
+/** 次の目標（ホームに 1 行だけ出す） */
+export function goal(C, p) { const g = gates(C, p); for (const [t, lv] of [['out', 2], ['aud', 2], ['out', 3], ['aud', 3], ['out', 4], ['aud', 4]]) { const x = g[t][lv]; if (x && !x.open) return { t, lv, name: `${TRACK[t]}${lv > 2 ? `の${LVN[lv]}` : ''}`, need: x.need.filter(n => !n.ok) }; } return null; }
 export function award(C, p, now) { const got = []; for (const d of DEEDS) if (!p.titles[d.id] && d.ok(p, C)) { p.titles[d.id] = now; got.push({ name: d.name, d: d.d }); } return got; }
 
 // ---- 異常図鑑: 見逃した異常は、日を置いて別の問題で再挑戦になる ----

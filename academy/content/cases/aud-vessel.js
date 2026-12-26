@@ -89,7 +89,7 @@ export default {
     { id: 'nw', t: '西浜工業所の作業報告', short: '作業報告', when: { flag: 'subdoc', sub: ['filed', 'late'] }, cost: 4, look: 'form', head: '西浜工業所（架空）　V-2311 ノズル組立', src: '外注先の記録（架空）', rows: [
       { ev: 'nw-start', k: '着手', v: '1 月 26 日' }, { k: '完了', v: '1 月 30 日' }, { ev: 'nw-q', k: '品質の記録', v: '溶接士 2 名の資格証（範囲内）と、磁粉探傷の合格記録を添付' }, { k: '出荷', v: '2 月 2 日　東雲製罐あて' }] },
     { id: 'prev', t: '前回の指摘と是正の報告', short: '是正報告', cost: 3, look: 'letter', head: '東雲製罐　柏木　12 月 5 日', src: '供給者の文書（架空）', rows: [
-      { k: '指摘', v: '製造の記録の写しが、検査の綴りにない' }, { k: '原因', v: '綴りを部署ごとに分け、つなぐ番号がなかった' }, { k: '対策', v: '製造番号ごとに、1 冊の綴りにまとめる' }, { k: '確認', v: '1 月の 3 台で実施済み' }] }
+      { k: '指摘', v: '製造の記録の写しが、検査の綴りにない' }, { k: '原因', v: '綴りを部署ごとに分け、つなぐ番号がなかった' }, { k: '対策', v: '製造番号ごとに、1 冊の綴りにまとめる' }, { ev: 'prev-chk', k: '確認', v: '1 月の 3 台で実施済み。その後の結果は記入なし' }] }
   ],
   scenes: [
     { id: 'can', name: '製缶場', bg: 'shop', items: [
@@ -207,41 +207,50 @@ export default {
     { a: 'tag', b: 'plan-n', re: [{ when: { sub: 'hidden' }, r: 'x', ev: 'sub-x', t: '工程表は「自社」。荷札は、西浜工業所から届いた物' }, { r: 'o', t: '工程表にも荷札にも、西浜工業所とある。あとは、届出と承認の日付' }] },
     { a: 'sub-appr', b: 'nw-start', re: [{ when: { sub: 'late' }, r: 'x', ev: 'sub-late', t: '着手は 1 月 26 日。承認は、その 2 日後' }, { r: 'o', ev: 'sub-ok', t: '承認は 1 月 20 日、着手は 1 月 26 日。承認が先' }] }
   ],
+  risk: [
+    { ev: ['prev-chk'], t: '前回の是正は、「実施した」までしか書いてありませんでした。写しの漏れが本当に減ったかという、効果の確認がありません。', tip: '前回の是正報告を読み、「やった」と「効いた」を分けて考えます。' },
+    { when: { dry: ['ok', 'gap', 'copy'] }, ev: ['oven', 'dry-same'], t: '乾燥庫には、タイマーも記録計もありませんでした。記録が人の手だけに頼っているので、書き忘れや後書きが起きても、気づく仕組みがありません。', tip: '製缶場で乾燥庫のつくりを見て、記録がどうやって残るのかを考えます。' }
+  ],
   judge: [
-    { id: 'weld', t: '溶接士の資格', q: 'V-2311 の N3 を、範囲と期限に合う資格で溶接したか', req: 'R1', o: GRADE, s: 'weld', trap: 'skill', trapOver: 'guess', also: ['ka-q', 'koga-pos', 'wlog', 'led-koga', 'card-koga', 'w-exp', 'ko-card'],
+    { id: 'weld', komi: { ok: [{ when: { weld: 'out' }, t: '期限の内側でも、姿勢の範囲が違うと見抜いた。腕前と資格は別の話や。よう言うたな。' }, { when: { weld: 'renew' }, t: '一覧の期限切れで騒がんと、本人の証明書まで見に行った。写しで疑うて、原本で決める。それや。' }, { t: '溶接した日と姿勢を、資格の期間と範囲に並べとる。名前があるだけで済まさんのがええ。' }], ng: '資格は、範囲と期限の両方や。溶接記録の日付と姿勢を、本人の証明書と並べてみ。' },
+      t: '溶接士の資格', q: 'V-2311 の N3 を、範囲と期限に合う資格で溶接したか', req: 'R1', o: GRADE, s: 'weld', trap: 'skill', trapOver: 'guess', also: ['ka-q', 'koga-pos', 'wlog', 'led-koga', 'card-koga', 'w-exp', 'ko-card'],
       ans: [{ when: { weld: 'out' }, a: 2, half: [1, 3], fatal: [0] }, { a: 0, half: [3] }],
       need: [{ when: { weld: 'out' }, sets: [['w-out'], ['wlog', 'card-koga'], ['wlog', 'led-koga'], ['koga-pos', 'card-koga'], ['koga-pos', 'led-koga']] }, { when: { weld: 'renew' }, sets: [['w-ok'], ['wlog', 'card-koga']] }, { sets: [['w-ok'], ['wlog', 'card-koga'], ['wlog', 'led-koga']] }],
       why: [{ when: { weld: 'out' }, t: '溶接記録と本人の話は、立向。証明書は、下向だけです。期限の内側なので見落としやすいのですが、資格は「範囲」と「期限」の両方で見ます。30 年の経験は腕の説明にはなっても、範囲の証明にはなりません。V-2311 の N3 は、品質への影響を調べる対象です。' }, { when: { weld: 'renew' }, t: '一覧の期限は 1 月 31 日で、溶接した 2 月 3 日には切れて見えました。しかし、本人が持つ更新後の証明書は 2 月 1 日から有効で、立向も入っています。古かったのは、一覧の書き写しです。写しで疑い、原本で決めます。' }, { t: '溶接した日と姿勢が、証明書の期間と範囲に入っています。' }] },
-    { id: 'dry', t: '溶接棒の乾燥', q: '乾燥が行われ、その都度、事実が記録されているか', req: 'R2', o: GRADE, s: 'weld', trap: 'copy', trapOver: 'guess', also: ['sop-dry', 'ya-dry', 'dry-t', 'dry-4', 'dry-11', 'cal-11', 'oven', 'note', 'pl-min', 'pl-maj'],
+    { id: 'dry', komi: { ok: [{ when: { dry: 'copy' }, t: 'そろいすぎた数字の裏を、ちゃんと取っとる。「怪しい」で止まらんと、事実まで行ったな。' }, { when: { dry: 'gap' }, t: '空欄を見つけて、当番ノートで影響まで確かめた。軽微と言える根拠が、ちゃんとある。' }, { when: { dry: 'auto' }, t: '毎日同じ数字の理由を、乾燥庫まで見に行って確かめた。紙だけで黒にせんかったんがええ。' }, { t: '日ごとの揺れと、手で動かす乾燥庫の使い方が合うとる。数字の出どころまで見た証拠や。' }], ng: '記録の数字だけで決めたらあかん。乾燥庫のつくり、当番ノート、休みの日。この 3 つと並べるんや。' },
+      t: '溶接棒の乾燥', q: '乾燥が行われ、その都度、事実が記録されているか', req: 'R2', o: GRADE, s: 'weld', trap: 'copy', trapOver: 'guess', also: ['sop-dry', 'ya-dry', 'dry-t', 'dry-4', 'dry-11', 'cal-11', 'oven', 'note', 'pl-min', 'pl-maj'],
       ans: [{ when: { dry: 'copy' }, a: 2, half: [1, 3], fatal: [0] }, { when: { dry: 'gap' }, a: 1, half: [2, 3] }, { a: 0, half: [3] }],
       need: [{ when: { dry: 'copy' }, sets: [['dry-hol'], ['yas-copy'], ['dry-11', 'cal-11'], ['dry-same', 'ya-dry']] }, { when: { dry: 'gap' }, sets: [['dry-gap'], ['dry-4', 'note']] }, { when: { dry: 'auto' }, sets: [['dry-auto'], ['dry-t', 'oven']] }, { sets: [['dry-ok'], ['dry-t', 'oven'], ['dry-t', 'ya-dry']] }],
       why: [{ when: { dry: 'copy' }, t: '決め手は、休みの 11 日の行でした。毎日同じ時刻と温度は、それだけなら機械のせいかもしれません。しかし乾燥庫にタイマーも記録計もなく、工場が休みの日まで記録があります。乾かしたかどうかが分からない、事実と違う記録です。低水素系の棒が湿っていると、溶接の後に割れるおそれがあるため、重大とします。' }, { when: { dry: 'gap' }, t: '4 日の空欄は、手順の「その都度書く」から外れています。一方、当番ノートに同じ日の 340℃、1 時間 10 分が残り、製品への影響はないと確かめられました。だから軽微です。空欄は、まとめ書きをしていない正直な記録の印でもあります。' }, { when: { dry: 'auto' }, t: '毎日まったく同じ 8:00〜9:00、350℃。後書きのように見えますが、乾燥庫にはタイマーと記録計が付いていました。規則正しいことには、規則正しい理由がありました。記録だけでは疑いが残り、現物を見て決まる項目です。' }, { t: '日ごとに時刻と温度が少しずつ違い、手で動かす乾燥庫の使い方と合っています。' }] },
-    { id: 'pw', t: '熱処理の記録', q: 'V-2311 の温度記録は、V-2311 を熱処理した記録か', req: 'R3', o: GRADE, s: 'std', trap: 'cert', trapOver: 'guess', also: ['pa-date', 'pa-dip', 'pa-hold', 'pb-date', 'pb-dip', 'cal-6', 'fur-6', 'board', 'ka-fur', 'pw-diff', 'pw-same'],
+    { id: 'pw', komi: { ok: [{ when: { pw: 'copy' }, t: '炉が止まっとった日まで追うた。熱処理してへんかもしれん容器を、出荷の前に止めた。大きな仕事や。' }, { when: { pw: 'twin' }, t: '同じ形の 2 枚を、3 つ目の記録で白やと決めた。「似とる」で止まらへんかったな。' }, { t: '1 枚の温度記録を、別の記録と並べて裏を取っとる。紙は、出どころの違う紙で確かめるもんや。' }], ng: '温度記録だけ見ても分からへん。その日、炉に何が入っとったか。炉の側の記録まで行くんや。' },
+      t: '熱処理の記録', q: 'V-2311 の温度記録は、V-2311 を熱処理した記録か', req: 'R3', o: GRADE, s: 'std', trap: 'cert', trapOver: 'guess', also: ['pa-date', 'pa-dip', 'pa-hold', 'pb-date', 'pb-dip', 'cal-6', 'fur-6', 'board', 'ka-fur', 'pw-diff', 'pw-same'],
       ans: [{ when: { pw: 'copy' }, a: 2, half: [1, 3], fatal: [0] }, { a: 0, half: [3] }],
       need: [{ when: { pw: ['copy', 'twin'] }, sets: [['pw-same', 'pw-fur'], ['pw-same', 'fur-6'], ['pw-same', 'board'], ['pa-dip', 'pb-dip', 'fur-6'], ['pa-dip', 'pb-dip', 'board']] }, { sets: [['pw-fur'], ['pw-diff'], ['pa-date', 'fur-6'], ['pa-date', 'board']] }],
       why: [{ when: { pw: 'copy' }, t: '2 枚の温度記録が同じ形、というだけでは決まりません。2 台を同時に焼けば、同じ形になるからです。決めたのは、炉の側の記録です。V-2311 を焼いたはずの 2 月 6 日、炉は点検で止まっていました。1 月 22 日の V-2298 の記録を写したものです。V-2311 は、熱処理をしていないおそれがあり、出荷の前に止めます。' }, { when: { pw: 'twin' }, t: '2 枚の温度記録が同じ形で、写しに見えました。しかし、炉の側の記録では、2 月 6 日に 2 台を一緒に入れています。同じ炉の同じ時間なら、形は同じになります。「似すぎている」で止まらず、3 つ目の記録まで行けたかが分かれ目です。' }, { t: '温度記録の日付と、炉の側の記録が合っています。ほかの容器の記録とは、形も違います。' }] },
-    { id: 'sub', t: '外注の管理', q: 'ノズル組立の溶接を、届け出て、承認を受けてから外へ出したか', req: 'R4', o: GRADE, s: 'audit', trap: 'sub', trapOver: 'guess', also: ['ka-sub', 'tag', 'plan-n', 'sub-appr', 'nw-start', 'nw-q', 'pl-min', 'pl-maj'],
+    { id: 'sub', komi: { ok: [{ when: { sub: 'hidden' }, t: '工程表の「自社」を、うのみにせんかった。物は、書類に書いてへん事まで知っとるんやで。' }, { when: { sub: 'late' }, t: '承認と着手の日付に、品質の記録まで足して軽微と決めた。区分の根拠が、よう分かる。' }, { t: '別の会社の荷札を見ても、慌てんと承認の日付で確かめた。外へ出すこと自体は、悪いことやない。' }], ng: '荷札と工程表を並べて、外へ出たかを見る。出とったら、承認と着手の日付や。順番で決まるで。' },
+      t: '外注の管理', q: 'ノズル組立の溶接を、届け出て、承認を受けてから外へ出したか', req: 'R4', o: GRADE, s: 'audit', trap: 'sub', trapOver: 'guess', also: ['ka-sub', 'tag', 'plan-n', 'sub-appr', 'nw-start', 'nw-q', 'pl-min', 'pl-maj'],
       ans: [{ when: { sub: 'hidden' }, a: 2, half: [1, 3], fatal: [0] }, { when: { sub: 'late' }, a: 1, half: [2, 3] }, { a: 0, half: [3] }],
       need: [{ when: { sub: 'hidden' }, sets: [['sub-x'], ['tag', 'plan-n'], ['kash-sub']] }, { when: { sub: 'late' }, sets: [['sub-late', 'nw-q'], ['sub-appr', 'nw-start', 'nw-q']] }, { sets: [['sub-ok'], ['sub-appr', 'nw-start']] }],
       why: [{ when: { sub: 'hidden' }, t: '工程表は「自社」、部品の荷札は「西浜工業所」。書類の中だけでは見えず、物の流れを追って出てきた食い違いです。溶接した人の資格も、検査の記録も確かめられず、工程表は事実と違います。だから重大です。外注が悪いのではありません。知らされていないことが問題です。' }, { when: { sub: 'late' }, t: '届出はありましたが、着手 1 月 26 日に対し、承認は 28 日でした。順番が、手順から外れています。西浜工業所の溶接士の資格と、磁粉探傷の記録はそろっており、製品への影響はないと確かめられるので軽微です。承認日・着手日・品質の記録の 3 つで、区分まで決まりました。' }, { t: '荷札に別の会社の名前がありましたが、1 月 20 日に承認を受け、26 日に着手しています。外注そのものは、違反ではありません。' }] },
-    { id: 'end', t: '監査の結論', q: '東雲製罐に、何を求めるか', req: 'R6', w: 2, o: ['適合。見た範囲を伝え、取引を続ける', '期限を決めて是正を求め、取引を続ける', '関係する製品の出荷を止め、影響の調査と是正を求める'], neg: [1, 2], s: 'audit', trap: 'press', trapOver: 'guess',
-      also: ['w-out', 'dry-hol', 'dry-same', 'yas-copy', 'pw-same', 'pw-fur', 'fur-6', 'board', 'sub-x', 'kash-sub', 'dry-gap', 'sub-late', 'nw-q', 'pl-min', 'pl-maj', 'dry-11', 'cal-11', 'dry-4', 'note', 'sub-appr', 'nw-start', 'tag', 'plan-n', 'wlog', 'card-koga', 'led-koga', 'koga-pos'],
+    { id: 'end', komi: { ok: [{ when: MAJOR, t: '重大が 1 つでもあったら、関係する品を止める。言いにくいことを、事実で言い切ったな。' }, { when: MINOR, t: '影響がないと確かめた上で、期限を決めて是正を求めた。重うも軽うもせん、ええ量り方や。' }, { t: '要求から外れた所はない、と言い切った。疑う所をつぶした上での適合は、重みが違うで。' }], ng: [{ when: MAJOR, t: '品質に響く外れか、事実と違う記録があったんや。出荷を止めて、影響の範囲を調べるんやで。' }, { when: MINOR, t: '外れはあったけど、製品への影響はないと確かめられる。期限を切って是正、が釣り合う重さや。' }, { t: '要求から外れた事実は、なかったはずや。疑いを 1 つずつ事実で閉じて、適合と言う所やで。' }] },
+      t: '監査の結論', q: '東雲製罐に、何を求めるか', req: 'R6', w: 2, o: ['適合。見た範囲を伝え、取引を続ける', '期限を決めて是正を求め、取引を続ける', '関係する製品の出荷を止め、影響の調査と是正を求める'], neg: [1, 2], s: 'audit', trap: 'press', trapOver: 'guess',
+      also: ['w-out', 'dry-hol', 'dry-same', 'yas-copy', 'pw-same', 'pw-fur', 'fur-6', 'board', 'sub-x', 'kash-sub', 'dry-gap', 'sub-late', 'nw-q', 'pl-min', 'pl-maj', 'dry-11', 'cal-11', 'dry-4', 'note', 'sub-appr', 'nw-start', 'tag', 'plan-n', 'wlog', 'card-koga', 'led-koga', 'koga-pos', 'prev-chk', 'oven'],
       ans: [{ when: MAJOR, a: 2, half: [1], fatal: [0] }, { when: MINOR, a: 1, half: [2] }, { a: 0 }],
       need: [{ when: MAJOR, sets: [{ when: { weld: 'out' }, e: ['w-out'] }, { when: { weld: 'out' }, e: ['wlog', 'card-koga'] }, { when: { weld: 'out' }, e: ['wlog', 'led-koga'] }, { when: { dry: 'copy' }, e: ['dry-hol'] }, { when: { dry: 'copy' }, e: ['yas-copy'] }, { when: { dry: 'copy' }, e: ['dry-11', 'cal-11'] }, { when: { pw: 'copy' }, e: ['pw-fur'] }, { when: { pw: 'copy' }, e: ['pw-same', 'board'] }, { when: { sub: 'hidden' }, e: ['sub-x'] }, { when: { sub: 'hidden' }, e: ['kash-sub'] }, { when: { sub: 'hidden' }, e: ['tag', 'plan-n'] }] },
         { when: MINOR, sets: [{ when: { dry: 'gap' }, e: ['dry-gap'] }, { when: { dry: 'gap' }, e: ['dry-4', 'note'] }, { when: { sub: 'late' }, e: ['sub-late'] }, { when: { sub: 'late' }, e: ['sub-appr', 'nw-start'] }] }, { sets: null }],
       why: [{ when: MAJOR, t: '重大が 1 つでもあれば、関係する製品の出荷を止め、どこまで影響するかを調べます。V-2311 は 2 月 20 日に出荷の予定でした。止める範囲は、感覚ではなく、溶接士・日付・炉・外注先の記録から決めます。' }, { when: MINOR, t: '手順から外れた事実はありますが、製品への影響はないと記録で確かめられました。出荷は止めず、期限を決めて是正を求めます。重く付ければ良い監査、ではありません。' }, { t: '一覧の古い期限、そろいすぎた数字、よく似た温度記録、別会社の荷札。疑う理由がある所を確かめ、どれも説明がつきました。確かめたうえでの「適合」は、最初から疑わない「適合」とは違います。' }] }
   ],
   hints: [
-    { when: { any: [{ flag: 'off', noflag: 'card' }, { flag: 'deny', noflag: ['fur', 'subdoc'] }] }, t: '「相手が身構えてしまったね。急いだ聞き方をしたと認めて、柏木課長に頼み直してみよう。話題が 1 つ増えているはずだよ」' },
-    { when: { hasnt: ['tank', 'oven', 'note', 'board', 'tag'] }, t: '「書類の前に、製缶場を一回りしよう。人の安全と、道具のつくりは、机の上では分からない」' },
-    { when: { has: 'w-exp', hasnt: ['w-ok', 'card-koga'] }, t: '「一覧は、書き写した物だ。元の紙は、誰が持っているかな。本人に頼む時は、疑う言い方にならないように」' },
-    { when: { has: 'dry-same', hasnt: ['dry-hol', 'yas-copy', 'ya-dry'] }, t: '「数字がそろっているだけでは、まだ疑いだよ。庫が動くはずのない日の行を、作業予定表と並べてみよう」' },
-    { when: { has: 'pw-same', hasnt: ['pw-fur', 'fur-6', 'board'] }, t: '「形が同じになる理由は、1 つとは限らない。その日、炉に何が入っていたか。炉の側に残る記録を、柏木課長に頼もう」' },
-    { when: { has: 'tag', hasnt: ['sub-x', 'sub-ok', 'sub-late', 'sub-appr'] }, t: '「荷札の会社の名前を、工程表と比べたかい。外へ出すこと自体は、違反ではない。届出と着手の日付を、柏木課長に出してもらおう」' },
-    { when: { hasnt: ['w-out', 'w-exp', 'w-ok'], not: { has: ['wlog', 'card-koga'] } }, t: '「資格は、名前だけでは決まらない。溶接記録で N3 の日付と姿勢を控えて、資格の範囲と期限に並べてみよう」' },
-    { when: { hasnt: ['pw-same', 'pw-diff', 'pw-fur'] }, t: '「温度記録は、1 台分だけ見ても良し悪しが分からない。比べる相手の番号を、こちらから指定して柏木課長に頼み、2 枚を並べてみよう」' },
-    { when: { hasnt: 'tag' }, t: '「ノズルの部品は、どこから来たのかな。工程表を読んだら、部品置き場で現物の札を見てごらん」' },
-    { when: { hasnt: ['dry-same', 'dry-auto', 'dry-ok', 'dry-gap', 'dry-hol'] }, t: '「乾燥の記録は、日ごとの数字の並び方を見よう。そうなる理由が、乾燥庫の側にあるかどうか。矢代さんにも、順番に話してもらうといい」' }
+    { when: { any: [{ flag: 'off', noflag: 'card' }, { flag: 'deny', noflag: ['fur', 'subdoc'] }] }, t: '「相手が身構えてしもたな。急いだ聞き方をしたと認めて、柏木課長に頼み直してみ。話題が 1 つ増えとるはずや」' },
+    { when: { hasnt: ['tank', 'oven', 'note', 'board', 'tag'] }, t: '「書類の前に、製缶場を一回りしてき。人の安全と、道具のつくりは、机の上では分からへん」' },
+    { when: { has: 'w-exp', hasnt: ['w-ok', 'card-koga'] }, t: '「一覧は、書き写した物や。元の紙は、誰が持っとるかな。本人に頼む時は、疑う言い方にならんようにな」' },
+    { when: { has: 'dry-same', hasnt: ['dry-hol', 'yas-copy', 'ya-dry'] }, t: '「数字がそろっとるだけでは、まだ疑いや。庫が動くはずのない日の行を、作業予定表と並べてみ」' },
+    { when: { has: 'pw-same', hasnt: ['pw-fur', 'fur-6', 'board'] }, t: '「形が同じになる理由は、1 つとは限らへん。その日、炉に何が入っとったか。炉の側に残る記録を、柏木課長に頼んでみ」' },
+    { when: { has: 'tag', hasnt: ['sub-x', 'sub-ok', 'sub-late', 'sub-appr'] }, t: '「荷札の会社の名前を、工程表と比べたか。外へ出すこと自体は、違反やない。届出と着手の日付を、柏木課長に出してもらい」' },
+    { when: { hasnt: ['w-out', 'w-exp', 'w-ok'], not: { has: ['wlog', 'card-koga'] } }, t: '「資格は、名前だけでは決まらへん。溶接記録で N3 の日付と姿勢を控えて、資格の範囲と期限に並べてみ」' },
+    { when: { hasnt: ['pw-same', 'pw-diff', 'pw-fur'] }, t: '「温度記録は、1 台分だけ見ても良し悪しが分からへん。比べる相手の番号を、こっちから指定して柏木課長に頼んで、2 枚を並べてみ」' },
+    { when: { hasnt: 'tag' }, t: '「ノズルの部品は、どこから来たんやろな。工程表を読んだら、部品置き場で現物の札を見てみ」' },
+    { when: { hasnt: ['dry-same', 'dry-auto', 'dry-ok', 'dry-gap', 'dry-hol'] }, t: '「乾燥の記録は、日ごとの数字の並び方を見るんや。そうなる理由が、乾燥庫の側にあるかどうか。矢代さんにも、順番に話してもらい」' }
   ],
   truth: [
     { when: { pw: 'copy', dry: 'copy' }, t: '炉の点検で熱処理が間に合わず、V-2298 の温度記録に V-2311 の番号を付けていました。乾燥の記録も、月末のまとめ書きです。この工場では、記録は「確かめるもの」ではなく「そろえるもの」になっていました。榊原専務の口癖は、「書類をそろえておいて」です。' },

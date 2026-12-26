@@ -1,7 +1,7 @@
 // 検査・監査の案件を動かすエンジン。案件の書き方は docs/教材追加ガイド.md
 import { rng } from './rng.js';
 
-// 級ごとの助け。hint=先輩に聞く時の分（-1 は同行なし）、max=聞ける回数、tags=目盛の読み違いをその場で直す
+// 級ごとの助け。hint=コミさんに聞く時の分（-1 は同行なし）、max=聞ける回数、tags=目盛の読み違いをその場で直す
 const LV = [, { hint: 0, tags: true }, { hint: 5, tags: false }, { hint: 5, max: 3, tags: false }, { hint: -1, tags: false }];
 const arr = x => (x == null ? [] : Array.isArray(x) ? x : [x]);
 const NEG = /不合格|不適合|取り下げない|止める|出荷しない/;
@@ -145,7 +145,7 @@ export function act(c, s, a) {
       s.t += t.cost ?? 5;
       const ev = (Array.isArray(p.ev) ? first(s, p.ev).ev : p.ev) + (u.weak || bias ? '~' : '');
       const m = { pt: p.id, tool: a.tool, tn: t.name, unit: t.unit || 'mm', v: shown, r: shown, ev, weak: u.weak || (bias ? '測定器の点検をせずに測った' : undefined), bias: !!bias };
-      if (t.read && t.read !== 'digital') { s.m.push({ ...m, r: null }); out = { read: { k: t.read, v: Number(shown), unit: m.unit, dp, name: t.name, pt: p.name } }; }
+      if (t.read && t.read !== 'digital') { s.m.push({ ...m, r: null }); out = { read: { k: t.read, v: Number(shown), unit: m.unit, dp, name: t.name, pt: p.name, fig: t.fig } }; }
       else { s.m.push(m); see(s, ev); out = { value: `${shown} ${m.unit}`, pt: p.name, tool: t.name, ev }; }
       log(s, 'meas', `${p.name}を${t.name}で測った`); break;
     }
@@ -188,7 +188,7 @@ export function act(c, s, a) {
       out = r ? { r: r.r, t: tx(s, r.t), ev: r.ev } : { r: '-', t: 'この 2 つからは、一致とも食い違いとも言えません。' }; break;
     }
     case 'hint': {
-      work(); const L = LVof(c); if (L.hint < 0) fail('最上級の現場では、先輩は同行していません'); if (L.max && s.hints >= L.max) fail(`先輩に聞けるのは ${L.max} 回までです`);
+      work(); const L = LVof(c); if (L.hint < 0) fail('最上級の現場に、コミさんはいません'); if (L.max && s.hints >= L.max) fail(`コミさんに聞けるのは ${L.max} 回までです`);
       s.hints++; s.t += L.hint; const h = first(s, c.hints || []); out = { t: h ? tx(s, h.t) : '必要な事実はそろっています。判定に進みましょう。' }; break;
     }
     case 'event': {
@@ -233,7 +233,7 @@ export function view(c, s) {
     docs: (c.docs || []).filter(d => cond(s, d.when)).map(d => ({ id: d.id, t: d.t, cost: d.cost ?? 3, open: !!s.docs[d.id], ...(s.docs[d.id] ? { look: d.look, fig: d.fig && fillFig(s, d.fig), head: tx(s, d.head), foot: tx(s, d.foot), src: d.src || '仮', rows: d.rows.filter(r => cond(s, r.when)).map(row) } : {}) })),
     tools: Object.entries(c.tools || {}).map(([id, t]) => ({ id, name: t.name, read: t.read, cost: t.cost ?? 5, note: t.note, check: !!t.check, checked: s.tools[id] ? tx(s, t.check?.t) : undefined, ev: s.tools[id] ? t.check?.ev : undefined })),
     points: (c.points || []).filter(p => cond(s, p.when)).map(p => ({ id: p.id, name: p.name, what: p.what, at: p.at, spec: p.spec && tx(s, p.spec) })),
-    meas: s.m.filter(m => m.r !== null).map(m => ({ pt: m.pt, r: m.r, unit: m.unit, tn: m.tn, ev: m.ev, pin: pinned(m.ev) })), reading: s.m.at(-1)?.r === null ? { k: c.tools[s.m.at(-1).tool].read, v: Number(s.m.at(-1).v), unit: s.m.at(-1).unit, name: s.m.at(-1).tn, pt: c.points.find(p => p.id === s.m.at(-1).pt).name } : undefined,
+    meas: s.m.filter(m => m.r !== null).map(m => ({ pt: m.pt, r: m.r, unit: m.unit, tn: m.tn, ev: m.ev, pin: pinned(m.ev) })), reading: s.m.at(-1)?.r === null ? { k: c.tools[s.m.at(-1).tool].read, v: Number(s.m.at(-1).v), unit: s.m.at(-1).unit, name: s.m.at(-1).tn, pt: c.points.find(p => p.id === s.m.at(-1).pt).name, fig: c.tools[s.m.at(-1).tool].fig } : undefined,
     hasMarks: !!c.marks?.length, looked: !!s.sc.look, lookCost: c.lookCost ?? 5, marks: s.sc.look ? (c.marks || []).filter(m => cond(s, m.when)).map(m => ({ id: m.id, kind: m.kind, ray: m.ray, size: m.size, rot: m.rot, rake: m.rake, txt: m.txt, opts: m.opts, done: s.marks[m.id] && { g: s.marks[m.id].g, t: tx(s, m.t), ev: m.ev && m.ev + (s.marks[m.id].ok ? '' : '~') } })) : [],
     scenes: (c.scenes || []).filter(z => cond(s, z.when)).map(z => ({ id: z.id, name: z.name, bg: z.bg, items: z.items.filter(i => cond(s, i.when)).map(seenAt(z)) })),
     talk: (c.talk || []).filter(t => cond(s, t.when)).map(t => ({ id: t.id, who: t.who, t: tx(s, t.t), ask: t.ask.filter(q => cond(s, q.when)).map(q => ({ id: q.id, t: tx(s, q.t), how: L.tags ? q.how : undefined, cost: q.cost ?? 4, re: s.said?.[`${t.id}/${q.id}`] })) })).filter(t => t.ask.length),
@@ -246,15 +246,16 @@ export function view(c, s) {
 const fillFig = (s, f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, typeof v === 'string' ? tx(s, v) : v]));
 
 // ---- 採点と講評 ----
+export const GRADES = [[900, 'S'], [800, 'A'], [650, 'B'], [450, 'C'], [0, 'D']], gradeOf = n => GRADES.find(g => n >= g[0])[1];
 export function answer(s, j) { return first(s, j.ans); }
 export function needs(s, j) { const z = (j.need && first(s, j.need))?.sets?.filter(x => Array.isArray(x) || cond(s, x.when)).map(x => (Array.isArray(x) ? x : x.e)); return z?.length ? z : null; }
 export function result(c, s) {
   index(c);
   const items = [], traps = [], add = (trap, label, said, sj) => trap && traps.push({ trap, label, said, s: sj });
-  let gotJ = 0, maxJ = 0, gotE = 0, maxE = 0; const caps = [];
+  let gotJ = 0, maxJ = 0, gotE = 0, maxE = 0, fat = 0; const caps = [];
   for (const j of c.judge) {
     const w = j.w || 1, A = answer(s, j), me = s.j[j.id] || { a: null, e: [] }, ok = me.a === A.a, half = !ok && arr(A.half).includes(me.a), sets = needs(s, j);
-    maxJ += w; gotJ += ok ? w : half ? w / 2 : 0;
+    maxJ += w;
     const neg = i => (j.neg ? j.neg.includes(i) : NEG.test(j.o[i] || ''));
     let str = null, best = null;
     if (sets) {
@@ -263,11 +264,13 @@ export function result(c, s) {
       const extra = me.e.filter(e => !sets.flat().includes(e) && !arr(j.also).includes(e)).length;
       str = ok || half ? Math.max(0, rate[bi] - extra * .1) : 0; maxE += w; gotE += str * w;
     }
-    const fatal = arr(A.fatal).includes(me.a); if (fatal) caps.push(`「${j.t}」の見誤りは、現実なら大きな流出につながります`);
+    gotJ += (ok ? w : half ? w / 2 : 0) * (sets && !str ? .5 : 1);                       // 根拠のない正解は、偶然と見て半分だけ
+    const fatal = arr(A.fatal).includes(me.a); if (fatal) fat++, caps.push(`「${j.t}」の見誤りは、現実なら大きな流出につながります`);
     const over = !ok && !half && neg(me.a) && !neg(A.a);
     const gap = (best || []).filter(e => !me.e.includes(e)).map(e => ({ t: evText(c, s, e), where: whereOf(c, s, e), st: s.ev.includes(e) ? 'unused' : s.got[e] ? 'seen' : s.got[e + '~'] || s.ev.includes(e + '~') ? 'weak' : 'none' }));
     const it = { id: j.id, t: j.t, req: j.req && c.reqs[j.req] && { t: tx(s, c.reqs[j.req].t), src: c.reqs[j.req].src || '仮' }, me: j.o[me.a] ?? '未回答', was: me.was != null ? j.o[me.was] : undefined, right: j.o[A.a], ok, half, fatal, over, str, key: (best || []).map(e => evText(c, s, e)), used: me.e.map(e => ({ t: evText(c, s, e), ok: !sets || sets.flat().includes(e) || arr(j.also).includes(e), weak: e.endsWith('~') ? s.m.find(m => m.ev === e)?.weak || (s.m.some(m => m.ev === e && m.mis) ? '読み違えた値' : '見立てが違う') : undefined })), gap, why: tx(s, j.why) };
     it.kind = ok ? (str === null || str >= .99 ? 'good' : 'weak') : half ? 'half' : over ? 'over' : 'miss';
+    it.komi = tx(s, it.kind === 'good' ? j.komi?.ok : j.komi?.ng) || undefined;
     items.push(it);
     if (it.kind === 'miss' || it.kind === 'over' || (it.kind === 'weak' && str < .5)) add(over ? j.trapOver || 'guess' : j.trap, `${j.t}`, it.me, j.s);
   }
@@ -287,12 +290,18 @@ export function result(c, s) {
   const okPts = new Set(s.m.filter(m => !m.ev.endsWith('~')).map(m => m.pt));
   for (const m of s.m) { if (m.mis) { cut(10, `${c.points.find(p => p.id === m.pt).name}の目盛を読み違えた（${m.r} → 正しくは ${m.v}）`); add('symbol', '目盛の読み', m.r, 'meas'); } else if (m.ev.endsWith('~') && !okPts.has(m.pt)) { cut(15, `${c.points.find(p => p.id === m.pt).name}：${m.weak}`); add(m.bias ? 'calib' : 'gauge', '測定器の選び方', m.tn, 'meas'); } }
   for (const [id, m] of Object.entries(s.marks)) if (!m.ok) { const k = c.marks.find(x => x.id === id); cut(10, `外観の印を「${m.g}」と見立てたが、「${k.is}」だった`); add('flaw', '外観の見立て', m.g, 'ndt'); }
-  if (s.up) cut(20, '持ち時間を使い切った'); const idle = s.cross.filter(x => x.r === '-').length; if (idle > 2) cut(Math.min(20, (idle - 2) * 5), `関係のない照合が ${idle} 回あった`); if (s.hints && LVof(c).hint > 0) cut(Math.min(15, s.hints * 5), `先輩に ${s.hints} 回聞いた`);
+  if (s.up) cut(20, '持ち時間を使い切った'); const idle = s.cross.filter(x => x.r === '-').length; if (idle > 2) cut(Math.min(20, (idle - 2) * 5), `関係のない照合が ${idle} 回あった`); if (s.hints && LVof(c).hint > 0) cut(Math.min(15, s.hints * 5), `コミさんに ${s.hints} 回聞いた`);
   P = Math.max(0, P);
   const parts = { judge: Math.round(400 * gotJ / maxJ), proof: Math.round(300 * (maxE ? gotE / maxE : 1)), conduct: Math.round(200 * conduct), plan: P };
-  let total = parts.judge + parts.proof + parts.conduct + parts.plan; if (caps.length) total = Math.min(total, 590);
+  let total = parts.judge + parts.proof + parts.conduct + parts.plan;
+  // 評価の上限。何も控えずに出した判定は、当たっていても D。根拠が薄いほど上限が下がり、見落としやすいリスクを捉えていないと S にならない
+  const risk = (c.risk || []).filter(x => cond(s, x.when)).map(x => ({ t: tx(s, x.t), tip: tx(s, x.tip), got: arr(x.ev).some(e => s.ev.includes(e)) })), rate = maxE ? gotE / maxE : 1, lim = [];
+  if (!s.ev.length) lim.push([400, '事実を一つも控えずに判定しました']); if (caps.length) lim.push([440, caps[0]]);
+  if (s.ev.length && rate === 0) lim.push([440, '示した根拠が、どの判定も支えていませんでした']); else if (rate < .4) lim.push([640, '判定を支える根拠が、半分もありませんでした']); else if (rate < .7) lim.push([790, '判定を支える根拠が足りませんでした']);
+  if (risk.some(x => !x.got)) lim.push([899, '見落としやすいリスクまでは、捉えていませんでした']);
+  lim.sort((a, b) => a[0] - b[0]); const cap = lim.find(x => total > x[0]); if (cap) total = cap[0]; const why = !s.ev.length ? 'bare' : fat ? 'fatal' : caps.length ? 'danger' : undefined;
   // 手がかりが見える所にあったのに見つけなかった外観の印
   const unseen = (c.marks || []).filter(m => cond(s, m.when) && !s.marks[m.id] && !m.decoy).map(m => ({ t: tx(s, m.t), id: m.id, is: m.is, rake: !!m.rake, ray: m.ray, kind: m.kind, txt: m.txt, size: m.size }));
   const seenTrap = new Set(), uniq = traps.filter(t => !seenTrap.has(t.trap) && seenTrap.add(t.trap));
-  return { total, grade: total >= 900 ? 'S' : total >= 800 ? 'A' : total >= 650 ? 'B' : 'C', parts, caps: [...new Set(caps)], items, events: evs, bad, plan, unseen, traps: uniq, truth: tx(s, c.truth), mirror: tx(s, c.mirror), time: Math.min(s.t, c.budget), budget: c.budget, log: s.log, ok: items.every(i => i.ok), kind: c.kind, title: c.title, official: s.official, tactics: evs.filter(e => e.tactic).map(e => e.tactic) };
+  return { total, grade: gradeOf(total), cap: cap && { max: cap[0], t: cap[1] }, why, risk, lv: c.lv, parts, caps: [...new Set(caps)], items, events: evs, bad, plan, unseen, traps: uniq, truth: tx(s, c.truth), mirror: tx(s, c.mirror), time: Math.min(s.t, c.budget), budget: c.budget, log: s.log, ok: items.every(i => i.ok), kind: c.kind, title: c.title, official: s.official, tactics: evs.filter(e => e.tactic).map(e => e.tactic) };
 }

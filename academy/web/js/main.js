@@ -7,13 +7,14 @@ import * as K from './case.js';
 import * as D from './dict.js';
 import { share } from './share.js';
 import { setGuide, stand } from './guide.js';
+import { licence } from './licence.js';
 
 export const app = { user: null, info: null, set: {} };
 // テスト版（アーティファクト用）は、会社名と、番号・パスワードの欄を出さない
-const BRAND = globalThis.KQA_TRIAL ? ['品質アカデミー', 'テスト版'] : ['KOBELCO', 'Quality ACADEMY'];
+const BRAND = globalThis.KQA_TRIAL ? ['QUALITY ACADEMY', 'テスト版'] : ['KOBELCO', 'QUALITY ACADEMY'];
 const TABS = [['', 'ホーム', 'home'], ['library', '図書館', 'book'], ['site', '現場', 'site'], ['exams', '試験場', 'exam'], ['me', '自分', 'me']];
 const ROUTES = {
-  '': [S.home, 0], library: [S.library, 1], subject: [S.subject, 1], site: [S.site, 2], exams: [S.exams, 3], rank: [S.rank, 3], me: [S.me, 4], zukan: [S.zukan, 4], share: [share, 4], dict: [D.dict, 1], dictlist: [D.dictList, 1], words: [D.words, 1], record: [S.record, 4], settings: [S.settings, 4],
+  '': [S.home, 0], library: [S.library, 1], subject: [S.subject, 1], site: [S.site, 2], exams: [S.exams, 3], rank: [S.rank, 3], me: [S.me, 4], zukan: [S.zukan, 4], share: [share, 4], dict: [D.dict, 1], dictlist: [D.dictList, 1], words: [D.words, 1], record: [S.record, 4], settings: [S.settings, 4], licence: [licence, 4],
   word: [D.word], lesson: [L.lesson], quick: [L.quick], exam: [L.exam], case: [K.play]
 };
 export const go = h => { if (location.hash === '#/' + h) route(); else location.hash = '#/' + h; };
@@ -46,7 +47,7 @@ function nav(tab) {
 function gate(mode) {
   const main = $('#main'); $('nav.tabs')?.remove(); delete document.body.dataset.nav; let emp = '', name = ''; try { emp = localStorage.getItem('kqa-emp') || ''; name = localStorage.getItem('kqa-name') || ''; } catch { /* 保存できない端末 */ }
   mode ||= emp ? 'login' : 'login'; const reg = mode === 'reg', dark = (app.info?.subjects || []).map((s, i) => ({ ...s, n: 0, floors: [i % 4 === 1 ? 2 : 0, i % 3 === 0 ? 1 : 0, 0, 0, 0] }));
-  put(main, html`<div class="gate"><div class="pic">${raw(campus(dark, 3, 50, false))}<div class="ttl"><h1>${BRAND[0]}<br>${BRAND[1]}</h1><p>気づきを、根拠にする 3 分。</p></div><div class="duo">${stand(0, 'mina')}${stand(0, 'kai')}</div></div>
+  put(main, html`<div class="gate"><div class="pic">${raw(campus(dark, 3, 60, false))}<div class="ttl"><h1>${BRAND[0]}<br>${BRAND[1]}</h1><p>気づきを、根拠にする 3 分。</p></div><div class="duo">${stand(0, 'bell')}${stand(0, 'komi', 'smile')}</div></div>
     ${globalThis.KQA_TRIAL ? html`<form novalidate><p>操作を確かめるためのテスト版です。番号やパスワードは要りません。</p><p class="err" role="alert"></p><button type="button" class="btn main" data-a="demo">はじめる</button><p class="sub">人物・会社・製品・数値は、すべて架空です。${globalThis.KQA_NOSAVE ? 'この開き方では、閉じると記録が消えます。' : '記録は、このブラウザの中だけに残ります。'}</p></form>` : html`<form novalidate><div class="seg" role="group" aria-label="入り方"><button type="button" data-a="login" aria-pressed="${!reg}">ログイン</button><button type="button" data-a="reg" aria-pressed="${reg}">はじめて登録</button></div>
     <div class="two"><label><span>従業員番号</span><input name="emp" inputmode="numeric" autocomplete="username" maxlength="12" value="${emp}" placeholder="例 123456"></label><label><span>苗字</span><input name="name" autocomplete="family-name" maxlength="12" value="${name}" placeholder="例 灘"></label></div>
     ${reg ? html`<p class="regname"><span>登録名</span><b id="rn">—</b></p><label><span>入館パスワード <small>社内の案内にあります</small></span><input name="code" type="password" autocomplete="off"></label><label><span>自分のパスワード <small>8 文字以上で、新しく決める</small></span><input name="pw" type="password" autocomplete="new-password"></label>` : html`<label><span>パスワード</span><input name="pw" type="password" autocomplete="current-password"></label>`}

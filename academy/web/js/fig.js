@@ -1,5 +1,7 @@
 // 技術の図: 測定器の目盛、管理図、溶接の断面、製作図など。すべて SVG の文字列を返す
 import { esc } from './ui.js';
+import { DWG_S } from './fig-small.js';
+import { DWG_B } from './fig-big.js';
 const INK = '#12303a', SUB = '#5b7680', TEAL = '#0f6073', PALE = '#dbe9e9', SHU = '#cf3b2b', LAMP = '#ffcf70', STEEL = '#b9c7ca', DARK = '#7d9298';
 const svg = (w, h, b, alt, cls = '') => `<svg class="fig ${cls}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(alt)}" font-family="inherit">${b}</svg>`;
 const T = (x, y, t, o = {}) => `<text x="${x}" y="${y}" font-size="${o.s || 13}" fill="${o.f || INK}" text-anchor="${o.a || 'start'}" ${o.b ? 'font-weight="700"' : ''} ${o.r ? `transform="rotate(${o.r} ${x} ${y})"` : ''}>${esc(t)}</text>`;
@@ -124,5 +126,6 @@ function film(f) {
   const D = { lof: P('M120 80L176 78', 'none', '#0a0f11', 3), porosity: [[130, 82], [141, 77], [150, 84], [223, 80]].map(([x, y]) => C(x, y, 3.4, '#10181b')).join(''), crack: P('M176 66l5 12-6 9 7 10', 'none', '#0a0f11', 1.8), slag: P('M204 74l22-3 3 7-24 5z', '#1a2529') };
   return svg(360, 160, R(0, 0, 360, 160, '#222e32') + R(0, 58, 360, 44, '#8a999d') + P('M0 58q12 5 24 0t24 0 24 0 24 0 24 0 24 0 24 0 24 0 24 0 24 0 24 0 24 0 24 0 24 0 24 0V102q-12-5-24 0t-24 0-24 0-24 0-24 0-24 0-24 0-24 0-24 0-24 0-24 0-24 0-24 0-24 0-24 0Z', '#9dabae') + (D[f.d] || '') + T(14, 30, f.id || '', { f: '#e8f0f1', b: 1, s: 17 }) + T(346, 30, f.date || '', { f: '#e8f0f1', a: 'end' }) + [0, 1, 2, 3, 4].map(i => L(270 + i * 12, 112, 270 + i * 12, 146, '#aab7ba', 3 - i * .55)).join('') + T(14, 146, f.note || '', { f: '#b9c7ca', s: 12 }), `放射線フィルム ${f.id || ''}`, 'dwg');
 }
-const K = { mic, caliper, dial, control, hist, bars, flow, table, weld, ndt, cast, grain, ss, temp, label, frame, pwht, film, ...DWG };
+const K = { ...DWG_S, ...DWG_B, mic, caliper, dial, control, hist, bars, flow, table, weld, ndt, cast, grain, ss, temp, label, frame, pwht, film, ...DWG };
 export const fig = f => (f && K[f.k] ? K[f.k](f) : '');
+export { svg, T, L, R, P, C, arrow, dimH, box, INK, SUB, TEAL, PALE, SHU, STEEL, DARK };

@@ -44,11 +44,11 @@ export function replay(c, world, acts, opt) {
   while (s.pend) best(c, s);
   return s;
 }
-/** 要らない手を削って、判定に必要な最短に近い手順を求める */
+/** 要らない手を削って、S 評価（判定の根拠と、見落としやすいリスク）に必要な最短に近い手順を求める */
 export function shortPlay(c, world, acts, opt) {
-  const good = l => { const s = replay(c, world, l, opt); if (s.up) return null; const r = finish(c, s); return r.items.every(i => i.ok && (i.str === null || i.str >= .99)) && r.parts.plan >= 95 && !r.caps.length ? r : null; };
+  const good = l => { const s = replay(c, world, l, opt); if (s.up) return null; const r = finish(c, s); return r.items.every(i => i.ok && (i.str === null || i.str >= .99)) && r.parts.plan >= 95 && !r.caps.length && r.risk.every(q => q.got) ? r : null; };
   let l = acts.filter(a => a.a !== 'event');
-  const big = { ...c, budget: 1e6 }, ok0 = x => { const s = replay(big, world, x, opt), r = finish(big, s); return r.items.every(i => i.ok && (i.str === null || i.str >= .99)) && r.parts.plan >= 95 && !r.caps.length ? r : null; };
+  const big = { ...c, budget: 1e6 }, ok0 = x => { const s = replay(big, world, x, opt), r = finish(big, s); return r.items.every(i => i.ok && (i.str === null || i.str >= .99)) && r.parts.plan >= 95 && !r.caps.length && r.risk.every(q => q.got) ? r : null; };
   if (!ok0(l)) return null;
   for (let i = l.length - 1; i >= 0; i--) { const x = l.filter((_, k) => k !== i); if (ok0(x)) l = x; }
   const s = replay(big, world, l, opt); return { t: s.t, acts: l, fit: !!good(l) };

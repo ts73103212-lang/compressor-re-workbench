@@ -22,7 +22,7 @@ const { server } = createApp({ content, store, tls, dev: !!arg('dev'), trustProx
 server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `ポート ${port} は使用中です。--port で別の番号を指定してください` : e.message); process.exit(1); });
 server.listen(port, host, () => {
   const s = tls ? 'https' : 'http', ips = Object.values(networkInterfaces()).flat().filter(i => i.family === 'IPv4' && !i.internal).map(i => i.address);
-  console.log(`\nKOBELCO Quality ACADEMY${demo ? '（社内デモ）' : ''}\n  この PC        ${s}://localhost:${port}`);
+  console.log(`\nKOBELCO QUALITY ACADEMY${demo ? '（社内デモ）' : ''}\n  この PC        ${s}://localhost:${port}`);
   if (host === '0.0.0.0') for (const ip of ips) console.log(`  同じ Wi-Fi から ${s}://${ip}:${port}`);
   if (demo) console.log(`\n  テスト用ログイン: ${DEMO_USERS.map(u => u.join(' ')).join(' / ')}　パスワード ${DEMO_PW}\n  新規登録の入館パスワード: ${DEMO_CODE}`);
   else { console.log(`\n  入館パスワード: ${E.ACADEMY_ENTRY_CODE ? '（環境変数で設定済み）' : cf + ' を参照'}\n  社員名簿の照合: ${roster ? `あり（${roster.size} 名）` : 'なし。roster.csv（従業員番号,苗字）を置くと、名簿の人だけが登録できます'}`); if (!tls && host !== '127.0.0.1') console.log('  注意: 暗号化なし（http）です。本番では https で公開してください'); }

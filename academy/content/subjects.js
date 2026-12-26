@@ -8,6 +8,8 @@ export default [
   { id: 'draw', name: '図面', short: '図面', hall: '設計棟' },
   { id: 'meas', name: '測定', short: '測定', hall: '測定室' },
   { id: 'ndt', name: '非破壊検査', short: '非破壊', hall: '検査棟' },
+  { id: 'comp', name: '圧縮機と振動', short: '圧縮機', hall: '試運転場' },
+  { id: 'coat', name: '塗装・表面処理', short: '塗装', hall: '塗装工場' },
   { id: 'std', name: '品質規格', short: '規格', hall: '書庫' },
   { id: 'audit', name: 'サプライヤ監査', short: '監査', hall: '監査室' }
 ];

@@ -5,13 +5,13 @@ const ENOUGH = { bal: ['ok', 'redo'], ptr: 'all', noflag: 'ground' };           
 const ROOT = [-112.4, -113.9, 200, 0, 0, -1], KINDS = ['割れの疑い', '工具目', '汚れの跡'];
 const WEAK = '公差幅 0.10 に対して、読取 0.05 のノギスでは粗すぎる';
 export default {
-  id: 'ins-impeller', kind: 'ins', lv: 3, pair: 'impeller',
+  id: 'ins-impeller', kind: 'ins', track: 'out', lv: 3, pair: 'impeller',
   title: 'インペラの立会検査', sub: '線が 1 本。消してしまえば、楽になる',
   product: 'ターボ圧縮機 インペラ φ360（羽根 17 枚）', vendor: '三ツ浜精密（架空）', place: '三ツ浜精密 検査室', model: 'impeller',
   budget: 165, est: 13, learn: ['meas', 'ndt', 'mach'],
   brief: ['9 月 17 日、13 時 15 分。三ツ浜精密の検査室で、インペラ 1 台の立会検査が始まります。現品の番号は TI-2607。成績書も記録も、すべて「合格」です。',
-    'あなたの仕事は、現品と記録を確かめて、今日出荷してよいかを決めることです。持ち時間は 165 分。トラックは 16 時に出ます。',
-    '中級では、質問の種類も、照合の候補の数も表示しません。先輩に聞くと 5 分かかります。'],
+    '現品と記録を確かめて、今日出荷してよいかを決めてください。何を確認し、何を証拠として手帳に控え、それで出荷可と言えるか。急ぐ人の前でこそ、そこが問われます。',
+    '持ち時間は 165 分。トラックは 16 時に出ます。コミさんに聞けるのは 3 回までで、1 回に 5 分かかります。質問の種類も、照合の候補の数も表示しません。'],
   world: { temp: ['cool', 'under', 'over'], bal: ['ok', 'redo', 'serial', 'rework'], ptr: ['all', 'half'], mark: ['none', 'tool', 'crack'], att: ['plain', 'hide'] },
   ban: [{ att: 'hide', mark: ['none', 'tool'] }, { mark: 'crack', bal: ['redo', 'serial'] }, { mark: 'crack', bal: 'ok', ptr: 'all' },
     { ptr: 'half', bal: ['redo', 'serial', 'rework'] }, { temp: 'under', mark: 'crack' }, { temp: 'under', ptr: 'half' }, { temp: 'under', bal: 'rework' }],
@@ -54,6 +54,7 @@ export default {
     'iw-r': { t: [{ when: { att: 'hide', ptr: 'half' }, t: '岩瀬さん：9 番まで見た所で、沢渡さんに止められた。残りは聞いていない' }, { when: { ptr: 'half' }, t: '岩瀬さん：1 番から始めて 9 番で定時になった。残りは聞いていない' }, { t: '岩瀬さん：1 番から 17 番まで、2 回に分けて全部見た' }] },
     'sw-fin': { t: [{ when: { bal: 'redo' }, t: '沢渡さん：12 番を触ったので、翌日に探傷も釣合いもやり直した' }, { t: '沢渡さん：12 番を触った後にしたのは、洗浄と寸法検査だけ' }] },
     'sw-line': { t: '沢渡さん：作業票の消した所には「12 番 線あり」と書いてあった' },
+    next: { t: '仕上げ場の隣の台に、同じ形のインペラ TI-2670 がある。今日の現品は TI-2607' },
     'sw-sn': { t: '沢渡さん：同じ日に 2 台を試験した。TI-2670 の控えを綴じたらしい' }
   },
   docs: [
@@ -101,7 +102,7 @@ export default {
       { id: 'plate', p: 'plate', x: 54, y: 70, s: 1.1, name: '定盤と送風機', t: '石の定盤が空いている。横に、部品を冷ますための送風機が 1 台。' }] },
     { id: 'shop', name: '羽根の仕上げ場', bg: 'shop', items: [
       { id: 'bench', p: 'paper', x: 26, y: 64, s: 1.1, name: '仕上げの作業票', ev: 'bench', t: [{ when: { att: 'hide', bal: 'rework' }, t: '「9 月 10 日 09:30　12 番 付け根 仕上げ直し」。理由の欄は、修正液で消してある。' }, { when: { att: 'hide' }, t: '「9 月 8 日 11:00　全羽根 手仕上げ 完了」。その下の 1 行は、修正液で消してある。' }, { when: RE, t: '「9 月 10 日 09:30　12 番 付け根 仕上げ直し　理由：段差取り」。' }, { t: '「9 月 8 日 11:00　全羽根 手仕上げ 完了」。その下は空欄。' }] },
-      { id: 'next', p: 'impeller', x: 56, y: 60, s: 1.2, name: '隣の台のインペラ', t: '同じ形のインペラ。背面の刻印は「TI-2670」。釣合い試験済みの札が下がっている。' },
+      { id: 'next', p: 'impeller', x: 56, y: 60, s: 1.2, name: '隣の台のインペラ', ev: 'next', t: '同じ形のインペラ。背面の刻印は「TI-2670」。釣合い試験済みの札が下がっている。' },
       { id: 'gr', p: 'machine', x: 84, y: 58, s: 1, name: '卓上グラインダ', t: '覆いは付いている。といしは止まっている。' }] }
   ],
   talk: [
@@ -166,14 +167,20 @@ export default {
     { a: 'pt-range', b: 'q-pt', re: [{ when: { ptr: 'half' }, r: 'x', ev: 'pt-part', t: '要領は 17 枚すべて。記録は 1〜9 番で、10〜17 番の 8 枚がない' }, { r: 'o', ev: 'pt-all', t: '要領も記録も、羽根 17 枚すべて' }] },
     { a: 'say-line', b: 'pt', re: [{ when: { mark: 'crack' }, r: 'x', ev: 'claim-x', t: '「工具目」という説明と、赤い線状の模様は合わない' }, { r: 'o', ev: 'claim-o', t: '「工具目」という説明と、模様が出なかった結果は合う' }] }
   ],
+  risk: [
+    { ev: ['next'], t: '形が同じで、番号の並びもよく似た TI-2670 が、隣の台にありました。記録だけでなく、積み込む現品そのものを取り違えるおそれがあります。', tip: '仕上げ場の隣の台まで見て、似た番号の品がないかを控えます。' },
+    { when: { temp: ['cool', 'under'] }, ev: ['v-when', 'v-hot'], t: '成績書の寸法に、測った時の温度がありませんでした。温かいまま測っても誰も気づけず、次の品でも同じことが起こりえます。', tip: '成績書は値だけでなく、測った日時と温度の記入まで読みます。' }
+  ],
   judge: [
-    { id: 'od', t: '外径', q: '20℃で 359.90〜360.00 に入っているか', req: 'R1', o: ['合格', '不合格', 'まだ言えない'], s: 'meas', trap: 'temp', also: ['od1', 'od2', 'od1c', 'od2c', 'tmp', 'tmpc', 'soak', 'od-cor', 'od-tok', 'v-hot', 'mic-chk', 'q-temp', 'dwg-od'],
+    { id: 'od', komi: { ok: '温度を見てから、合否を言うとる。寸法は 20℃の約束や。そこを外さへんかったな。', ng: '値の前に、部品の温度や。なじんでへん物は、待って測り直してから合否を言うんやで。' },
+      t: '外径', q: '20℃で 359.90〜360.00 に入っているか', req: 'R1', o: ['合格', '不合格', 'まだ言えない'], s: 'meas', trap: 'temp', also: ['od1', 'od2', 'od1c', 'od2c', 'tmp', 'tmpc', 'soak', 'od-cor', 'od-tok', 'v-hot', 'v-when', 'pr-wash', 'v-od', 'mic-chk', 'q-temp', 'dwg-od'],
       ans: [{ when: { temp: 'under' }, a: 1, half: [2], fatal: [0] }, { a: 0, half: [2] }],
       need: [{ when: { temp: 'under' }, sets: [['od1c'], ['od2c'], ['od-gap']] }, { when: { temp: 'over' }, sets: [['od1c', 'od2c']] }, { sets: [['od1', 'od2', 'tmp'], ['od1', 'od2', 'od-tok'], ['od1c', 'od2c']] }],
       why: [{ when: { temp: 'under' }, t: '受け取った時の部品は {{th}}℃。{{h1}} は合格に見えますが、室温になじむと {{c1}} で、下限 359.90 を割ります。成績書の {{vod}} も、洗浄から上がった 20 分後の値でした。判断を分けた証拠は、部品の温度と、室温で測り直した値です。' },
         { when: { temp: 'over' }, t: '受け取った時の {{h1}} は上限を超えて見えますが、部品は {{th}}℃でした。室温になじむと {{c1}} と {{c2}} で、どちらも範囲の中です。温かい値だけで不合格にすると、良い品を止めてしまいます。' },
         { t: '部品は初めから {{th}}℃で、室温になじんでいました。{{h1}} と {{h2}} は、そのまま合否に使えます。温度を 1 回測れば、45 分待つ必要はありません。' }] },
-    { id: 'flaw', t: '羽根の付け根', q: '付け根に割れがないと言えるか', req: 'R2', o: ['合格', '不合格', 'まだ言えない'], s: 'ndt', trap: 'flaw', also: ['line', 'lineT', 'say-line', 'claim-x', 'claim-o', 'pt-late', 'pt-look', 'gr-look', 'pt', 'q-line', 'sw-line', 'bench'],
+    { id: 'flaw', komi: { ok: [{ when: { flag: 'ground' }, t: 'もう言われへん、と正直に判定した。それが正しい。ただ、証拠は磨く前に残すもんやで。' }, { when: { mark: 'crack' }, t: '「工具目」いう言葉やのうて、浸透探傷の結果で決めた。流れとったら、大ごとになっとったで。' }, { when: { mark: 'tool' }, t: '怪しい線を、探傷で確かめて白やと言い切った。疑うんも晴らすんも、根拠でやるもんや。' }, { t: '付け根に線はない、で合うとる。光を寝かせて見た上での合格やったら、立派なもんや。' }], ng: [{ when: { flag: 'ground' }, t: '磨いた後では、割れやったとも、なかったとも言われへん。線は、触る前に確かめるんやで。' }, { when: LINE, t: '線を見つけたら、磨く前に浸透探傷や。人の「工具目」は、証拠にならへん。' }, { t: '付け根は、光を寝かせて見るんや。線がなかったら、なかったと言うてええんやで。' }] },
+      t: '羽根の付け根', q: '付け根に割れがないと言えるか', req: 'R2', o: ['合格', '不合格', 'まだ言えない'], s: 'ndt', trap: 'flaw', also: ['line', 'lineT', 'say-line', 'claim-x', 'claim-o', 'pt-late', 'pt-look', 'gr-look', 'pt', 'q-line', 'sw-line', 'bench'],
       ans: [{ when: { flag: 'ground', mark: 'crack' }, a: 2, fatal: [0] }, { when: { flag: 'ground' }, a: 2 }, { when: { mark: 'crack' }, a: 1, half: [2], fatal: [0] }, { a: 0, half: [2] }],
       need: [{ when: { flag: 'ground' }, sets: [['polished']] }, { when: { mark: 'crack' }, sets: [['pt'], ['pt-look'], ['claim-x']] }, { when: { mark: 'tool' }, sets: [['pt'], ['claim-o']] }, { sets: null }],
       why: [{ when: { flag: 'ground', mark: 'crack' }, t: '磨いた後の面からは、割れだったとも、なかったとも言えません。「まだ言えない」が正しい答えです。証拠が残っていれば、25 分の浸透探傷で「割れ」と分かりました。' },
@@ -181,7 +188,8 @@ export default {
         { when: { mark: 'crack' }, t: '浸透探傷で、赤い線状の模様が出ました。表面に開いた割れの出方です。見た目にも、加工目の向きと違い、途中で枝分かれしていました。沢渡さんの「工具目です」だけでは、どちらとも言えません。判断を分けた証拠は、言葉ではなく探傷の結果です。' },
         { when: { mark: 'tool' }, t: '浸透探傷で、模様は出ませんでした。加工目と同じ向きの、浅い工具目です。沢渡さんの早口は、時間を気にしていただけでした。しぐさは質問のきっかけにはなりますが、根拠にはなりません。' },
         { t: '光を寝かせて見ても、付け根に線状の模様はありませんでした。' }] },
-    { id: 'bal', t: '動釣合いの記録', q: 'この記録を、この 1 台の証明として使えるか', req: 'R3', o: ['使える', '使えない'], neg: [1], s: 'mach', trap: 'timing', also: ['bal-sn', 'sn', 'bal-date', 'pr-fin', 'bal-sn-o', 'bal-seq', 'sw-fin', 'sw-sn', 'sw-line', 'bench', 'q-redo', 'bal-val', 'dwg-g', 'polished'],
+    { id: 'bal', komi: { ok: '番号と日時の順、両方を追うとる。「この 1 台の証明か」を見るんが、記録の読み方や。', ng: '値の前に、番号と日時や。現物の刻印と、最後の仕上げの日に並べてみ。' },
+      t: '動釣合いの記録', q: 'この記録を、この 1 台の証明として使えるか', req: 'R3', o: ['使える', '使えない'], neg: [1], s: 'mach', trap: 'timing', also: ['bal-sn', 'sn', 'bal-date', 'pr-fin', 'bal-sn-o', 'bal-seq', 'sw-fin', 'sw-sn', 'sw-line', 'bench', 'q-redo', 'bal-val', 'dwg-g', 'polished', 'next'],
       ans: [{ when: [{ bal: ['serial', 'rework'] }, { flag: 'ground' }], a: 1 }, { a: 0 }],
       need: [{ when: [{ bal: ['serial', 'rework'] }, { flag: 'ground' }], sets: [{ when: { bal: 'serial' }, e: ['bal-sn-x'] }, { when: { bal: 'serial' }, e: ['sn', 'bal-sn'] }, { when: { bal: 'rework' }, e: ['bal-re'] }, { when: { bal: 'rework' }, e: ['bal-date', 'pr-fin'] }, { when: { flag: 'ground' }, e: ['polished'] }] },
         { sets: [['bal-sn-o', 'bal-seq'], ['bal-sn-o', 'bal-date', 'pr-fin'], ['sn', 'bal-sn', 'bal-seq']] }],
@@ -190,7 +198,8 @@ export default {
         { when: { flag: 'ground' }, t: '記録そのものは、正しい物でした。ところが、今日この場で羽根を磨いたため、最後の仕上げより前の試験になってしまいました。' },
         { when: { bal: 'redo' }, t: '羽根は 9 月 10 日に仕上げ直されていますが、釣合い試験は翌 11 日にやり直しています。「仕上げ直し」の文字だけで疑わず、その後を日時で追うと、正しい順番だと分かります。' },
         { t: '番号は現品と同じ TI-2607。試験は、最後の仕上げの翌日です。番号と順番の両方がそろって、初めて「この 1 台の証明」になります。' }] },
-    { id: 'ptr', t: '供給者の浸透探傷の記録', q: '「17 枚すべて」「最後の仕上げの後」の両方を満たすか', req: 'R4', o: ['満たす', '満たさない'], neg: [1], s: 'ndt', trap: 'sample', also: ['pt-date', 'pt-range', 'pr-fin', 'pt-all', 'pt-seq', 'iw-r', 'sw-fin', 'sw-line', 'bench', 'q-pt', 'q-redo', 'pt-none', 'polished', 'pt'],
+    { id: 'ptr', komi: { ok: '結果の前に、範囲と日付を読んどる。「見てへん」と「ない」を、よう分けとるな。', ng: '「模様なし」の前に、何番から何番まで、いつ見たかを読むんや。17 枚と、仕上げの後やで。' },
+      t: '供給者の浸透探傷の記録', q: '「17 枚すべて」「最後の仕上げの後」の両方を満たすか', req: 'R4', o: ['満たす', '満たさない'], neg: [1], s: 'ndt', trap: 'sample', also: ['pt-date', 'pt-range', 'pr-fin', 'pt-all', 'pt-seq', 'iw-r', 'sw-fin', 'sw-line', 'bench', 'q-pt', 'q-redo', 'pt-none', 'polished', 'pt'],
       ans: [{ when: [{ bal: 'rework' }, { ptr: 'half' }, { flag: 'ground' }], a: 1 }, { a: 0 }],
       need: [{ when: [{ bal: 'rework' }, { ptr: 'half' }, { flag: 'ground' }], sets: [{ when: { ptr: 'half' }, e: ['pt-part'] }, { when: { ptr: 'half' }, e: ['pt-range', 'q-pt'] }, { when: { bal: 'rework' }, e: ['pt-re'] }, { when: { bal: 'rework' }, e: ['pt-date', 'pr-fin'] }, { when: { flag: 'ground' }, e: ['polished'] }] },
         { sets: [['pt-all', 'pt-seq'], ['pt-range', 'pt-seq'], ['pt-all', 'pt-date', 'pr-fin'], ['pt-range', 'pt-date', 'pr-fin']] }],
@@ -198,7 +207,8 @@ export default {
         { when: { bal: 'rework' }, t: '探傷は 9 月 8 日。12 番を仕上げ直したのは、その 2 日後です。最後に触った面は、誰も探傷していません。同じ仕上げ直しが、探傷と釣合いの 2 つの記録を同時に古くしています。' },
         { when: { flag: 'ground' }, t: '記録は 17 枚すべてを見ていました。しかし、今日この場で 12 番を磨いたため、最後の仕上げより前の記録になりました。' },
         { t: '範囲は 17 枚すべて。実施は、最後の仕上げの後です。' }] },
-    { id: 'end', t: '出荷の処置', q: 'この 1 台を、今日どうするか', req: 'R5', w: 2, o: ['出荷可', '出荷保留（足りない証明を示す）', '不適合として処置（隔離し、責任者の判断へ）'], neg: [1, 2], s: 'qc', trap: 'waiver', also: ['od1c', 'od2c', 'od-gap', 'pt', 'bal-re', 'pt-re', 'bal-sn-x', 'pt-part', 'polished', 'claim-x', 'pt-look', 'gr-look'],
+    { id: 'end', komi: { ok: [{ when: BAD, t: '外れた事実があるから不適合。「保留」に逃げんかったな。止める時は、そう言い切るんや。' }, { when: HOLD, t: '良いとも悪いとも言えん物を、保留で止めた。何がそろえば出せるかを言えるんが、ええ保留や。' }, { t: '全部確かめて、出荷可と言い切った。急かされて出すんと、根拠で出すんは、まるで別物やで。' }], ng: [{ when: BAD, t: '要求を外れた事実があったんや。書類を足しても、物は良うならへん。不適合として隔離やで。' }, { when: HOLD, t: '外れたとも、良いとも言い切られへん時は保留や。足らん証明を、名前で挙げるんやで。' }, { t: '止める理由はなかったで。確かめた事実を並べて、根拠があったら通すんも仕事や。' }] },
+      t: '出荷の処置', q: 'この 1 台を、今日どうするか', req: 'R5', w: 2, o: ['出荷可', '出荷保留（足りない証明を示す）', '不適合として処置（隔離し、責任者の判断へ）'], neg: [1, 2], s: 'qc', trap: 'waiver', also: ['od1c', 'od2c', 'od-gap', 'pt', 'bal-re', 'pt-re', 'bal-sn-x', 'pt-part', 'polished', 'claim-x', 'pt-look', 'gr-look', 'next', 'v-when', 'v-hot'],
       ans: [{ when: BAD, a: 2, half: [1], fatal: [0] }, { when: HOLD, a: 1, half: [2], fatal: [0] }, { a: 0 }],
       need: [{ when: BAD, sets: [{ when: { temp: 'under' }, e: ['od1c'] }, { when: { temp: 'under' }, e: ['od2c'] }, { when: { temp: 'under' }, e: ['od-gap'] }, { when: { mark: 'crack', noflag: 'ground' }, e: ['pt'] }, { when: { mark: 'crack', noflag: 'ground' }, e: ['pt-look'] }] },
         { when: HOLD, sets: [{ when: { flag: 'ground', mark: 'crack' }, e: ['polished'] }, { when: { bal: 'serial' }, e: ['bal-sn-x'] }, { when: { bal: 'serial' }, e: ['sn', 'bal-sn'] }, { when: { bal: 'rework' }, e: ['bal-re'] }, { when: { bal: 'rework' }, e: ['pt-re'] }, { when: { ptr: 'half' }, e: ['pt-part'] }, { when: { flag: 'ground' }, e: ['polished'] }] }, { sets: null }],
@@ -213,12 +223,12 @@ export default {
         { t: '寸法、付け根、2 つの記録のすべてを確かめました。根拠がそろったら、自信を持って出荷を認めるのも立会検査員の仕事です。' }] }
   ],
   hints: [
-    { when: { flag: 'seen', noflag: ['pt', 'ground'] }, t: '「線に名前を付けるのは、最後でいい。名前を付ける前に、その場でできる検査は何かな」' },
-    { when: { noflag: 'soaked', hasnt: 'tmp' }, t: '「図面の数字は、何度の時の約束だった？ 測る前に、手の甲を近づけてごらん」' },
-    { when: { hasnt: 'sn' }, t: '「記録が立派でも、どの 1 台の記録かは別の話だよ。現品の裏側は見たかい」' },
-    { when: { has: ['bal-date', 'pr-fin'], hasnt: ['bal-re', 'bal-seq'] }, t: '「日付は、1 枚ずつ読んでも何も言わない。工程の順に並べてみよう」' },
-    { when: { hasnt: ['pt-part', 'pt-all'] }, t: '「結果の欄の前に、どこまで見たのかを読もう。要領書の求める範囲と、比べたかな」' },
-    { when: { noflag: 'seen' }, t: '「浅い線は、正面の光では消える。付け根だけは、光を寝かせて見ておこう」' }
+    { when: { flag: 'seen', noflag: ['pt', 'ground'] }, t: '「線に名前を付けるんは、最後でええ。その前に、この場でできる検査があるやろ」' },
+    { when: { noflag: 'soaked', hasnt: 'tmp' }, t: '「図面の数字は、何度の時の約束やったかな。測る前に、手の甲を近づけてみ」' },
+    { when: { hasnt: 'sn' }, t: '「記録が立派でも、どの 1 台の記録かは別の話や。現物の裏側は見たか」' },
+    { when: { has: ['bal-date', 'pr-fin'], hasnt: ['bal-re', 'bal-seq'] }, t: '「日付は、1 枚ずつ読んでも何も言わへん。工程の順に並べてみ」' },
+    { when: { hasnt: ['pt-part', 'pt-all'] }, t: '「結果の欄の前に、どこまで見たんかを読むんや。要領書の求める範囲と、比べたか」' },
+    { when: { noflag: 'seen' }, t: '「浅い線は、正面の光では消えてまう。付け根だけは、光を寝かせて見とき」' }
   ],
   truth: [
     { when: { flag: 'ground', mark: 'crack' }, t: '12 番の線は割れでした。磨いて口がふさがり、底はまだ羽根の中に残っています。もし今日出荷していたら、次に見つかるのは運転中だったかもしれません。' },
@@ -233,5 +243,5 @@ export default {
     { when: { bal: 'rework' }, t: '段差取りは良かれと思っての手入れでした。「羽根に触ったら、探傷と釣合いをやり直す」という決まりが、仕上げの現場に届いていませんでした。' },
     { when: { ptr: 'half' }, t: '岩瀬さんは、範囲を正直に「1〜9 番」と書いていました。残りを引き継ぐ仕組みがなく、書類を束ねた人も気づきませんでした。' },
     { t: '今回のインペラは、すべて要求どおりでした。気になった点も、1 つずつ確かめると正当な理由がありました。' }],
-  mirror: '同じ三ツ浜精密を、今度は監査員として訪ねられます。今日の 1 台で見えた「記録の順番」や「見た範囲」のずれが、どんな仕組みから生まれるのかを確かめてください。'
+  mirror: '監査の勉強を終えると、同じ三ツ浜精密を、今度は監査員として訪ねられます。今日の 1 台で見えた「記録の順番」や「見た範囲」のずれが、どんな仕組みから生まれるのかを確かめてください。'
 };

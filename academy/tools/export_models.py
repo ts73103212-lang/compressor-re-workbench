@@ -121,7 +121,8 @@ def write(name, type_, v, m, groups=None):
     print(name, "頂点", len(p), "三角形", len(t), "KB", len(out) // 1024, "大きさ", np.round(b[1] - b[0]).tolist())
 
 
-for k, a in {**MODELS, **OWN, "unit": None}.items():
-    if len(sys.argv) > 1 and k not in sys.argv[1:]:
-        continue
-    export_unit() if k == "unit" else export(k, *a)
+if __name__ == "__main__":
+    for k, a in {**MODELS, **OWN, "unit": None}.items():
+        if len(sys.argv) > 1 and k not in sys.argv[1:]:
+            continue
+        export_unit() if k == "unit" else export(k, *a)
