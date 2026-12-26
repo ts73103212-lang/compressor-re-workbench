@@ -9,6 +9,25 @@ export const put = (el, h) => { el.innerHTML = fmt(h); return el; };
 export const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
 export const on = (el, map) => { el.onclick = e => { const b = e.target.closest('[data-a]'); if (!b || !el.contains(b) || b.disabled || b.getAttribute('aria-disabled') === 'true') return; const f = map[b.dataset.a]; if (f) { e.preventDefault(); f(b.dataset, b, e); } }; };
 
+/** 横に並ぶ札。描き直しても位置を保ち、選んだ札を「となりの札も見える所」まで寄せる */
+const SX = {};
+export function rail(root, scope) {
+  $$('.chips,.cast', root).forEach((el, i) => {
+    const k = `${scope}|${i}`; el.scrollLeft = SX[k] || 0; el.addEventListener('scroll', () => { SX[k] = el.scrollLeft; }, { passive: true });
+    const c = $('[aria-pressed=true]', el); if (!c) return; const a = c.getBoundingClientRect(), b = el.getBoundingClientRect(), g = Math.min(84, b.width * .22), dx = a.left < b.left + g ? a.left - b.left - g : a.right > b.right - g ? a.right - b.right + g : 0;
+    if (Math.abs(dx) > 2) { SX[k] = Math.max(0, Math.min(el.scrollWidth - el.clientWidth, el.scrollLeft + dx)); el.scrollTo({ left: SX[k], behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); }
+  });
+}
+
+// ---- 〇×の音。音の部品は使わず、その場で作る ----
+let ac = null, snd = true; export const setSound = v => { snd = !!v; };
+const wake = () => { if (!snd) return null; try { ac ??= new (globalThis.AudioContext || globalThis.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); return ac; } catch { return null; } };
+globalThis.addEventListener?.('pointerdown', wake, { capture: true, passive: true });   // スマホは、触った時にしか音を始められない
+export function chime(ok) {
+  const c = wake(); if (!c) return; const t = c.currentTime + .02, tone = (f, at, len, type, vol) => { const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(0, t + at); g.gain.linearRampToValueAtTime(vol, t + at + .012); g.gain.exponentialRampToValueAtTime(.0008, t + at + len); o.connect(g).connect(c.destination); o.start(t + at); o.stop(t + at + len + .05); };
+  if (ok) { tone(1318.5, 0, .32, 'sine', .16); tone(2637, 0, .14, 'sine', .03); tone(1046.5, .15, .6, 'sine', .16); tone(2093, .15, .22, 'sine', .03); } else { tone(174.6, 0, .17, 'triangle', .2); tone(164.8, .2, .34, 'triangle', .2); }
+}
+
 // ---- サーバーとの通信 ----
 export class ApiError extends Error { constructor(m, code) { super(m); this.code = code; } }
 let onAuth = () => {};

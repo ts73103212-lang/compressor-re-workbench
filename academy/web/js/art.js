@@ -1,4 +1,4 @@
-// 絵: キャンパスの夜景、人物、現場の道具、手配書の絵柄、検印、記号。すべて SVG の文字列
+// 絵: キャンパスの夜景、人物、現場の道具、異常の絵柄、検印、記号。すべて SVG の文字列
 import { esc } from './ui.js';
 const INK = '#12303a', TEAL = '#0f6073', SHU = '#cf3b2b', LAMP = '#ffcf70', HAZ = '#f4c21f';
 const R = (x, y, w, h, f, o = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}" ${o}/>`;
@@ -99,7 +99,7 @@ export function scene(z) {
   return `<svg class="scene" viewBox="0 0 360 300" role="group" aria-label="${esc(z.name)}" font-family="inherit">${BG[z.bg] || BG.shop}${it.map(i => { const k = (i.s || 1) * 1.05, x = 24 + i.x * 3.12, y = Math.min(288, 66 + i.y * 2.35); return `<g class="hot ${i.done ? 'done' : ''}" data-a="item" data-id="${esc(i.id)}" role="button" tabindex="0" aria-label="${esc(i.name)}${i.done ? '（確認済み）' : ''}" transform="translate(${x} ${y})"><g transform="scale(${k})"><ellipse cx="0" cy="1" rx="34" ry="5" fill="#0002"/>${(PROP[i.p] || PROP.paper)(i.look)}</g><rect x="-42" y="${-74 * k}" width="84" height="${84 * k}" fill="transparent"/>${i.done ? `<g transform="translate(${24 * k} ${-50 * k})"><circle r="10" fill="${TEAL}"/><path d="M-4.5 0l3 3.4 6-6.6" stroke="#fff" stroke-width="2.4" fill="none"/></g>` : ''}</g>`; }).join('')}</svg>`;
 }
 
-// ---- 手配書の絵柄（判断のつまずきの型） ----
+// ---- 異常の絵柄（判断のつまずきの型） ----
 const G = {
   datum: 'M8 38H40M14 38V16H30V38M34 10L40 22H28Z', ruler: 'M6 30H42V40H6ZM12 30v5M18 30v7M24 30v5M30 30v7M36 30v5M24 8v14M18 17l6 6 6-6', clock: 'M24 8a16 16 0 1 0 .01 0M24 14v11l8 5M8 8l6 5', thermo: 'M20 10a4 4 0 0 1 8 0v18a8 8 0 1 1-8 0zM24 18v16M34 12h6M34 20h4',
   wave: 'M4 26q5-22 10 0t10 0 10 0 10-2M4 38H44M4 12h4M12 12h4M20 12h4M28 12h4M36 12h4', target: 'M24 8a16 16 0 1 0 .01 0M24 18a6 6 0 1 0 .01 0M24 2v8M24 38v8M2 24h8M38 24h8', tag: 'M8 22L22 8H40V26L26 40ZM33 15a2 2 0 1 0 .01 0M18 24l8 8M22 20l8 8', sheets: 'M16 6H38V32H16ZM10 14V42H30V36M22 14h10M22 20h10',
@@ -116,6 +116,7 @@ export const today = ms => { const d = new Date(ms ?? Date.now()); return `${Str
 
 // ---- 記号 ----
 const I = {
+  search: 'M10.5 4a6.5 6.5 0 1 0 .01 0M15.4 15.4L21 21', word: 'M4 4h16v16H4zM8 9h8M12 9v8M9 13h6', gate: 'M4 21V8q8-8 16 0v13M12 4v17M4 12h16M2 21h20', share: 'M12 15V3M8 7l4-4 4 4M5 12v8h14v-8',
   home: 'M4 11L12 4l8 7M6 10v10h12V10M10 20v-6h4v6', book: 'M4 5q5-2 8 1 3-3 8-1v14q-5-2-8 1-3-3-8-1zM12 6v14', site: 'M4 15a8 8 0 0 1 16 0M2 15h20v3H2zM10 7V4h4v3', exam: 'M6 5h12v16H6zM9 3h6v4H9zM9 12l2 2 4-4M9 18h6', me: 'M12 4a4 4 0 1 0 .01 0M4 21q0-8 8-8t8 8', doc: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6', cube: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9', eye: 'M2 12q10-14 20 0-10 14-20 0zM12 9a3 3 0 1 0 .01 0',
   gauge: 'M4 16a8 8 0 1 1 16 0M12 16l4-6M4 20h16', talk: 'M4 5h16v11h-9l-5 4v-4H4z', note: 'M6 3h12v18H6zM3 7h5M3 12h5M3 17h5M11 8h4M11 12h4', back: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', close: 'M5 5l14 14M19 5L5 19', pin: 'M9 3h6l-1 7 4 4H6l4-4zM12 14v7', check: 'M5 12l5 5L19 7', star: 'M12 3l2.8 5.8 6.2.9-4.5 4.4 1.1 6.3-5.6-3-5.6 3 1.1-6.3L3 9.7l6.2-.9z', light: 'M12 3v3M5 6l2 2M19 6l-2 2M8 13a4 4 0 1 1 8 0q0 2-2 4h-4q-2-2-2-4zM10 20h4', time: 'M12 4a8 8 0 1 0 .01 0M12 8v5l3 2', pen: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', gear: 'M12 9a3 3 0 1 0 .01 0M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2 2M16.4 16.4l2 2M5.6 18.4l2-2M16.4 7.6l2-2'
 };

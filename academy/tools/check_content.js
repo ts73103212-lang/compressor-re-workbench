@@ -1,4 +1,6 @@
 // 教材の点検: 書き間違い、答えの抜け、満点が取れない案件を見つける。使い方: node tools/check_content.js [案件id]
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { loadContent } from '../server/load.js';
 import { build } from '../core/quiz.js';
 import { worlds, start, view, answer, needs, index, act } from '../core/sim.js';
@@ -8,7 +10,7 @@ import { loadModel, raycast } from './model.js';
 
 const C = await loadContent(), bad = [], warn = [], only = process.argv[2];
 const err = (id, m) => bad.push(`${id}: ${m}`);
-const FIG = ['mic', 'caliper', 'dial', 'control', 'hist', 'weld', 'frame', 'bars', 'flow', 'table', 'ndt', 'cast', 'grain', 'ss', 'temp', 'label', 'model'], CAT = [...C.subjects.map(s => s.id), 'prod'];
+const FIG = ['mic', 'caliper', 'dial', 'control', 'hist', 'weld', 'frame', 'bars', 'flow', 'table', 'ndt', 'cast', 'grain', 'ss', 'temp', 'label', 'model'], CAT = [...C.subjects.map(s => s.id), 'prod', 'safe'];
 const uniq = (n, a) => { const s = new Set(); for (const x of a) { if (s.has(x.id)) err(x.id, `${n}の id が重複`); s.add(x.id); } };
 uniq('科目', C.subjects); uniq('型', C.traps); uniq('学習', C.lessons); uniq('問題', C.questions); uniq('案件', C.cases); uniq('用語', C.terms);
 const text = (id, x, path = '') => { if (typeof x === 'string') { if (/<[a-z/]/i.test(x)) err(id, `HTML は使えない（${path}）`); if (/undefined|NaN/.test(x)) err(id, `文字の欠け（${path}）`); } else if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) text(id, v, `${path}.${k}`); };
@@ -44,8 +46,12 @@ if (!only) {
   for (const t of C.traps) { const n = C.questions.filter(q => q.trap === t.id).length; if (n < 3) err(t.id, `この型の問題が ${n} 問しかない（3 問以上）`); }
   for (const s of C.subjects) { const n = C.questions.filter(q => q.s === s.id).length; if (n < 10) err(s.id, `問題が ${n} 問しかない（10 問以上）`); if (!C.lessons.some(l => l.s === s.id)) err(s.id, '学習がない'); if (!C.cases.some(c => c.learn.includes(s.id))) err(s.id, '関係する案件がない'); }
 }
-for (const c of C.cases) {
-  if (only && c.id !== only) continue;
+// 案件は 1 件ずつ別のプログラムで、4 件まで同時に調べる（全部で 1〜2 分）
+if (!only) {
+  const L = C.cases.map(c => c.id).reverse(), work = async () => { for (let id; (id = L.pop());) await new Promise(ok => execFile(process.execPath, [fileURLToPath(import.meta.url), id], { maxBuffer: 1 << 24 }, (e, o, x) => { for (const l of o.split('\n')) if (/^注意 /.test(l)) warn.push(l.slice(3)); else if (l && l !== '問題なし') console.log(l); if (e) bad.push(...(x.split('\n').filter(l => l.startsWith('  ')).map(l => l.trim()).concat(/直す所/.test(x) ? [] : [`${id}: ${x.slice(0, 300)}`]))); ok(); })); };
+  await Promise.all([work(), work(), work(), work()]);
+}
+for (const c of only ? C.cases.filter(c => c.id === only) : []) {
   try {
     index(c); text(c.id, c); if (![1, 2, 3, 4].includes(c.lv)) err(c.id, 'lv は 1〜4'); if (c.lv < 4 && !c.hints?.length) err(c.id, 'hints（先輩のひとこと）がない。最上級だけは要らない');
     for (const x of c.learn) if (!C.S[x]) err(c.id, `科目 ${x} がない`);

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createService } from '../core/service.js';
 
 const WEB = fileURLToPath(new URL('../web/', import.meta.url));
-const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.bin': 'application/octet-stream', '.webmanifest': 'application/manifest+json' };
+const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.bin': 'application/octet-stream', '.webmanifest': 'application/manifest+json' };
 const HEAD = {
   'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cross-Origin-Opener-Policy': 'same-origin', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()'
@@ -20,7 +20,7 @@ export const crypto = {
 };
 
 function files() {
-  const m = new Map(), walk = d => { for (const f of readdirSync(join(WEB, d))) { const p = d ? `${d}/${f}` : f; if (statSync(join(WEB, p)).isDirectory()) walk(p); else { const b = readFileSync(join(WEB, p)), t = TYPE[extname(f)]; if (t) m.set('/' + p, { b, t, z: /png/.test(t) ? null : gzipSync(b), tag: `"${createHash('sha1').update(b).digest('hex').slice(0, 16)}"` }); } } };
+  const m = new Map(), walk = d => { for (const f of readdirSync(join(WEB, d))) { const p = d ? `${d}/${f}` : f; if (statSync(join(WEB, p)).isDirectory()) walk(p); else { const b = readFileSync(join(WEB, p)), t = TYPE[extname(f)]; if (t) m.set('/' + p, { b, t, z: /png|webp/.test(t) ? null : gzipSync(b), tag: `"${createHash('sha1').update(b).digest('hex').slice(0, 16)}"` }); } } };
   walk(''); m.set('/', m.get('/index.html')); return m;
 }
 

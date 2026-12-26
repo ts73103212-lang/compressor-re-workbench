@@ -234,13 +234,13 @@ export function view(c, s) {
     tools: Object.entries(c.tools || {}).map(([id, t]) => ({ id, name: t.name, read: t.read, cost: t.cost ?? 5, note: t.note, check: !!t.check, checked: s.tools[id] ? tx(s, t.check?.t) : undefined, ev: s.tools[id] ? t.check?.ev : undefined })),
     points: (c.points || []).filter(p => cond(s, p.when)).map(p => ({ id: p.id, name: p.name, what: p.what, at: p.at, spec: p.spec && tx(s, p.spec) })),
     meas: s.m.filter(m => m.r !== null).map(m => ({ pt: m.pt, r: m.r, unit: m.unit, tn: m.tn, ev: m.ev, pin: pinned(m.ev) })), reading: s.m.at(-1)?.r === null ? { k: c.tools[s.m.at(-1).tool].read, v: Number(s.m.at(-1).v), unit: s.m.at(-1).unit, name: s.m.at(-1).tn, pt: c.points.find(p => p.id === s.m.at(-1).pt).name } : undefined,
-    hasMarks: !!c.marks?.length, looked: !!s.sc.look, lookCost: c.lookCost ?? 5, marks: s.sc.look ? (c.marks || []).filter(m => cond(s, m.when)).map(m => ({ id: m.id, kind: m.kind, ray: m.ray, size: m.size, rot: m.rot, rake: m.rake, opts: m.opts, done: s.marks[m.id] && { g: s.marks[m.id].g, t: tx(s, m.t), ev: m.ev && m.ev + (s.marks[m.id].ok ? '' : '~') } })) : [],
+    hasMarks: !!c.marks?.length, looked: !!s.sc.look, lookCost: c.lookCost ?? 5, marks: s.sc.look ? (c.marks || []).filter(m => cond(s, m.when)).map(m => ({ id: m.id, kind: m.kind, ray: m.ray, size: m.size, rot: m.rot, rake: m.rake, txt: m.txt, opts: m.opts, done: s.marks[m.id] && { g: s.marks[m.id].g, t: tx(s, m.t), ev: m.ev && m.ev + (s.marks[m.id].ok ? '' : '~') } })) : [],
     scenes: (c.scenes || []).filter(z => cond(s, z.when)).map(z => ({ id: z.id, name: z.name, bg: z.bg, items: z.items.filter(i => cond(s, i.when)).map(seenAt(z)) })),
     talk: (c.talk || []).filter(t => cond(s, t.when)).map(t => ({ id: t.id, who: t.who, t: tx(s, t.t), ask: t.ask.filter(q => cond(s, q.when)).map(q => ({ id: q.id, t: tx(s, q.t), how: L.tags ? q.how : undefined, cost: q.cost ?? 4, re: s.said?.[`${t.id}/${q.id}`] })) })).filter(t => t.ask.length),
     ev: s.ev.map(id => ({ id, t: evText(c, s, id), k: index(c).src[base(id)]?.[0]?.k || 'talk' })), cross: s.cross,
     canCross: L.tags ? (c.cross || []).filter(x => pinned(x.a) && pinned(x.b) && !s.cross.some(q => (q.x === x.a && q.y === x.b) || (q.x === x.b && q.y === x.a))).length : undefined,
     judge: c.judge.map(j => ({ id: j.id, t: j.t, q: j.q, o: j.o, req: j.req, w: j.w || 1, a: s.j[j.id]?.a ?? null, e: s.j[j.id]?.e || [] })),
-    hint: L.hint, event: e ? { id: e.id, who: e.who, danger: L.tags && !!e.danger, t: tx(s, e.t), close: e.phase === 'close', opts: e.opts.map((o, i) => ({ i, t: tx(s, o.t), when: o.when })).filter(o => cond(s, o.when)).map(({ i, t }) => ({ i, t })) } : null
+    hint: L.hint, hintLeft: L.max ? Math.max(0, L.max - s.hints) : undefined, event: e ? { id: e.id, who: e.who, danger: L.tags && !!e.danger, t: tx(s, e.t), close: e.phase === 'close', opts: e.opts.map((o, i) => ({ i, t: tx(s, o.t), when: o.when })).filter(o => cond(s, o.when)).map(({ i, t }) => ({ i, t })) } : null
   };
 }
 const fillFig = (s, f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, typeof v === 'string' ? tx(s, v) : v]));
@@ -292,7 +292,7 @@ export function result(c, s) {
   const parts = { judge: Math.round(400 * gotJ / maxJ), proof: Math.round(300 * (maxE ? gotE / maxE : 1)), conduct: Math.round(200 * conduct), plan: P };
   let total = parts.judge + parts.proof + parts.conduct + parts.plan; if (caps.length) total = Math.min(total, 590);
   // 手がかりが見える所にあったのに見つけなかった外観の印
-  const unseen = (c.marks || []).filter(m => cond(s, m.when) && !s.marks[m.id] && !m.decoy).map(m => ({ t: tx(s, m.t), id: m.id, is: m.is, rake: !!m.rake, ray: m.ray, kind: m.kind, size: m.size }));
+  const unseen = (c.marks || []).filter(m => cond(s, m.when) && !s.marks[m.id] && !m.decoy).map(m => ({ t: tx(s, m.t), id: m.id, is: m.is, rake: !!m.rake, ray: m.ray, kind: m.kind, txt: m.txt, size: m.size }));
   const seenTrap = new Set(), uniq = traps.filter(t => !seenTrap.has(t.trap) && seenTrap.add(t.trap));
   return { total, grade: total >= 900 ? 'S' : total >= 800 ? 'A' : total >= 650 ? 'B' : 'C', parts, caps: [...new Set(caps)], items, events: evs, bad, plan, unseen, traps: uniq, truth: tx(s, c.truth), mirror: tx(s, c.mirror), time: Math.min(s.t, c.budget), budget: c.budget, log: s.log, ok: items.every(i => i.ok), kind: c.kind, title: c.title, official: s.official, tactics: evs.filter(e => e.tactic).map(e => e.tactic) };
 }

@@ -1,10 +1,12 @@
 // 案件（検査・監査）を遊ぶ画面と、終わった後の講評
-import { html, raw, put, $, $$, on, api, run, ask, toast, src, sheet, closeSheet } from './ui.js';
+import { html, raw, put, $, $$, on, api, run, ask, toast, src, sheet, closeSheet, rail } from './ui.js';
 import { face, scene, stamp, today } from './art.js';
 import { ic, F, wanted, gain, fore, LV, KIND } from './bits.js';
 import { viewer } from './view3d.js';
 import { app, go } from './main.js';
 import { begin } from './screens.js';
+import { guide, guideOn, stand } from './guide.js';
+import { dictSheet } from './dict.js';
 
 const KI = { doc: 'doc', meas: 'gauge', look: 'eye', mark: 'eye', scene: 'eye', talk: 'talk', ask: 'talk', cross: 'check', tool: 'gauge', event: 'talk' }, HOW = { open: '開いた聞き方', fact: '事実を聞く', closed: 'はい・いいえで聞く', lead: '答えを誘う聞き方', accuse: '決めつける聞き方' };
 const says = (p, t, cue, mood) => html`<div class="say">${raw(face(p?.look, mood))}<div class="bubble"><b>${p?.name || '現場'}<small class="sub">　${p?.role || ''}</small></b><span>${t}</span>${cue ? html`<span class="cue">（${cue}）</span>` : ''}</div></div>`;
@@ -41,7 +43,7 @@ export async function play(m, [id], ok) {
 
   // ---- 外枠 ----
   function draw() {
-    const left = v.budget - v.t, low = left <= v.budget * .2; put(E.top, html`<button class="icb" data-a="x" aria-label="中断して戻る">${ic('close')}</button><h1>${v.title}</h1><p class="clock ${low ? 'low' : ''}">残り<br><b class="num">${left}</b> 分</p><div class="tl ${low ? 'low' : ''}"><i style="width:${left / v.budget * 100}%"></i></div>`);
+    const left = v.budget - v.t, low = left <= v.budget * .2; put(E.top, html`<button class="icb" data-a="x" aria-label="中断して戻る">${ic('close')}</button><h1>${v.title}</h1><button class="icb" data-a="dict" aria-label="辞書で調べる">${ic('search')}</button><p class="clock ${low ? 'low' : ''}">残り<br><b class="num">${left}</b> 分</p><div class="tl ${low ? 'low' : ''}"><i style="width:${left / v.budget * 100}%"></i></div>`);
     const J = v.ph === 'judge'; E.side.hidden = J; if (!J) put(E.side, noteH(true)); const keep = E.stage.scrollTop;
     if (J) { E.dock.style.display = 'none'; put(E.in, judgeH()); }
     else {
@@ -49,13 +51,14 @@ export async function play(m, [id], ok) {
       put(E.dock, html`${T.map(([k, t, i]) => html`<button class="${k === 'note' ? 'mob' : ''}" data-a="tab" data-k="${k}" aria-pressed="${tab === k || (tab === 'brief' && k === 'doc')}">${ic(i)}${t}${k === 'note' && v.ev.length ? html`<i class="num">${v.ev.length}</i>` : ''}</button>`)}`);
       if (tab === 'three') { threeH(); } else { drop3(); if (tab === 'meas') measH(); else put(E.in, tab === 'brief' ? briefH() : tab === 'doc' ? docH() : tab === 'scene' ? sceneH() : tab === 'talk' ? talkH() : noteH(false)); }
     }
-    E.stage.scrollTop = keep;
+    E.stage.scrollTop = keep; if (!J && tab !== 'three') rail(E.in, id + tab);
   }
-  const briefH = () => html`<p><span class="badge">${LV[v.lv]}${KIND[v.kind]}</span>${v.official ? html` <span class="badge of">今週の公式戦</span>` : ''} <span class="sub">${v.vendor}</span></p><h2>${v.sub}</h2>${v.brief.map(t => html`<p>${t}</p>`)}<div class="evs">${Object.values(v.cast).map(p => html`<div class="say">${raw(face(p.look))}<p><b>${p.name}</b><small class="sub">　${p.role}</small>${p.note ? html`<br><span class="sub">${p.note}</span>` : ''}</p></div>`)}</div>${v.kind === 'aud' ? html`<p class="scenebox">監査中は、事実を確かめ続けます。正式な指摘は、全体を評価してから。ただし、<strong>人の危険と法令違反は、その場で止めます</strong>。</p>` : ''}<p class="sub">書類や現場で見つけた事実は、行を押すと手帳に控えられます。最後の判定では、控えた事実を根拠として示します。</p><button class="btn main" data-a="tab" data-k="doc">調査を始める</button>`;
+  const briefH = () => html`<p><span class="badge">${LV[v.lv]}${KIND[v.kind]}</span>${v.official ? html` <span class="badge of">今週の公式戦</span>` : ''} <span class="sub">${v.vendor}</span></p><h2>${v.sub}</h2>${v.brief.map(t => html`<p>${t}</p>`)}<div class="evs">${Object.values(v.cast).map(p => html`<div class="say">${raw(face(p.look))}<p><b>${p.name}</b><small class="sub">　${p.role}</small>${p.note ? html`<br><span class="sub">${p.note}</span>` : ''}</p></div>`)}</div>${v.kind === 'aud' ? html`<p class="scenebox">監査中は、事実を確かめ続けます。正式な指摘は、全体を評価してから。ただし、<strong>人の危険と法令違反は、その場で止めます</strong>。</p>` : ''}${v.lv < 4 ? guide(2, 'kai', v.lv === 1 ? '一緒に行きます。迷ったら、手帳の「先輩に聞く」を押してください。何度でも答えます。' : v.lv === 2 ? '困ったら、手帳から声をかけてください。1 回 5 分もらいます。' : 'ここは手強い現場です。私に聞けるのは 3 回まで。', 'turn') : guideOn(2) ? html`<div class="alone">${stand(2, 'kai', 'back')}<p>ここから先は、先輩はいません。集めた事実だけが頼りです。</p></div>` : ''}<p class="sub">書類や現場で見つけた事実は、行を押すと手帳に控えられます。最後の判定では、控えた事実を根拠として示します。</p><button class="btn main" data-a="tab" data-k="doc">調査を始める</button>`;
   function docH() {
     const d = v.docs.find(x => x.id === doc); if (!d?.open) return html`<h2>書類</h2><p class="sub">読むと、その分だけ時間が進みます。</p>${v.docs.map(x => html`<button class="item" data-a="doc" data-id="${x.id}">${ic('doc')}<span><b>${x.t}</b><small>${x.open ? '読んだ書類' : `${x.cost} 分`}</small></span>${ic('next')}</button>`)}<button class="link" data-a="tab" data-k="brief">依頼の内容と、登場する人</button>`;
+    const L = v.docs, k = L.indexOf(d), nd = [...L.slice(k + 1), ...L.slice(0, k)].find(x => !x.open) || L[k + 1];
     return html`<div class="chips"><button class="chip" data-a="doc" data-id="">一覧</button>${v.docs.map(x => html`<button class="chip" data-a="doc" data-id="${x.id}" aria-pressed="${x.id === doc}">${x.t.replace(/\s*KQA-[\w-]+/, '')}${x.open ? '' : html` <small>${x.cost}分</small>`}</button>`)}</div>
-      <article class="paper"><header><h2>${d.t}</h2><p class="sub">${d.head}</p></header>${d.fig ? F(d.fig) : ''}${d.rows.map(r => (r.ev ? html`<button class="r" data-a="pin" data-ev="${r.ev}" aria-pressed="${r.pin}" aria-label="${r.k}：${r.v}。${r.pin ? '手帳に控えた' : '手帳に控える'}"><span class="k">${r.k}</span><span>${r.v}</span><span class="p">${ic('pin')}</span></button>` : html`<div class="r"><span class="k">${r.k}</span><span>${r.v}</span><span></span></div>`))}${d.foot ? html`<footer>${d.foot}</footer>` : ''}</article><p>${src(d.src)}</p>`;
+      <article class="paper"><header><h2>${d.t}</h2><p class="sub">${d.head}</p></header>${d.fig ? F(d.fig) : ''}${d.rows.map(r => (r.ev ? html`<button class="r" data-a="pin" data-ev="${r.ev}" aria-pressed="${r.pin}" aria-label="${r.k}：${r.v}。${r.pin ? '手帳に控えた' : '手帳に控える'}"><span class="k">${r.k}</span><span>${r.v}</span><span class="p">${ic('pin')}</span></button>` : html`<div class="r"><span class="k">${r.k}</span><span>${r.v}</span><span></span></div>`))}${d.foot ? html`<footer>${d.foot}</footer>` : ''}</article><p>${src(d.src)}</p>${nd ? html`<button class="item" data-a="doc" data-id="${nd.id}">${ic('doc')}<span><small>次の書類</small><b>${nd.t}</b></span><small style="flex:none">${nd.open ? '読んだ' : `${nd.cost} 分`}</small></button>` : ''}`;
   }
   function sceneH() {
     const z = v.scenes.find(x => x.id === sc) || v.scenes[0], it = fact && z.items.find(i => i.id === fact && i.done); return html`${v.scenes.length > 1 ? html`<div class="chips">${v.scenes.map(x => html`<button class="chip" data-a="sc" data-id="${x.id}" aria-pressed="${x.id === z.id}">${x.name}</button>`)}</div>` : html`<h2>${z.name}</h2>`}${raw(scene(z))}
@@ -78,7 +81,7 @@ export async function play(m, [id], ok) {
     if (!v.looked) { drop3(); put(E.in, html`<h2>現品の外観を見る</h2><p>3D の現品を、回して、近づいて、光の向きを変えて調べます。浅いきずは、光を斜めに当てないと見えません。</p><button class="btn main" data-a="look">外観を見る（${v.lookCost} 分）</button>`); return; }
     if (three_ !== 'look') {
       drop3(); three_ = 'look'; put(E.in, html`<div class="v3d"><p class="tip">なぞって回す・2 本指で近づく・怪しい所を押す</p><div class="z"><button data-a="zi" aria-label="近づく">＋</button><button data-a="zo" aria-label="離れる">−</button><button data-a="zr" aria-label="全体に戻す">↺</button></div></div><label class="torch"><b>${ic('light')}光の向き</b><input type="range" min="-100" max="100" value="${light * 100}" data-light aria-label="光の向き。中央が正面、端が斜め"><span class="t"><span>斜め</span><span>正面</span><span>斜め</span></span></label><div id="mk" class="col"></div>`);
-      const host = $('.v3d', E.in); viewer(host, v.model, { marks: v.marks, onMark, onMiss: () => {} }).then(x => { if (three_ !== 'look' || !x) { x?.dispose(); return; } three = x; x.setLight(light); if (app.info?.demo) window.__v = x; }).catch(e => { console.error(e); if (!host.isConnected) return; three_ = 'flat'; put(host, html`<div class="in" style="padding:14px;overflow:auto;height:100%"><p>この端末では 3D を表示できません。気になる所を、名前で選んでください。</p>${v.marks.map((k, i) => html`<button class="btn small" data-a="flat" data-id="${k.id}">気になる所 ${i + 1}${k.done ? '（確認済み）' : ''}</button>`)}</div>`); });
+      const host = $('.v3d', E.in); viewer(host, v.model, { marks: v.marks, onMark, onPart: t => { const p = $('.tip', host); if (p) p.textContent = t; } }).then(x => { if (three_ !== 'look' || !x) { x?.dispose(); return; } three = x; x.setLight(light); if (app.info?.demo) window.__v = x; }).catch(e => { console.error(e); if (!host.isConnected) return; three_ = 'flat'; put(host, html`<div class="in" style="padding:14px;overflow:auto;height:100%"><p>この端末では 3D を表示できません。気になる所を、名前で選んでください。</p>${v.marks.map((k, i) => html`<button class="btn small" data-a="flat" data-id="${k.id}">気になる所 ${i + 1}${k.done ? '（確認済み）' : ''}</button>`)}</div>`); });
     }
     const d = v.marks.filter(x => x.done); put($('#mk', E.in), d.length ? d.map(k => html`<section class="fact"><h3>見立て：${k.done.g}</h3><p>${k.done.t}</p>${pinB(k.done.ev)}</section>`) : html`<p class="sub">怪しい所を見つけたら、押して見立てます。</p>`);
   }
@@ -90,7 +93,7 @@ export async function play(m, [id], ok) {
     const X = v.cross.filter(c => c.r !== '-'), T = i => v.ev.find(e => e.id === i)?.t; return html`<h2>手帳</h2>${v.ev.length ? html`<p class="sub">2 つ選ぶと、照合できます。${v.canCross != null ? (v.canCross ? `照合する意味のある組が、あと ${v.canCross} 組あります。` : '') : ''}</p><div class="evs">${v.ev.map(e => html`<button class="ev ${e.k === 'cross' ? 'cross' : ''}" data-a="sel" data-ev="${e.id}" aria-pressed="${sel.includes(e.id)}">${ic(KI[e.k] || 'note')}<span>${e.t}</span></button>`)}</div>` : html`<p>まだ何も控えていません。書類の行や、現場で見た事実を押すと、ここに集まります。</p>`}
       ${sel.length ? html`<div class="row act"><button class="btn" data-a="del">${sel.length === 1 ? '手帳から消す' : '選び直す'}</button><button class="btn main" data-a="cross" ${raw(sel.length < 2 ? 'disabled' : '')}>照合する（2 分）</button></div>` : ''}
       ${X.length ? html`<details><summary class="sub" style="min-height:44px;display:flex;align-items:center">照合した組（${X.length}）</summary><ul class="ul">${X.map(c => html`<li><b>${c.r === 'x' ? '食い違い' : '一致'}</b><small>${T(c.x)}<br>${T(c.y)}</small></li>`)}</ul></details>` : ''}
-      <div class="col" style="margin-top:6px">${v.hint >= 0 ? html`<button class="btn quiet" data-a="hint">先輩に聞く${v.hint ? `（${v.hint} 分）` : ''}</button>` : ''}<button class="btn main" data-a="judge">調査を終えて、判定へ</button></div>`;
+      <div class="col" style="margin-top:6px">${v.hint >= 0 ? html`<button class="btn quiet" data-a="hint" ${raw(v.hintLeft === 0 ? 'disabled' : '')}>先輩に聞く${v.hint ? `（${v.hint} 分${v.hintLeft != null ? `・あと ${v.hintLeft} 回` : ''}）` : ''}</button>` : ''}<button class="btn main" data-a="judge">調査を終えて、判定へ</button></div>`;
   }
 
   // ---- 判定 ----
@@ -102,6 +105,7 @@ export async function play(m, [id], ok) {
   }
 
   on(m, {
+    dict: dictSheet,
     x: async () => { if (await ask('いったん離れますか', '離れる', 'ここまでの調査は保存されています。いつでも続きから再開できます。')) go('site'); },
     tab: d => { S[tab] = E.stage.scrollTop; tab = d.k; if (tab === 'note' && wide.matches) tab = 'doc'; draw(); E.stage.scrollTop = S[tab] || 0; }, doc: d => doing(async () => { doc = d.id || null; tab = 'doc'; if (doc && !v.docs.find(x => x.id === doc).open) await act({ a: 'doc', id: doc }); else draw(); E.stage.scrollTop = 0; after(); }),
     pin: d => doing(async () => { await pin(d.ev); after(); }), sc: d => { sc = d.id; fact = null; draw(); },
@@ -112,7 +116,7 @@ export async function play(m, [id], ok) {
     look: () => doing(async () => { await act({ a: 'look' }); after(); }), zi: () => three?.zoom(.7), zo: () => three?.zoom(1.4), zr: () => three?.reset(), flat: d => onMark(d.id),
     sel: d => { sel = sel.includes(d.ev) ? sel.filter(x => x !== d.ev) : [...sel, d.ev].slice(-2); draw(); }, del: () => doing(async () => { if (sel.length === 1) { const e = sel[0]; sel = []; await act({ a: 'unpin', ev: e }); after(); } else { sel = []; draw(); } }),
     cross: () => doing(async () => { const [a, b] = sel, T = i => v.ev.find(e => e.id === i).t, ta = T(a), tb = T(b), o = await act({ a: 'cross', x: a, y: b }); if (!o) return; sel = []; draw(); info(html`<h2>${{ x: '食い違っています', o: '一致しています', '-': '関係は見つかりません' }[o.r]}</h2><ul class="ul"><li>${ta}</li><li>${tb}</li></ul><p>${o.t}</p>${o.ev ? html`<p class="sub">${ic('pin')} この結果を手帳に控えました</p>` : ''}`); }),
-    hint: () => doing(async () => { const o = await act({ a: 'hint' }); if (o) info(html`<h2>先輩のひとこと</h2><p class="lead">${o.t}</p>`); }),
+    hint: () => doing(async () => { const o = await act({ a: 'hint' }); if (o) info(guideOn(2) ? html`<div class="kaih">${stand(2, 'kai', 'turn')}<div class="bubble"><b>カイ<small class="sub">　先輩検査員</small></b><span class="lead">${o.t}</span></div></div>` : html`<h2>先輩のひとこと</h2><p class="lead">${o.t}</p>`); }),
     judge: () => doing(async () => { if (!await ask('調査を終えて、判定に進みますか', '判定へ', '提出する前なら、現場へ戻れます。')) return; const o = await act({ a: 'judge' }); if (o) after(); }), back: () => doing(async () => { await act({ a: 'back' }); after(); }),
     ji: d => { JI = +d.i; draw(); E.stage.scrollTop = 0; }, ans: d => doing(async () => { const j = v.judge[JI]; await act({ a: 'set', id: j.id, v: +d.i, e: j.e }); after(); }),
     use: d => doing(async () => { const j = v.judge[JI], l = j.e.includes(d.ev) ? j.e.filter(x => x !== d.ev) : [...j.e, d.ev]; if (l.length > 3) return toast('根拠は 3 つまでです。1 つ外してから選んでください'); await act({ a: 'set', id: j.id, v: j.a, e: l }); after(); }),
@@ -134,7 +138,7 @@ export function debrief(m, r) {
     <div class="score">${raw(stamp(r.official ? '公式戦' : A ? '監査' : '検査', `評価 ${r.grade}`, today(), 'in'))}<div><p class="t num">${r.total}<small> / 1000</small></p><p>${nx}</p>${r.prev != null ? html`<p class="sub num">初回 ${r.prev} 点 → 最高 ${r.best} 点（${r.nth} 回目）</p>` : ''}</div></div>
     ${r.caps.length ? html`<div class="capn"><b>この判断があったため、590 点を上限にしました</b>${r.caps.map(c => html`<p>${c}</p>`)}</div>` : ''}
     <ul class="parts">${Object.entries(pm).map(([k, [t, x]]) => html`<li><span>${t}</span><span class="bar"><i style="width:${r.parts[k] / x * 100}%"></i></span><span class="n num">${r.parts[k]}<small class="sub"> / ${x}</small></span></li>`)}</ul>
-    ${gain(r.gain)}<section class="col"><h2>起きていたこと</h2><p class="lead">${r.truth}</p></section>
+    ${r.unlock ? html`<section class="opengate"><div class="duo">${stand(1, 'mina', 'back')}${stand(1, 'kai', 'back')}</div><p>奥の門が開きました</p><h2>隠しステージ「最上級」</h2><ul>${r.unlock.map(u => html`<li>${KIND[u.kind]}　${u.title}</li>`)}</ul><button class="btn" data-a="x">現場の一覧で見る</button></section>` : ''}${gain(r.gain)}<section class="col"><h2>起きていたこと</h2><p class="lead">${r.truth}</p></section>
     <section class="col"><h2>判断を分けた証拠</h2><div class="col jds">${items.map((x, i) => html`<details class="jd" ${raw(x.kind !== 'good' && i < 3 ? 'open' : '')}><summary>${mk(x.kind)}<span><b>${x.t}</b><br><small class="sub">${x.kind === 'over' && !A ? '厳しすぎた判定' : KD[x.kind][0]}</small></span>${ic('next')}</summary><div class="bd">
       <div class="vs"><div><small>あなた</small>${x.me}</div><div class="${x.ok ? '' : 'r'}"><small>この場合の正解</small>${x.right}</div></div>${x.was ? html`<p class="sub">提出の時は「${x.was}」でしたが、やりとりの中で変えました。</p>` : ''}<p>${x.why}</p>
       ${x.used.length ? html`<div><h4>あなたが示した根拠</h4><ul class="ul">${x.used.map(u => html`<li>${u.t}${u.weak ? html` <span class="tag weak">弱い</span><small>${u.weak}</small>` : u.ok ? '' : html` <span class="tag weak">この判断とは関係が薄い</span>`}</li>`)}</ul></div>` : ''}
@@ -143,7 +147,7 @@ export function debrief(m, r) {
     ${r.unseen.length ? html`<section class="col"><h2>見つけなかった、外観の異常</h2><div class="v3d" id="un"><button class="btn small" style="margin:14px" data-a="un">3D で場所を見る</button></div>${r.unseen.map(u => html`<button class="ev" data-a="at" data-id="${u.id}">${ic('eye')}<span><b>${u.is}</b>　${u.t}${u.rake ? html`<br><small class="sub">光を斜めに当てると見えるきずでした</small>` : ''}</span></button>`)}</section>` : ''}
     ${r.events.length || r.bad.length ? html`<section class="col"><h2>やりとりを振り返る</h2>${r.events.map(e => html`<div class="fact"><p class="sub">${e.who}${e.tactic ? html` <span class="badge">手口：${TA[e.tactic]}</span>` : ''}${e.danger ? html` <span class="tag none">重大な危険・法令</span>` : ''}</p><p>${e.t}</p><p><b>${{ 2: 'よい対応', 1: '通る対応', 0: 'まずい対応' }[e.sc]}</b>　${e.me}</p>${e.note ? html`<p class="sub">${e.note}</p>` : ''}${e.best ? html`<p><b>もっとよい返し</b>　${e.best}</p>${e.bestNote ? html`<p class="sub">${e.bestNote}</p>` : ''}` : ''}</div>`)}${r.bad.map(b => html`<div class="fact"><p><b>聞き方</b>　${b.t}</p><p class="sub">${b.why}</p></div>`)}</section>` : ''}
     ${r.plan.length ? html`<section class="col"><h2>段取り</h2><ul class="ul">${r.plan.map(p => html`<li>${p.t}<small>−${p.v} 点</small></li>`)}</ul></section>` : ''}
-    ${r.lost.length ? html`<section class="col"><h2>手配された異常</h2><p class="sub">明日から、別の製品・別の科目に化けて現れます。</p><div class="lostrow">${r.lost.map(l => wanted(l, ''))}</div></section>` : ''}
+    ${r.lost.length ? html`<section class="col"><h2>見逃した異常</h2><p class="sub">明日から、別の問題で再挑戦になります。</p><div class="lostrow">${r.lost.map(l => wanted(l, ''))}</div></section>` : ''}
     ${r.mirror ? html`<section class="scenebox"><b>${A ? '検査員の側から見ると' : '監査員の側から見ると'}</b><p>${r.mirror}</p></section>` : ''}
     ${r.twin && !r.twin.done ? html`<button class="hero" data-a="twin"><span><small>同じ製品を、${KIND[r.twin.kind]}の目で</small><b>${r.twin.title}</b></span>${ic(r.twin.kind === 'ins' ? 'eye' : 'talk')}</button>` : ''}
     <details><summary class="sub" style="min-height:44px;display:flex;align-items:center">行動の記録（${r.time} / ${r.budget} 分）</summary><ul class="ul">${r.log.map(l => html`<li><span class="num sub">${l.t} 分</span>　${l.x}</li>`)}</ul></details>

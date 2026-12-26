@@ -15,7 +15,7 @@ async function load(name) {
 
 // ---- きずの絵 ----
 const seeded = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
-function paint(kind, id) {
+function paint(kind, id, txt) {
   const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'), r = seeded(7 + [...String(id)].reduce((a, q) => a * 31 + q.charCodeAt(0), 1) % 9999); x.lineCap = 'round';
   const line = (w, col, dx = 0, dy = 0) => { x.strokeStyle = col; x.lineWidth = w; x.stroke(); };
   const jag = (amp, y0 = 128) => { const p = []; for (let i = 0; i <= 14; i++) p.push([18 + i * 16, y0 + (r() - .5) * amp * 2]); return p; }, path = (p, dx = 0, dy = 0) => { x.beginPath(); p.forEach(([a, b], i) => (i ? x.lineTo(a + dx, b + dy) : x.moveTo(a + dx, b + dy))); };
@@ -36,7 +36,9 @@ function paint(kind, id) {
     case 'plate': x.fillStyle = '#e9edec'; x.strokeStyle = '#2c3a3f'; x.lineWidth = 6; x.fillRect(22, 66, 212, 124); x.strokeRect(22, 66, 212, 124); x.fillStyle = '#2c3a3f'; for (const [i, w] of [150, 176, 120, 164].entries()) x.fillRect(42, 86 + i * 25, w, 9); break;
     case 'hole': { const g = x.createRadialGradient(128, 128, 8, 128, 128, 74); g.addColorStop(0, '#05090b'); g.addColorStop(.86, '#0c1417'); g.addColorStop(1, '#0c141700'); x.fillStyle = g; x.fillRect(40, 40, 176, 176); x.beginPath(); x.arc(128, 128, 80, 0, 7); line(9, '#c77a2f'); break; }
     case 'drip': { for (const [a, b, w, h] of [[92, 40, 30, 150], [128, 58, 44, 176], [164, 48, 24, 110]]) { const g = x.createLinearGradient(0, b, 0, b + h); g.addColorStop(0, '#2a1c0a20'); g.addColorStop(.7, '#2a1c0ab8'); g.addColorStop(1, '#2a1c0a'); x.fillStyle = g; x.beginPath(); x.moveTo(a, b); x.quadraticCurveTo(a + w * .7, b + h * .8, a, b + h); x.quadraticCurveTo(a - w * .7, b + h * .8, a, b); x.fill(); } break; }
-    case 'marker': x.lineCap = 'round'; for (const p of [[[34, 96], [58, 168]], [[58, 96], [34, 168]], [[84, 100], [84, 166]], [[84, 100], [116, 128], [84, 134]], [[140, 100], [176, 100], [140, 166], [180, 166]], [[204, 98], [204, 168]]]) { x.beginPath(); p.forEach(([a, b], i) => (i ? x.lineTo(a, b) : x.moveTo(a, b))); line(11, '#f2f4ee'); } break;
+    case 'marker': {                                               // 白いペンの手書き。txt に文字、~ はこすれて消えた字
+      const G = { K: [[[0, 0], [0, 10]], [[6, 0], [0, 6], [6, 10]]], P: [[[0, 10], [0, 0], [5, .5], [5, 5], [0, 5.5]]], '×': [[[0, 2], [6, 9]], [[6, 2], [0, 9]]], '-': [[[1, 5], [5, 5]]], 0: [[[3, 0], [0, 3], [0, 7], [3, 10], [6, 7], [6, 3], [3, 0]]], 1: [[[2, 2], [4, 0], [4, 10]]], 2: [[[0, 2], [3, 0], [6, 2.5], [0, 10], [6, 10]]], 3: [[[0, 1], [5, 0], [2, 4], [6, 7], [0, 10]]], 4: [[[4, 0], [0, 7], [6, 7]], [[4.5, 4], [4.5, 10]]], 5: [[[6, 0], [1, 0], [0, 4], [6, 6], [0, 10]]], 6: [[[5, 0], [0, 6], [3, 10], [6, 7], [0, 6]]], 7: [[[0, 0], [6, 0], [2.5, 10]]], 8: [[[3, 5], [0, 2], [3, 0], [6, 2], [0, 8], [3, 10], [6, 8], [3, 5]]], 9: [[[6, 4], [0, 4], [3, 0], [6, 4], [2, 10]]] }, T = [...(txt || 'K-0427')], st = Math.min(46, 222 / T.length), sc = st / 8.8;
+      T.forEach((c, i) => { const X0 = 128 - T.length * st / 2 + i * st + 5; if (c === '~') { for (let k = 0; k < 12; k++) { x.beginPath(); const X = X0 - 4 + r() * st * .7, Y = 100 + r() * 56; x.moveTo(X, Y); x.lineTo(X + 12 + r() * 20, Y + r() * 8 - 4); line(4 + r() * 6, '#f4f6f026'); } return; } for (const p of G[c] || []) { x.beginPath(); p.forEach(([a, b], j) => x[j ? 'lineTo' : 'moveTo'](X0 + a * sc, 128 + (b - 5) * sc * 1.45)); line(9, '#f4f6f0'); } }); break; }
     default: x.beginPath(); x.arc(128, 128, 60, 0, 7); line(6, '#10191d');
   }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
@@ -65,7 +67,7 @@ export async function viewer(host, name, { marks = [], pins = [], onMark = () =>
     for (const m of ms) {
       const o = new V(...m.ray.slice(0, 3)).sub(cc).divideScalar(H), d = new V(...m.ray.slice(3)).normalize(); rc.set(o, d); const h = rc.intersectObject(mesh)[0]; if (!h) continue;
       const n = h.face.normal.clone(); if (n.dot(d) > 0) n.negate(); const z = Math.max(.012, m.size / H), look = new THREE.Object3D(); look.up.set(0, 0, 1); if (Math.abs(n.z) > .95) look.up.set(0, 1, 0); look.position.copy(h.point); look.lookAt(h.point.clone().add(n)); if (m.rot) look.rotateZ(m.rot * Math.PI / 180);
-      const g = new DecalGeometry(mesh, h.point, look.rotation, new V(z, z, z * .7)), q = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: paint(m.kind, m.id), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, roughness: .6, metalness: .1 })); q.renderOrder = 2;
+      const g = new DecalGeometry(mesh, h.point, look.rotation, new V(z, z, z * .7)), q = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: paint(m.kind, m.id, m.txt), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, roughness: .6, metalness: .1 })); q.renderOrder = 2;
       const ring = new THREE.Mesh(new THREE.RingGeometry(z * .72, z * .72 + .008, 40), new THREE.MeshBasicMaterial({ color: '#cf3b2b', side: THREE.DoubleSide, transparent: true, depthTest: false })); ring.position.copy(h.point).addScaledVector(n, .004); ring.quaternion.copy(look.quaternion); ring.visible = !!m.done; ring.renderOrder = 3; S.add(q, ring); list.push({ m, p: h.point.clone(), n, z, mesh: q, ring, seen: 1 });
     }
     draw();
