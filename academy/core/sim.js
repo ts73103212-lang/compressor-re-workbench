@@ -44,6 +44,8 @@ export function index(c) {
   for (const d of c.docs || []) d.rows.forEach((r, i) => { r.ev ??= `${d.id}.${i}`; add(r.ev, { k: 'doc', where: `書類「${d.t}」`, d, r }); });
   for (const p of c.points || []) for (const e of arr(p.ev)) add(e.ev || e, { k: 'meas', where: `測定「${p.name}」`, p, when: e.when });
   for (const m of c.marks || []) add(m.ev, { k: 'look', where: '製品の外観', m });
+  if (c.marks?.length) add('no-flaw', { k: 'clean', where: '製品の外観（見終えて「きずは見つからなかった」と控える）' });
+  const last = c.judge?.at(-1); if (last && !last.others) Object.defineProperty(last, 'others', { value: c.judge.slice(0, -1) });   // 総合の判定は、ほかの判定の根拠で支えられる
   for (const [id, t] of Object.entries(c.tools || {})) add(t.check?.ev, { k: 'tool', where: `測定器の点検「${t.name}」`, tool: id });
   for (const z of c.scenes || []) for (const it of z.items) add(it.ev, { k: 'scene', where: `現場「${z.name}」の${it.name}`, z, it });
   for (const t of c.talk || []) for (const a of t.ask) for (const r of a.re) add(r.ev, { k: 'talk', where: `${c.cast[t.who].name}への質問「${t.t}」`, t, a, r });
@@ -64,6 +66,7 @@ export function evText(c, s, id) {
   if (from?.k === 'meas') return `${pname(from.p)}の測定値`;
   if (from?.k === 'look') return tx(s, from.m.t);
   if (from?.k === 'scene') return tx(s, from.it.t);
+  if (from?.k === 'clean') return `現物の外観を一通り見た。${Object.keys(s.marks).length ? '見立てた所のほかに、' : ''}気になる所は見つからなかった`;
   if (from?.k === 'tool') return tx(s, c.tools[from.tool].check.t);
   if (from?.k === 'talk') return tx(s, from.r?.t ?? from.o.re);
   if (from?.k === 'cross') return tx(s, from.r.t);
@@ -87,7 +90,7 @@ export function worlds(c) {
   for (const [k, vs] of Object.entries(c.world || {})) all = all.flatMap(w => vs.map(v => ({ ...w, [k]: v })));
   return all.filter(w => !(c.ban || []).some(b => Object.entries(b).every(([k, v]) => arr(v).includes(w[k]))));
 }
-export function start(c, seed, opt = {}) {
+export function start(c, seed, opt = {}) { index(c);
   const r = rng(c.id + '|' + seed), all = worlds(c), w = { ...(opt.world || r.pick(all)), prior: opt.prior || 'none' };
   const n = {};
   for (const [k, d] of Object.entries(c.nums || {})) { const [lo, hi] = d.by ? d[w[d.by]] ?? d.else : d.r; n[k] = r.num(lo, hi, d.dp ?? 2).toFixed(d.dp ?? 2); }
@@ -158,6 +161,7 @@ export function act(c, s, a) {
       if (out.mis) { m.r = m.v; m.ev = m.weak ? m.ev : base(m.ev); see(s, m.ev); out.ev = m.ev; out.value = `${m.v} ${m.unit}`; } break;
     }
     case 'look': work(); if (!s.sc.look) { s.sc.look = 1; s.t += c.lookCost ?? 5; log(s, 'look', '製品の外観を見た'); } break;
+    case 'clean': work(); if (!s.sc.look) fail('先に外観を見てください'); see(s, 'no-flaw'); if (!s.ev.includes('no-flaw')) s.ev.push('no-flaw'); log(s, 'look', '外観に、気になる所は見つからなかったと控えた'); break;
     case 'mark': {
       work(); const m = (c.marks || []).find(m => m.id === a.id && cond(s, m.when)) || fail('印はありません');
       if (s.marks[m.id]) fail('もう確かめた所です');
@@ -195,7 +199,7 @@ export function act(c, s, a) {
       const e = c.events.find(e => e.id === s.pend) || fail('答える相手がいません'), o = e.opts[a.o]; if (!o || !cond(s, o.when)) fail('選択肢を選んでください');
       s.fired[e.id] = a.o; s.pend = null; log(s, 'event', `${tx(s, o.t)}`); apply(s, o);
       if (o.change) for (const [j, v] of Object.entries(o.change)) if (s.j[j] && s.j[j].a !== v) { s.j[j].was ??= s.j[j].a; s.j[j].a = v; }
-      out = { re: tx(s, o.re), who: e.who, ev: o.ev, event: 1 }; heard(s, o.ev, out.re); if (o.ev && !s.ev.includes(o.ev)) s.ev.push(o.ev);
+      out = { re: tx(s, o.re), who: e.who, ev: o.ev, event: 1 }; heard(s, o.ev, out.re); if (o.ev && !s.ev.includes(o.ev)) { s.ev.push(o.ev); (s.au ??= {})[o.ev] = 1; }
       if (s.ph === 'close') { trigger(c, s); if (!s.pend) { s.ph = 'done'; } } break;
     }
     case 'judge': {                                                // 早く切り上げても、時間で起きる出来事は必ず通る（成績の条件をそろえる）
@@ -234,7 +238,7 @@ export function view(c, s) {
     tools: Object.entries(c.tools || {}).map(([id, t]) => ({ id, name: t.name, read: t.read, cost: t.cost ?? 5, note: t.note, check: !!t.check, checked: s.tools[id] ? tx(s, t.check?.t) : undefined, ev: s.tools[id] ? t.check?.ev : undefined })),
     points: (c.points || []).filter(p => cond(s, p.when)).map(p => ({ id: p.id, name: p.name, what: p.what, at: p.at, spec: p.spec && tx(s, p.spec) })),
     meas: s.m.filter(m => m.r !== null).map(m => ({ pt: m.pt, r: m.r, unit: m.unit, tn: m.tn, ev: m.ev, pin: pinned(m.ev) })), reading: s.m.at(-1)?.r === null ? { k: c.tools[s.m.at(-1).tool].read, v: Number(s.m.at(-1).v), unit: s.m.at(-1).unit, name: s.m.at(-1).tn, pt: c.points.find(p => p.id === s.m.at(-1).pt).name, fig: c.tools[s.m.at(-1).tool].fig } : undefined,
-    hasMarks: !!c.marks?.length, looked: !!s.sc.look, lookCost: c.lookCost ?? 5, marks: s.sc.look ? (c.marks || []).filter(m => cond(s, m.when)).map(m => ({ id: m.id, kind: m.kind, ray: m.ray, size: m.size, rot: m.rot, rake: m.rake, txt: m.txt, opts: m.opts, done: s.marks[m.id] && { g: s.marks[m.id].g, t: tx(s, m.t), ev: m.ev && m.ev + (s.marks[m.id].ok ? '' : '~') } })) : [],
+    hasMarks: !!c.marks?.length, looked: !!s.sc.look, clean: s.ev.includes('no-flaw'), lookCost: c.lookCost ?? 5, marks: s.sc.look ? (c.marks || []).filter(m => cond(s, m.when)).map(m => ({ id: m.id, kind: m.kind, ray: m.ray, size: m.size, rot: m.rot, rake: m.rake, txt: m.txt, opts: m.opts, done: s.marks[m.id] && { g: s.marks[m.id].g, t: tx(s, m.t), ev: m.ev && m.ev + (s.marks[m.id].ok ? '' : '~') } })) : [],
     scenes: (c.scenes || []).filter(z => cond(s, z.when)).map(z => ({ id: z.id, name: z.name, bg: z.bg, items: z.items.filter(i => cond(s, i.when)).map(seenAt(z)) })),
     talk: (c.talk || []).filter(t => cond(s, t.when)).map(t => ({ id: t.id, who: t.who, t: tx(s, t.t), ask: t.ask.filter(q => cond(s, q.when)).map(q => ({ id: q.id, t: tx(s, q.t), how: L.tags ? q.how : undefined, cost: q.cost ?? 4, re: s.said?.[`${t.id}/${q.id}`] })) })).filter(t => t.ask.length),
     ev: s.ev.map(id => ({ id, t: evText(c, s, id), k: index(c).src[base(id)]?.[0]?.k || 'talk' })), cross: s.cross,
@@ -248,7 +252,7 @@ const fillFig = (s, f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [
 // ---- 採点と講評 ----
 export const GRADES = [[900, 'S'], [800, 'A'], [650, 'B'], [450, 'C'], [0, 'D']], gradeOf = n => GRADES.find(g => n >= g[0])[1];
 export function answer(s, j) { return first(s, j.ans); }
-export function needs(s, j) { const z = (j.need && first(s, j.need))?.sets?.filter(x => Array.isArray(x) || cond(s, x.when)).map(x => (Array.isArray(x) ? x : x.e)); return z?.length ? z : null; }
+export function needs(s, j) { const z = (j.need && first(s, j.need))?.sets?.filter(x => Array.isArray(x) || cond(s, x.when)).map(x => (Array.isArray(x) ? x : x.e)); if (!z?.length && j.others) { const o = j.others.flatMap(x => needs(s, x) || []); return o.length ? o : null; } return z?.length ? z : null; }
 export function result(c, s) {
   index(c);
   const items = [], traps = [], add = (trap, label, said, sj) => trap && traps.push({ trap, label, said, s: sj });
@@ -296,10 +300,11 @@ export function result(c, s) {
   let total = parts.judge + parts.proof + parts.conduct + parts.plan;
   // 評価の上限。何も控えずに出した判定は、当たっていても D。根拠が薄いほど上限が下がり、見落としやすいリスクを捉えていないと S にならない
   const risk = (c.risk || []).filter(x => cond(s, x.when)).map(x => ({ t: tx(s, x.t), tip: tx(s, x.tip), got: arr(x.ev).some(e => s.ev.includes(e)) })), rate = maxE ? gotE / maxE : 1, lim = [];
-  if (!s.ev.length) lim.push([400, '事実を一つも控えずに判定しました']); if (caps.length) lim.push([440, caps[0]]);
+  const none = s.ev.every(e => s.au?.[e]);                                                  // 相手とのやりとりで勝手に入った事実だけなら、自分では何も控えていない
+  if (none) lim.push([400, '事実を一つも自分で控えずに判定しました']); if (caps.length) lim.push([440, caps[0]]);
   if (s.ev.length && rate === 0) lim.push([440, '示した根拠が、どの判定も支えていませんでした']); else if (rate < .4) lim.push([640, '判定を支える根拠が、半分もありませんでした']); else if (rate < .7) lim.push([790, '判定を支える根拠が足りませんでした']);
   if (risk.some(x => !x.got)) lim.push([899, '見落としやすいリスクまでは、捉えていませんでした']);
-  lim.sort((a, b) => a[0] - b[0]); const cap = lim.find(x => total > x[0]); if (cap) total = cap[0]; const why = !s.ev.length ? 'bare' : fat ? 'fatal' : caps.length ? 'danger' : undefined;
+  lim.sort((a, b) => a[0] - b[0]); const cap = lim.find(x => total > x[0]); if (cap) total = cap[0]; const why = none ? 'bare' : fat ? 'fatal' : caps.length ? 'danger' : undefined;
   // 手がかりが見える所にあったのに見つけなかった外観の印
   const unseen = (c.marks || []).filter(m => cond(s, m.when) && !s.marks[m.id] && !m.decoy).map(m => ({ t: tx(s, m.t), id: m.id, is: m.is, rake: !!m.rake, ray: m.ray, kind: m.kind, txt: m.txt, size: m.size }));
   const seenTrap = new Set(), uniq = traps.filter(t => !seenTrap.has(t.trap) && seenTrap.add(t.trap));

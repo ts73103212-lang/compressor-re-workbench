@@ -230,11 +230,11 @@ def hx():
         q = [(x + 86 * math.cos(t), 86 * math.sin(t), zc + s * math.sqrt(ro * ro - (86 * math.sin(t)) ** 2)) for t in np.linspace(0, 2 * math.pi, 25)[:-1]]
         w = cq.Edge.makeSpline([cq.Vector(*k) for k in q], periodic=True); bd.append(cq.Workplane(cq.Plane(origin=q[0], normal=w.tangentAt(0).toTuple())).circle(7).sweep(cq.Workplane().add(cq.Wire.assembleEdges([w]))))
     r = HX["do"] / 2; far = [k for k in P_]
-    end = rings([((0, r + 2.8), (-3.6, r - 2)), ((-3.6, r - 2), (33, r - 2))], far, 12)
+    end = rings([((0, r + 2.8), (-3.6, r - 2)), ((-3.6, r - 2), (33, r - 2))], far, 11)
     save("hx", [("管板（チューブシート）", "#cfd6d4", sheet, dict(emin=26, split=lambda f: ("加工した穴", "#4b5c60") if radius(f) == 11.5 else "消" if radius(f) == 12.5 or f.Area() < 600 else None)), ("管の口（管と管板の接合部）", "#c99a63", end), ("管の奥", "#1c282d", rings([((32.5, 195), (32.5, 0))], [(0, zc)], 24)),
-                ("胴", "#8fa8a4", shell), ("管台フランジ（胴側）", "#b4bfc2", comp([n1, n2])), ("奥の管板・水室", "#7f9a9a", comp(rear + [dome])), ("ボルト", BOLTC, comp([hexes(rn, X, 30, 14)]), dict(edge=0, tol=3, ang=1.2)),
+                ("胴", "#8fa8a4", shell), ("管台フランジ（胴側）", "#b4bfc2", comp([n1, n2]), dict(emin=30)), ("奥の管板・水室", "#7f9a9a", comp(rear + [dome])), ("ボルト", BOLTC, comp([hexes(rn, X, 30, 14)]), dict(edge=0, tol=3, ang=1.2)),
                 ("据付脚（固定側・動く側）", "#6f8790", comp([sad(560), sad(1250)])), ("ベント・ドレン", "#5b7f6b", comp([vent, drain])), ("つり耳", "#e0b03a", comp([ear(700), ear(1100)])), ("銘板座", "#d9d3c0", np_),
-                ("溶接ビード", "#7c7468", comp(bd), dict(edge=0, tol=4, ang=1.6)), ("外した水室（管側）", "#6f93a6", bx), ("管台フランジ（管側）", "#b4bfc2", bf), ("仕切板", "#a9bcc4", part), ("枕木", WOOD, wood)], HX, tol=1.4, ang=1)
+                ("溶接ビード", "#7c7468", comp(bd), dict(edge=0, tol=4, ang=1.6)), ("外した水室（管側）", "#6f93a6", bx), ("管台フランジ（管側）", "#b4bfc2", bf, dict(emin=30)), ("仕切板", "#a9bcc4", part), ("枕木", WOOD, wood)], HX, tol=1.4, ang=1)
     print("管", len(pts), "本", [tuple(k) for k in pts][:3])
 
 

@@ -22,6 +22,7 @@ export function bestPlay(c, world, opt = {}) {
       go({ a: 'measure', pt: p.id, tool: t }); if (s.m.at(-1).r === null) go({ a: 'reading', v: s.m.at(-1).v }); clear(); did();
     }
     for (const k of c.talk || []) for (const q of k.ask) if (cond(s, k.when) && cond(s, q.when) && !q.bad && !s.asked[`${k.id}/${q.id}`]) { step({ a: 'ask', id: k.id, q: q.id }); did(); }
+    if (s.sc.look && c.marks?.length && !s.ev.includes('no-flaw')) { step({ a: 'clean' }); did(); }
     for (const e of Object.keys(s.got)) if (!s.ev.includes(e)) { step({ a: 'pin', ev: e }); did(); }
     for (const x of c.cross || []) if (s.ev.includes(x.a) && s.ev.includes(x.b) && !s.cross.some(q => q.x === x.a && q.y === x.b)) { step({ a: 'cross', x: x.a, y: x.b }); did(); }
     if (!again && !t) { t = s.t; s.t += 1e4; act(big, s, { a: 'pin', ev: Object.keys(s.got)[0] }); clear(); again = true; }          // 時間で起きる出来事も踏む

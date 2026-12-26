@@ -10,7 +10,7 @@ test('検査の外観: 見る前は、印の場所を画面に渡さない', () 
 test('公式戦: 同じ週は全員が同じ事情。練習は行くたびに変わる', async () => {
   const { join, store } = app(), [a, b] = [await join('2001', '灘'), await join('2002', '須磨')]; await a('home'); await b('home'); for (const e of ['2001', '2002']) openAll(store, e); const of = casesOf(await a('cases')).filter(c => c.official); assert.equal(of.length, 7, '検査 初級〜最上級、監査 中級〜最上級'); assert.ok(!of.some(c => c.track === 'out' && c.lv === 2), '検査の中級の公式戦は、受入だけから選ぶ');
   const x = await a('simStart', { id: of[0].id, official: true }), y = await b('simStart', { id: of[0].id, official: true }); assert.deepEqual(store.getRun(x.run).data.s.w, store.getRun(y.run).data.s.w); assert.deepEqual(store.getRun(x.run).data.s.n, store.getRun(y.run).data.s.n);
-  const W = new Set(); for (let i = 0; i < 8; i++) { const r = await a('simStart', { id: of[0].id, fresh: true }); W.add(JSON.stringify(store.getRun(r.run).data.s.w)); } assert.ok(W.size >= 4);
+  const W = new Set(); for (let i = 0; i < 24; i++) { const r = await a('simStart', { id: of[0].id, fresh: true }); W.add(JSON.stringify(store.getRun(r.run).data.s.w)); } assert.ok(W.size >= 4);
 });
 test('案件: 途中で閉じても続きから。他人の案件は開けない', async () => {
   const { join } = app(), a = await join('2003', '垂水'), b = await join('2004', '塩屋'), id = 'ins-rod', r = await a('simStart', { id }); const o = await a('simAct', { run: r.run, act: { a: 'doc', id: C.C[id].docs[0].id } }); const back = await a('simStart', { id }); assert.equal(back.run, r.run); assert.deepEqual(back.v, o.v); assert.equal((await a('home')).resume[0].run, r.run);

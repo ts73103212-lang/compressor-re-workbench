@@ -95,7 +95,7 @@ export default {
         { t: 'いちばん小さい穴でも 19.00 以上ありました。8 個とも図面の幅に入っています。' }] },
     { id: 'face', komi: { ok: [{ when: { face: 'none' }, t: '合わせ面は、合格で合うとる。ぐるっと見てから言うたんやったら、胸張ってええで。' }, { t: '合わせ面を近くで見て、色やのうて、爪が掛かるかで決めとる。それでええ。' }], ng: '合わせ面は、ぐるっと見て、跡があったら爪で確かめるんや。色だけで決めたらあかん。' },
       t: '合わせ面', q: '合わせ面に、爪が掛かるきずはないか', req: 'R3', o: ['合格（きずはない）', '不合格（きずがある）'], s: 'mach', trap: 'flaw', also: ['proc-face', 'q-day'],
-      ans: [{ when: { face: 'dent' }, a: 1 }, { a: 0 }], need: [{ when: { face: 'dent' }, sets: [['dent']] }, { when: { face: 'stain' }, sets: [['stain']] }, { sets: null }],
+      ans: [{ when: { face: 'dent' }, a: 1 }, { a: 0 }], need: [{ when: { face: 'dent' }, sets: [['dent']] }, { when: { face: 'stain' }, sets: [['stain']] }, { sets: [['no-flaw']] }],
       why: [{ when: { face: 'dent' }, t: '合わせ面に打痕がありました。へこみの縁が盛り上がると、相手の面とぴったり重なりません。' },
         { when: { face: 'stain' }, t: '茶色い跡は油の染みで、拭くと消えました。色ではなく、爪が掛かるかどうかで決めます。' },
         { t: '合わせ面に、きずはありませんでした。' }] },

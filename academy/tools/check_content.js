@@ -67,7 +67,7 @@ for (const c of only ? C.cases.filter(c => c.id === only) : []) {
       for (const { k, h } of P) { if (!h) err(c.id, `印 ${k.id} の ray が製品に当たらない`); if (!k.opts.includes(k.is)) err(c.id, `印 ${k.id} の opts に正解「${k.is}」がない`); }
       for (const a of P) for (const b of P) if (a.k.id < b.k.id && a.h && b.h && !(a.k.when && b.k.when && Object.keys(a.k.when).some(q => b.k.when[q] && ![].concat(a.k.when[q]).some(v => [].concat(b.k.when[q]).includes(v)))) && Math.hypot(...a.h.p.map((x, i) => x - b.h.p[i])) < (a.k.size + b.k.size) / 2) err(c.id, `印 ${a.k.id} と ${b.k.id} が重なっている`);
     }
-    const W = worlds(c), keys = Object.keys(c.world), used = JSON.stringify([c.judge.map(j => j.ans), c.events?.map(e => [e.on, e.when, e.opts]), c.judge.map(j => j.need)]);
+    const W = worlds(c), keys = Object.keys(c.world), used = JSON.stringify([c.judge.map(j => j.ans), c.events?.map(e => [e.on, e.when, e.opts]), c.judge.map(j => j.need), c.risk]);
     for (const k of keys) if (!used.includes(`"${k}"`)) warn.push(`${c.id}: world.${k} は判定や出来事に影響しない`);
     const pick = W.length > 40 ? W.filter((_, i) => i % Math.ceil(W.length / 40) === 0) : W, T = [], F = [], lows = [];
     for (const w of W) { const s = start(c, 'x', { world: w }); for (const j of c.judge) { const a = answer(s, j); if (!a) err(c.id, `${JSON.stringify(w)} で判定 ${j.id} の答えがない`); else if (!j.o[a.a]) err(c.id, `判定 ${j.id} の答えの番号が範囲外`); } if (JSON.stringify(view(c, s)).match(/undefined|？(?=[ 　／）（])/)) err(c.id, `${JSON.stringify(w)} の表示に欠け`); }
