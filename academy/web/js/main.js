@@ -9,6 +9,8 @@ import { share } from './share.js';
 import { setGuide, stand } from './guide.js';
 
 export const app = { user: null, info: null, set: {} };
+// テスト版（アーティファクト用）は、会社名と、番号・パスワードの欄を出さない
+const BRAND = globalThis.KQA_TRIAL ? ['品質アカデミー', 'テスト版'] : ['KOBELCO', 'Quality ACADEMY'];
 const TABS = [['', 'ホーム', 'home'], ['library', '図書館', 'book'], ['site', '現場', 'site'], ['exams', '試験場', 'exam'], ['me', '自分', 'me']];
 const ROUTES = {
   '': [S.home, 0], library: [S.library, 1], subject: [S.subject, 1], site: [S.site, 2], exams: [S.exams, 3], rank: [S.rank, 3], me: [S.me, 4], zukan: [S.zukan, 4], share: [share, 4], dict: [D.dict, 1], dictlist: [D.dictList, 1], words: [D.words, 1], record: [S.record, 4], settings: [S.settings, 4],
@@ -37,23 +39,23 @@ let badge = 0; export const setBadge = n => { badge = n; const e = $('nav.tabs')
 function nav(tab) {
   let n = $('nav.tabs'); if (tab === undefined) { n?.remove(); delete document.body.dataset.nav; return; }
   document.body.dataset.nav = 1; if (!n) { n = document.createElement('nav'); n.className = 'tabs'; n.setAttribute('aria-label', '主なページ'); $('#app').append(n); } n.dataset.t = tab;
-  put(n, html`<div class="brand">KOBELCO<br>Quality ACADEMY</div>${TABS.map(([h, t, i], j) => html`<a href="#/${h}" ${raw(j === tab ? 'aria-current="page"' : '')}>${raw(icon(i))}<span>${t}</span>${j === 0 && badge ? html`<i aria-label="再挑戦 ${badge} 件">${badge}</i>` : ''}</a>`)}`);
+  put(n, html`<div class="brand">${BRAND[0]}<br>${BRAND[1]}</div>${TABS.map(([h, t, i], j) => html`<a href="#/${h}" ${raw(j === tab ? 'aria-current="page"' : '')}>${raw(icon(i))}<span>${t}</span>${j === 0 && badge ? html`<i aria-label="再挑戦 ${badge} 件">${badge}</i>` : ''}</a>`)}`);
 }
 
 // ---- 入口 ----
 function gate(mode) {
   const main = $('#main'); $('nav.tabs')?.remove(); delete document.body.dataset.nav; let emp = '', name = ''; try { emp = localStorage.getItem('kqa-emp') || ''; name = localStorage.getItem('kqa-name') || ''; } catch { /* 保存できない端末 */ }
   mode ||= emp ? 'login' : 'login'; const reg = mode === 'reg', dark = (app.info?.subjects || []).map((s, i) => ({ ...s, n: 0, floors: [i % 4 === 1 ? 2 : 0, i % 3 === 0 ? 1 : 0, 0, 0, 0] }));
-  put(main, html`<div class="gate"><div class="pic">${raw(campus(dark, 3, 50, false))}<div class="ttl"><h1>KOBELCO<br>Quality ACADEMY</h1><p>気づきを、根拠にする 3 分。</p></div><div class="duo">${stand(0, 'mina')}${stand(0, 'kai')}</div></div>
-    <form novalidate><div class="seg" role="group" aria-label="入り方"><button type="button" data-a="login" aria-pressed="${!reg}">ログイン</button><button type="button" data-a="reg" aria-pressed="${reg}">はじめて登録</button></div>
+  put(main, html`<div class="gate"><div class="pic">${raw(campus(dark, 3, 50, false))}<div class="ttl"><h1>${BRAND[0]}<br>${BRAND[1]}</h1><p>気づきを、根拠にする 3 分。</p></div><div class="duo">${stand(0, 'mina')}${stand(0, 'kai')}</div></div>
+    ${globalThis.KQA_TRIAL ? html`<form novalidate><p>操作を確かめるためのテスト版です。番号やパスワードは要りません。</p><p class="err" role="alert"></p><button type="button" class="btn main" data-a="demo">はじめる</button><p class="sub">人物・会社・製品・数値は、すべて架空です。${globalThis.KQA_NOSAVE ? 'この開き方では、閉じると記録が消えます。' : '記録は、このブラウザの中だけに残ります。'}</p></form>` : html`<form novalidate><div class="seg" role="group" aria-label="入り方"><button type="button" data-a="login" aria-pressed="${!reg}">ログイン</button><button type="button" data-a="reg" aria-pressed="${reg}">はじめて登録</button></div>
     <div class="two"><label><span>従業員番号</span><input name="emp" inputmode="numeric" autocomplete="username" maxlength="12" value="${emp}" placeholder="例 123456"></label><label><span>苗字</span><input name="name" autocomplete="family-name" maxlength="12" value="${name}" placeholder="例 灘"></label></div>
     ${reg ? html`<p class="regname"><span>登録名</span><b id="rn">—</b></p><label><span>入館パスワード <small>社内の案内にあります</small></span><input name="code" type="password" autocomplete="off"></label><label><span>自分のパスワード <small>8 文字以上で、新しく決める</small></span><input name="pw" type="password" autocomplete="new-password"></label>` : html`<label><span>パスワード</span><input name="pw" type="password" autocomplete="current-password"></label>`}
     <p class="err" role="alert"></p><button class="btn main">${reg ? '登録して入る' : '入る'}</button>
     ${app.info?.demo && !reg ? html`<button type="button" class="btn quiet" data-a="demo">登録せずに、おためしで入る</button>` : ''}
     ${app.info?.offline ? html`<p class="sub">${reg && app.info.entryHint ? html`入館パスワードは <b>${app.info.entryHint}</b>（仮）。` : ''}${globalThis.KQA_NOSAVE ? html`<b>この開き方では、閉じると記録が消えます。</b>PC のブラウザで開くと、記録が残ります。` : '記録は、この端末の中だけに残ります。'}通信はしません。ふだん使うパスワードは入れないでください。</p>` : ''}
-    <p class="sub">神戸製鋼所の社員専用です。${app.info?.offline ? '' : '成績や弱点は、本人だけに表示します。順位で公開するのは、上位 10 人の苗字と点だけです。'}</p></form></div>`);
+    <p class="sub">神戸製鋼所の社員専用です。${app.info?.offline ? '' : '成績や弱点は、本人だけに表示します。順位で公開するのは、上位 10 人の苗字と点だけです。'}</p></form>`}</div>`);
   const f = $('form', main), rn = () => { const e = $('#rn', main); if (e) e.textContent = f.emp.value.trim() || f.name.value.trim() ? `${f.emp.value.trim()} ${f.elements.name.value.trim()}` : '—'; };
-  main.oninput = () => { if (reg) { const e = $('#rn', main); e.textContent = `${f.emp.value.trim()} ${f.elements.name.value.trim()}`.trim() || '—'; } $('.err', main).textContent = ''; }; rn();
+  if (globalThis.KQA_TRIAL) main.oninput = null; else main.oninput = () => { if (reg) { const e = $('#rn', main); e.textContent = `${f.emp.value.trim()} ${f.elements.name.value.trim()}`.trim() || '—'; } $('.err', main).textContent = ''; }; if (!globalThis.KQA_TRIAL) rn();
   const enter = (m, a) => run(async () => {
     try { const r = await api(m, a); app.user = r.user; try { localStorage.setItem('kqa-emp', r.user.emp); localStorage.setItem('kqa-name', r.user.name); } catch { /* 保存できない端末 */ } if (location.hash.length > 2 && !/^#\/(subject|site|exams|library|me|dict|words)/.test(location.hash)) history.replaceState(null, '', '#/'); await boot(); }
     catch (e) { const el = $('.err', main); if (el) { el.textContent = e.message; el.scrollIntoView({ block: 'nearest' }); } else throw e; }
